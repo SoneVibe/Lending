@@ -76,6 +76,7 @@
   <link rel="stylesheet" href="css/swap-responsive.css">
   <link rel="stylesheet" href="css/swap-pro.css">
   <link rel="stylesheet" href="css/v3.css">
+  <link rel="stylesheet" href="css/v3-apr-calc.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&amp;display=swap" rel="stylesheet">
 </head>
 <body>
@@ -156,6 +157,7 @@
             <div class="v3-metric-label">Fee APR <i class="v3-info" tabindex="0" role="img" aria-label="About fee APR" id="heroAprInfo" title="Variable, not guaranteed.">i</i></div>
             <div class="v3-metric-value" id="heroApr"><span class="v3-skel v3-skel-lg"></span></div>
             <div class="v3-metric-sub" id="heroAprSub">Variable, not guaranteed</div>
+            <button type="button" class="v3c-btn v3c-hero-btn" id="heroCalc" data-v3-calc="" hidden>Fee calculator</button>
           </div>
         </div>
         <p class="v3-hero-note" id="heroNote" hidden></p>
@@ -590,6 +592,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
   <script defer src="config.js"></script>
   <script defer src="js/v3.js"></script>
+  <script defer src="js/v3-apr-calc.js"></script>
 
   <footer class="site-footer">
     <span class="sf-fine">© 2026 SoneVibe · DeFi carries risk. Nothing on this site is financial advice.</span>

@@ -309,7 +309,8 @@
   // v3-stats workflow. Same checks as the V3 page (v3.js): wrong schema, chain or factory = unusable,
   // and figures older than 2 hours are hidden rather than shown as current.
   const V3_STATS_MAX_AGE = 2 * 3600e3;
-  const V3_MIN_APR_TVL = 1000;
+  const V3_LOW_LIQ_TVL = 1000;
+  const V3_LOW_LIQ_SWAPS = 10;
   const finiteOrNull = (x) => x == null || (typeof x === 'number' && Number.isFinite(x));
   async function loadV3Stats() {
     try {
@@ -332,11 +333,15 @@
     render();
   }
   const v3StatsFresh = () => !!(state.v3Stats && state.v3Stats.status === 'ok' && Date.now() - state.v3Stats.updatedAt <= V3_STATS_MAX_AGE);
+  // Real fee APR = LP fees 24h × 365 ÷ TVL, shown whenever it can be computed (fresh stats, TVL > 0).
+  const v3AprOk = (e) => !!e && typeof e.feeApr === 'number' && Number.isFinite(e.feeApr) && typeof e.tvlUsd === 'number' && e.tvlUsd > 0;
   function v3AprText(e) {
-    if (!e || e.feeApr == null || e.tvlUsd == null || e.tvlUsd < V3_MIN_APR_TVL || !e.swaps24h) return '—';
-    return e.feeApr > 999 ? '>999%' : `${e.feeApr.toFixed(2)}%`;
+    if (!v3AprOk(e)) return '—';
+    return e.feeApr > 9999 ? '>9,999%' : `${e.feeApr.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
   }
-  const V3_APR_TITLE = `Variable, not guaranteed. Last 24h fees earned by liquidity providers × 365 ÷ pool liquidity. Shown as — when the pool holds less than $${V3_MIN_APR_TVL.toLocaleString('en-US')} or had no swaps in 24h.`;
+  const v3LowLiq = (e) => v3AprOk(e) && (e.tvlUsd < V3_LOW_LIQ_TVL || !(e.swaps24h >= V3_LOW_LIQ_SWAPS));
+  const V3_LOW_LIQ_TEXT = 'Low liquidity — APR can change a lot';
+  const V3_APR_TITLE = 'Variable, not guaranteed. Based on the last 24h of fees earned by liquidity providers and the current TVL (fees × 365 ÷ TVL). It is an average over all pool liquidity: a position\'s own return depends on its price range and time in range.';
   function agoText(ts) {
     const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
     if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} min ago`;
@@ -543,10 +548,23 @@
       const noHistory = [...res.filter((r) => r.logsTried && !r.logsOk && !r.logsPending).map((r) => chainOf(r.chainId).name), ...down];
       const historyNote = noHistory.length ? ` · ${noHistory.join(', ')} unavailable` : '';
       if (flag && flag.logsOk) {
-        setStat('stVol', fmtUsd(ok.reduce((a, r) => a + r.vol24h, 0)), ok.map((r) => `${chainOf(r.chainId).name} ${fmtUsd(r.vol24h)}`).join(' · ') + historyNote);
-        const swaps = ok.reduce((a, r) => a + r.txs, 0);
-        const active = ok.reduce((a, r) => a + (r.activePools || 0), 0);
-        setStat('stSwaps', fmtInt(swaps), (swaps ? `In ${active} pool${active === 1 ? '' : 's'}` : 'No swaps in the last 24 hours') + historyNote);
+        // V3 24h figures are added only from a fresh, valid stats file; otherwise V2 is shown alone and says so.
+        const v3t = v3StatsFresh() ? state.v3Stats.totals : null;
+        const v3Vol = v3t && typeof v3t.volume24hUsd === 'number' ? v3t.volume24hUsd : null;
+        const v3Swaps = v3t && Number.isInteger(v3t.swaps24h) ? v3t.swaps24h : null;
+        const v3Active = v3Swaps == null ? 0 : Object.values(state.v3Stats.pools).filter((p) => p.swaps24h > 0).length;
+        const v3Missing = !state.v3Stats ? '' : v3Vol == null || v3Swaps == null
+          ? ` · V3 not included (${state.v3Stats.status === 'ok' ? 'stats out of date' : 'stats unavailable'})` : '';
+        const v2Vol = ok.reduce((a, r) => a + r.vol24h, 0);
+        const v2Parts = ok.map((r) => `${chainOf(r.chainId).name} V2 ${fmtUsd(r.vol24h)}`);
+        if (v3Vol != null && v3Swaps != null) v2Parts.push(`V3 ${fmtUsd(v3Vol)}`);
+        setStat('stVol', fmtUsd(v2Vol + (v3Swaps != null && v3Vol != null ? v3Vol : 0)), v2Parts.join(' · ') + v3Missing + historyNote);
+        const v2Swaps = ok.reduce((a, r) => a + r.txs, 0);
+        const v3Add = v3Vol != null && v3Swaps != null ? v3Swaps : 0;
+        const swaps = v2Swaps + v3Add;
+        const active = ok.reduce((a, r) => a + (r.activePools || 0), 0) + (v3Add ? v3Active : 0);
+        const split = v3Vol != null && v3Swaps != null ? ` · V2 ${fmtInt(v2Swaps)} · V3 ${fmtInt(v3Swaps)}` : '';
+        setStat('stSwaps', fmtInt(swaps), (swaps ? `In ${active} pool${active === 1 ? '' : 's'}${split}` : 'No swaps in the last 24 hours') + v3Missing + historyNote);
       } else if (flag && flag.logsPending) {
         setStat('stVol', null); setStat('stSwaps', null);
       } else {
@@ -701,11 +719,12 @@
     } else if (t) {
       setStat('v3Vol', fmtUsd(t.volume24hUsd), `${fmtInt(t.swaps24h)} swap${t.swaps24h === 1 ? '' : 's'}`);
       setStat('v3Fees', fmtUsd(t.fees24hUsd), `To liquidity providers ${fmtUsd(t.lpFees24hUsd)}`);
-      setStat('v3Apr', v3AprText(t), 'Variable, not guaranteed');
+      setStat('v3Apr', v3AprText(t), v3LowLiq(t) ? V3_LOW_LIQ_TEXT : 'Variable, not guaranteed');
     } else {
       setStat('v3Vol', '—', 'Hidden, see note'); setStat('v3Fees', '—', 'Hidden, see note'); setStat('v3Apr', '—', 'Variable, not guaranteed');
     }
     if ($('v3Apr')) $('v3Apr').title = V3_APR_TITLE;
+    if ($('v3CalcCta')) $('v3CalcCta').hidden = !fresh;
     const note = $('v3Note');
     if (note) {
       note.textContent = !st ? '' : fresh
@@ -723,7 +742,7 @@
     const feeLabel = (f) => `${(f / 10000).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
     el.innerHTML = `
       <div class="lp-pool lp-v3-row lp-pool-head" aria-hidden="true">
-        <div>Pool</div><div>Price</div><div>Liquidity</div><div>Volume 24h</div><div>Fee APR 24h</div><div></div>
+        <div>Pool</div><div>Price</div><div>Liquidity</div><div>Volume 24h</div><div title="${esc(V3_APR_TITLE)}">Fee APR 24h</div><div></div>
       </div>` + pools.slice(0, 6).map((p) => {
       const e = fresh ? st.pools[p.address.toLowerCase()] : null;
       const q = `in=${encodeURIComponent(p.base)}&out=${encodeURIComponent(p.quote)}&fee=${p.fee}`;
@@ -733,8 +752,9 @@
         ${cell('Price', `${fmtNum(p.price)} <small>${esc(p.quote)}</small>`)}
         ${cell('Liquidity', p.tvl == null ? '—' : fmtUsd(p.tvl))}
         ${cell('Volume 24h', e ? fmtUsd(e.volume24h.usd) : '—')}
-        ${cell('Fee APR 24h', `<span title="${esc(V3_APR_TITLE)}">${v3AprText(e)}</span>`, 'accent')}
+        ${cell('Fee APR 24h', `<span title="${esc(V3_APR_TITLE)}">${v3AprText(e)}</span>${v3LowLiq(e) ? `<span class="v3c-low">${V3_LOW_LIQ_TEXT}</span>` : ''}`, 'accent')}
         <div class="lp-v3-go">
+          ${e ? `<button type="button" class="lp-btn ghost sm" data-v3-calc="${esc(p.address)}" aria-label="Estimate fees for ${esc(p.base)} / ${esc(p.quote)} ${feeLabel(p.fee)}">Calc</button>` : ''}
           <a class="lp-btn ghost sm" href="v3.html?${q}" aria-label="Swap ${esc(p.base)} and ${esc(p.quote)} on SoneVibe DEX V3">Swap</a>
           <a class="lp-btn primary sm" href="v3.html?tab=new&${q}" aria-label="Add liquidity to ${esc(p.base)} / ${esc(p.quote)} on SoneVibe DEX V3">Add</a>
         </div>

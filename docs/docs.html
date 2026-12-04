@@ -341,7 +341,7 @@ APY     = (1 + APR / 365)^365 − 1</pre>
         <ul>
           <li><b>Amplified impermanent loss.</b> A narrow range earns more fees but also loses more value than V2 when the price moves inside it.</li>
           <li><b>No fees out of range.</b> If the price leaves your range, your position stops earning until it returns.</li>
-          <li><b>Fee APR is variable, not guaranteed.</b> It is shown only for pools with enough liquidity and recent volume, from the last 24 hours of real swaps.</li>
+          <li><b>Fee APR is variable, not guaranteed.</b> It is the fees paid to liquidity providers in the last 24 hours × 365 ÷ the pool's current liquidity, averaged over all liquidity in the pool. It is shown whenever the pool has liquidity and the 24h stats are less than 2 hours old; values above 9,999% are shown as “&gt;9,999%”. Pools with less than $1,000 of liquidity or fewer than 10 swaps in 24h are marked “low liquidity” because a single swap can move the APR a lot. Your own position earns fees only while the price is inside its range. The <b>Fee calculator</b> on the V3 page, Home and Liquidity Pools estimates your fees for a USD amount and a price range.</li>
           <li><b>The NFT is the position.</b> Whoever holds the NFT controls the liquidity. Sending it to another wallet sends the position.</li>
         </ul>
         <h3>Contracts</h3>

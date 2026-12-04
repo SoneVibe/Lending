@@ -26,6 +26,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/v3-apr-calc.css">
   <style>
     :root {
       --lp-max: 1160px; --lp-bg: #07080f; --lp-panel: #0c0e19; --lp-line: rgba(255,255,255,.08); --lp-line-soft: rgba(255,255,255,.055);
@@ -161,9 +162,10 @@
     .lp-v3-note::before { content: ''; flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--lp-cyan); box-shadow: 0 0 0 4px rgba(0,224,255,.12); }
     .lp-v3-note:empty { display: none; }
     .lp-v3-note.stale::before { background: #f9e061; box-shadow: 0 0 0 4px rgba(249,224,97,.12); }
-    .lp-pool.lp-v3-row { grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)) 150px; }
+    .lp-pool.lp-v3-row { grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)) 210px; }
     .lp-v3-row:not(.lp-pool-head):hover { background: rgba(255,255,255,.03); }
     .lp-v3-go { display: flex; gap: 8px; justify-content: flex-end; }
+    button.lp-btn { font-family: inherit; cursor: pointer; }
     .lp-btn.sm { min-height: 40px; padding: 0 14px; font-size: .86rem; border-radius: 10px; box-shadow: none; }
     .lp-v3-cta { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 18px; }
 
@@ -469,9 +471,10 @@
       <div class="lp-v3-cta">
         <a class="lp-btn primary" href="v3.html">Open SoneVibe DEX V3</a>
         <a class="lp-btn ghost" href="v3.html?tab=new">New position</a>
+        <button type="button" class="lp-btn ghost" id="v3CalcCta" data-v3-calc="" hidden>Fee calculator</button>
         <a class="lp-more" href="docs.html">How V3 works →</a>
       </div>
-      <p class="lp-note">V3 liquidity is already part of Total liquidity above. Fee APR 24h is the swap fees paid to liquidity providers in the last 24 hours, annualized and divided by the pool's liquidity. It is variable, not guaranteed, it is shown only for pools with at least $1,000 of liquidity, and a position earns fees only while the price is inside its range.</p>
+      <p class="lp-note">V3 liquidity is already part of Total liquidity above. Fee APR 24h is the swap fees paid to liquidity providers in the last 24 hours, annualized and divided by the pool's liquidity. It is variable, not guaranteed and an average over all of the pool's liquidity: a position earns fees only while the price is inside its range. Pools with less than $1,000 of liquidity or fewer than 10 swaps in 24h are marked “low liquidity” because their APR can change a lot. Volume 24h and Swaps 24h at the top include V3 only while its 24h stats are less than 2 hours old.</p>
     </section>
 
     <section class="lp-section" id="networks">
@@ -570,6 +573,7 @@
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js"></script>
   <script src="config.js"></script>
   <script src="landing.js"></script>
+  <script src="js/v3-apr-calc.js"></script>
   <script src="nav.js"></script>
 </body>
 </html>

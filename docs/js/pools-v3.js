@@ -11,7 +11,8 @@
   const READ_TIMEOUT = 12000;
   const MULTICALL3 = '0xcA11bde05977b3631167028862bE2a173976CA11';
   const STATS_MAX_AGE = 2 * 3600e3;
-  const MIN_APR_TVL = 1000;
+  const LOW_LIQ_TVL = 1000;
+  const LOW_LIQ_SWAPS = 10;
   const V3 = {
     chainId: 56,
     factory: '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0',
@@ -186,11 +187,15 @@
       return { status: 'missing' };
     }
   }
+  // Real fee APR (LP fees 24h × 365 ÷ TVL); "—" only when it cannot be computed.
+  const aprOk = (e) => !!e && typeof e.feeApr === 'number' && Number.isFinite(e.feeApr) && typeof e.tvlUsd === 'number' && e.tvlUsd > 0;
   function aprText(e) {
-    if (!e || e.feeApr == null || e.tvlUsd == null || e.tvlUsd < MIN_APR_TVL || !e.swaps24h) return '—';
-    return e.feeApr > 999 ? '>999%' : `${e.feeApr.toFixed(2)}%`;
+    if (!aprOk(e)) return '—';
+    return e.feeApr > 9999 ? '>9,999%' : `${e.feeApr.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
   }
-  const APR_TITLE = `Variable, not guaranteed. Last 24h fees earned by liquidity providers × 365 ÷ pool liquidity. Shown as — when the pool holds less than $${MIN_APR_TVL.toLocaleString('en-US')} or had no swaps in 24h.`;
+  const lowLiq = (e) => aprOk(e) && (e.tvlUsd < LOW_LIQ_TVL || !(e.swaps24h >= LOW_LIQ_SWAPS));
+  const LOW_LIQ_TEXT = 'Low liquidity — APR can change a lot';
+  const APR_TITLE = 'Variable, not guaranteed. Based on the last 24h of fees earned by liquidity providers and the current TVL (fees × 365 ÷ TVL). It is an average over all pool liquidity: a position\'s own return depends on its price range and time in range.';
 
   // ---------- render ----------
   let loaded = false;
@@ -229,7 +234,7 @@
           <div><dt>Price</dt><dd>${fmtNum(p.price)} <small>${esc(p.quote)}</small></dd></div>
           <div><dt>Liquidity</dt><dd>${fmtUsd(p.tvl)}</dd></div>
           <div><dt>Volume 24h</dt><dd>${s ? fmtUsd(s.volume24h.usd) : '—'}</dd></div>
-          <div><dt title="${esc(APR_TITLE)}">Fee APR 24h</dt><dd title="${esc(APR_TITLE)}">${s ? aprText(s) : '—'}</dd></div>
+          <div><dt title="${esc(APR_TITLE)}">Fee APR 24h</dt><dd><span title="${esc(APR_TITLE)}">${s ? aprText(s) : '—'}</span>${lowLiq(s) ? `<span class="v3c-low">${LOW_LIQ_TEXT}</span>` : ''}${s ? `<button type="button" class="v3c-btn v3p-calc" data-v3-calc="${esc(p.address)}" aria-label="Estimate fees for ${esc(pair)} ${feeText(p.fee)}">Calculator</button>` : ''}</dd></div>
         </dl>
         <div class="v3p-go">
           <a class="btn-ghost v3p-btn" href="${link(params)}" aria-label="Swap ${esc(pair)} on SoneVibe DEX V3">Swap</a>

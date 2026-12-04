@@ -2282,8 +2282,10 @@
   // ---- 24h stats: same-origin static file built from BNB Chain logs by .github/workflows/v3-stats.yml ----
   const STATS_URL = "data/v3-stats.json";
   const STATS_MAX_AGE_S = 2 * 3600;
-  // Fee APR is shown only when it is meaningful: below this pool TVL a few dollars of fees give absurd numbers.
-  const STATS_MIN_APR_TVL = 1000;
+  // Fee APR is always shown when it can be computed; small or quiet pools get a "low liquidity" hint instead.
+  const STATS_LOW_LIQ_TVL = 1000;
+  const STATS_LOW_LIQ_SWAPS = 10;
+  const LOW_LIQ_TEXT = "Low liquidity — APR can change a lot";
 
   function finiteOrNull(x) {
     return x == null || (typeof x === "number" && Number.isFinite(x));
@@ -2318,14 +2320,23 @@
     return state.stats.pools[String(address).toLowerCase()] || null;
   }
 
-  function aprText(entry) {
-    if (!entry || entry.feeApr == null || entry.tvlUsd == null || entry.tvlUsd < STATS_MIN_APR_TVL || !entry.swaps24h) return "—";
-    if (entry.feeApr > 999) return ">999%";
-    return entry.feeApr.toFixed(2) + "%";
+  // Real fee APR (LP fees 24h × 365 ÷ TVL). "—" only when it cannot be computed (no TVL or no fresh stats).
+  function aprOk(entry) {
+    return !!entry && typeof entry.feeApr === "number" && Number.isFinite(entry.feeApr) && typeof entry.tvlUsd === "number" && entry.tvlUsd > 0;
   }
 
-  const APR_TITLE = "Variable, not guaranteed. Based on last 24h fees earned by LPs × 365 ÷ pool TVL. Shown as — when the pool TVL is below $"
-    + STATS_MIN_APR_TVL.toLocaleString("en-US") + " or there were no swaps in 24h.";
+  function aprText(entry) {
+    if (!aprOk(entry)) return "—";
+    if (entry.feeApr > 9999) return ">9,999%";
+    return entry.feeApr.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%";
+  }
+
+  function aprLowLiq(entry) {
+    return aprOk(entry) && (entry.tvlUsd < STATS_LOW_LIQ_TVL || !(entry.swaps24h >= STATS_LOW_LIQ_SWAPS));
+  }
+
+  const APR_TITLE = "Variable, not guaranteed. Based on the last 24h of fees earned by liquidity providers and the current TVL (fees × 365 ÷ TVL). "
+    + "It is an average over all pool liquidity: a position's own return depends on its price range and time in range.";
 
   function statsUsd(value) {
     return value == null ? "Not priced" : value === 0 ? "$0.00" : approxUsd(value);
@@ -2339,7 +2350,7 @@
   function poolStatsLine(address) {
     const e = poolStats(address);
     if (!e) return "";
-    return "24h vol " + statsUsd(e.volume24h.usd) + " · Fees " + statsUsd(e.fees24h.usd) + " · APR " + aprText(e);
+    return "24h vol " + statsUsd(e.volume24h.usd) + " · Fees " + statsUsd(e.fees24h.usd) + " · APR " + aprText(e) + (aprLowLiq(e) ? " (low liquidity)" : "");
   }
 
   async function loadStats() {
@@ -2381,6 +2392,7 @@
     if (!$("heroTvl") || !st) return;
     const aprInfo = $("heroAprInfo");
     if (aprInfo) aprInfo.title = APR_TITLE;
+    if ($("heroCalc")) $("heroCalc").hidden = !statsFresh();
     if (statsFresh()) {
       const t = st.data.totals;
       age.textContent = statsAgeText();
@@ -2391,7 +2403,7 @@
       setMetric("heroVol", statsUsd(t.volume24hUsd), t.swaps24h + " swap" + (t.swaps24h === 1 ? "" : "s"),
         "Valued at the current on-chain price.");
       setMetric("heroFees", statsUsd(t.fees24hUsd), "LP share " + statsUsd(t.lpFees24hUsd), "Swap volume × fee tier.");
-      setMetric("heroApr", aprText(t), "Variable, not guaranteed", APR_TITLE);
+      setMetric("heroApr", aprText(t), aprLowLiq(t) ? LOW_LIQ_TEXT : "Variable, not guaranteed", APR_TITLE);
       return;
     }
     // Missing, invalid or stale file: never show old 24h numbers as fresh. TVL falls back to a live on-chain scan.
@@ -5416,7 +5428,7 @@
     if (daily) {
       stat("24h volume", statsUsd(daily.volume24h.usd), daily.swaps24h + " swaps in the last 24h, valued at the current on-chain price. " + statsAgeText() + ".");
       stat("24h fees", statsUsd(daily.fees24h.usd), "24h volume × " + feeLabel(req.fee) + " fee tier. " + statsAgeText() + ".");
-      stat("Fee APR", aprText(daily), APR_TITLE);
+      stat("Fee APR", aprText(daily) + (aprLowLiq(daily) ? " · low liquidity" : ""), APR_TITLE + (aprLowLiq(daily) ? " " + LOW_LIQ_TEXT + "." : ""));
     }
     card.appendChild(stats);
     const actions = document.createElement("div");
@@ -5459,6 +5471,15 @@
       showTab("mint");
     };
     actions.appendChild(link);
+    if (daily) {
+      const calc = document.createElement("button");
+      calc.type = "button";
+      calc.className = "btn-ghost";
+      calc.textContent = "Fee calculator";
+      calc.setAttribute("data-v3-calc", pool.address);
+      calc.setAttribute("aria-label", "Estimate fees for " + displaySymbol(base) + " / " + displaySymbol(quote) + " " + feeLabel(req.fee));
+      actions.appendChild(calc);
+    }
     actions.appendChild(swap);
     actions.appendChild(add);
     card.appendChild(actions);

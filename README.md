@@ -20,7 +20,7 @@ SoneVibe is a decentralized exchange on **BNB Chain** (chainId 56). It has two p
 - **Swap:** best route across enabled fee tiers and multi-hop paths through WBNB/USDT, exact-input and exact-output modes, live price impact from pool prices, BNB ⇄ WBNB wrap and unwrap.
 - **Liquidity:** create positions with a range bar and presets, linked deposit amounts, increase and remove liquidity, collect fees, and receive native BNB.
 - **Positions:** read directly from the position manager NFT, with token amounts, range status and uncollected fees.
-- **Pools and stats:** pools found through the factory, on-chain TVL, plus 24h volume, fees and fee APR from a static file built by a GitHub Actions indexer ([`scripts/v3-stats`](scripts/v3-stats)).
+- **Pools and stats:** pools found through the factory, on-chain TVL, plus 24h volume, fees and fee APR from a static file built by a GitHub Actions indexer ([`scripts/v3-stats`](scripts/v3-stats)), and a fee calculator that estimates earnings for a USD amount and price range.
 - **Wallets:** MetaMask, Trust Wallet, other EIP-6963 browser wallets, and WalletConnect. Mobile browsers get "Open in app" deep links.
 - **Safety:** exact-amount approvals only, minimum-received checks with editable slippage (default 0.5%), a 20-minute deadline, a chain check before every transaction, and contract bytecode verification on page load.
 

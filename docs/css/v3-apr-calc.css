@@ -1,0 +1,51 @@
+/* SoneVibe DEX V3 fee calculator (js/v3-apr-calc.js) */
+.v3c-card { max-width: 460px; max-height: 92vh; overflow-y: auto; }
+.v3c-card .modal-header { margin-bottom: 16px; }
+.v3c-label { display: block; font-size: .78rem; font-weight: 600; color: var(--text-muted); margin: 12px 0 6px; }
+.v3c-select, .v3c-field { width: 100%; box-sizing: border-box; background: rgba(0,0,0,.25); border: 1px solid var(--card-border); border-radius: 12px; color: #fff; font: inherit; }
+.v3c-selwrap { position: relative; }
+.v3c-selwrap::after { content: ''; position: absolute; right: 16px; top: 50%; width: 8px; height: 8px; margin-top: -6px; border: solid var(--text-muted); border-width: 0 2px 2px 0; transform: rotate(45deg); pointer-events: none; }
+.v3c-select { padding: 11px 40px 11px 12px; font-size: 16px; min-height: 44px; cursor: pointer; }
+.v3c-select option { background: #14161f; color: #fff; }
+.v3c-field { display: flex; align-items: center; gap: 6px; padding: 0 12px; min-height: 48px; }
+.v3c-field span { color: var(--text-muted); font-weight: 600; }
+.v3c-field input { flex: 1; min-width: 0; width: auto; background: transparent !important; border: 0; border-radius: 0; outline: none; box-shadow: none; color: #fff; font: inherit; font-size: 1.15rem; font-weight: 600; padding: 10px 0; }
+.v3c-field:focus-within, .v3c-select:focus-visible { border-color: var(--success); }
+.v3c-err { color: #ff6b6b; font-size: .78rem; min-height: 1em; margin-top: 4px; }
+.v3c-seg { display: flex; flex-wrap: wrap; gap: 4px; background: rgba(0,0,0,.25); border: 1px solid var(--card-border); border-radius: 12px; padding: 3px; }
+.v3c-seg button { flex: 1 1 auto; min-height: 40px; background: none; border: 0; color: var(--text-muted); padding: 8px 10px; border-radius: 9px; cursor: pointer; font: inherit; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.v3c-seg button[aria-pressed="true"] { background: rgba(0,224,255,.12); color: var(--success); }
+.v3c-seg button:disabled { opacity: .4; cursor: not-allowed; }
+.v3c-seg button:focus-visible, .v3c-overlay .btn-close:focus-visible { outline: 2px solid var(--success); outline-offset: 2px; }
+.v3c-hint { font-size: .74rem; color: var(--text-muted); line-height: 1.45; margin: 8px 0 0; }
+.v3c-result { margin-top: 14px; background: rgba(255,255,255,.03); border: 1px solid var(--card-border); border-radius: 14px; padding: 12px; }
+.v3c-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.v3c-grid div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.v3c-grid span { font-size: .72rem; color: var(--text-muted); }
+.v3c-grid b { font-size: 1rem; color: #fff; overflow-wrap: anywhere; }
+.v3c-apr { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: .82rem; color: var(--text-muted); }
+.v3c-apr b { font-size: 1.25rem; color: var(--success); }
+.v3c-note { font-size: .72rem; color: var(--text-muted); line-height: 1.45; margin: 12px 0 0; }
+.v3c-off { color: var(--text-muted); font-size: .88rem; line-height: 1.5; margin: 0; }
+body.v3c-lock { overflow: hidden; }
+
+/* Small "Calculator" trigger placed next to APR values */
+.v3c-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 32px; padding: 4px 10px; background: rgba(0,224,255,.08); border: 1px solid rgba(0,224,255,.25); color: var(--success); border-radius: 999px; font: inherit; font-size: .74rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.v3c-btn:hover { background: rgba(0,224,255,.16); }
+.v3c-btn:focus-visible { outline: 2px solid var(--success); outline-offset: 2px; }
+.v3c-low { display: block; font-size: .68rem; font-weight: 500; color: #f5b041; margin-top: 2px; white-space: normal; }
+
+@media (max-width: 600px) {
+  .v3c-overlay.open { align-items: flex-end; padding: 0; }
+  .v3c-overlay .v3c-card { max-width: none; border-radius: 20px 20px 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px)); max-height: 90vh; }
+  .v3c-btn { min-height: 44px; padding: 6px 14px; }
+  .v3c-seg button { min-height: 44px; flex-basis: calc(33% - 4px); }
+  .v3c-field input { font-size: 16px; }
+}
+@media (max-width: 360px) {
+  .v3c-grid { grid-template-columns: 1fr; }
+  .v3c-grid div { flex-direction: row; justify-content: space-between; }
+}
+.v3c-hero-btn { margin-top: 8px; }
+.v3p-calc { margin-top: 6px; }
+[data-v3-calc][hidden] { display: none !important; }
