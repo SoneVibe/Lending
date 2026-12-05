@@ -88,9 +88,14 @@ let rpcIndex = 0;
 const rpcHeads = new Map();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function rpcOnce(url, method, params) {
+async function rpcOnce(url, method, params, parentSignal) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 25000);
+  const onParent = () => ctrl.abort();
+  if (parentSignal) {
+    if (parentSignal.aborted) ctrl.abort();
+    else parentSignal.addEventListener("abort", onParent, { once: true });
+  }
   try {
     const res = await fetch(url, {
       method: "POST",
@@ -114,6 +119,7 @@ async function rpcOnce(url, method, params) {
     return json.result;
   } finally {
     clearTimeout(timer);
+    if (parentSignal) parentSignal.removeEventListener("abort", onParent);
   }
 }
 
@@ -338,6 +344,14 @@ async function firstBlockAfter(ts, lo, hi) {
   return lo;
 }
 
+// daily7d block lookups only. Hard caps: 8 midnight boundaries and 5
+// eth_getBlockByNumber calls each (the 5th closes a 2-block gap at an integer
+// second). 45s wall clock. These calls never use bsc.mytokenpocket.vip.
+const DAILY_BUDGET_MS = 45000;
+const DAILY_MAX_BOUNDARIES = 8;
+const DAILY_MAX_RPC_PER_BOUNDARY = 5;
+const DAILY_NOTE = "daily7d splits the 7d window into UTC days, valued at the snapshot price. The first and last days are partial.";
+
 function utcMidnight(ts) {
   const date = new Date(ts * 1000);
   return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 1000);
@@ -347,23 +361,129 @@ function dayString(ts) {
   return new Date(ts * 1000).toISOString().slice(0, 10);
 }
 
-// UTC days touched by [startTs, endTs], oldest first. Day 0 begins at fromBlock
-// (the window can open after midnight). Each later day begins at the first block
-// at or after that UTC midnight. blocks[i + 1] is the exclusive end of day i.
-async function dayBoundaries(startTs, endTs, fromBlock, toBlock) {
-  const midnights = [];
-  const last = utcMidnight(endTs);
-  for (let cursor = utcMidnight(startTs); cursor <= last; cursor += 86400) midnights.push(cursor);
-  if (midnights.length < 1 || midnights.length > 8) throw new Error("7d window covers " + midnights.length + " UTC days");
+function sleepSignal(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) {
+      reject(new Error("daily7d time budget exceeded"));
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error("daily7d time budget exceeded"));
+    };
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function dailyRpcUrls() {
+  return RPCS.filter((url) => endpointHost(url) !== "bsc.mytokenpocket.vip");
+}
+
+// One eth_getBlockByNumber through rpcOnce (the same client rpc() uses). A failure
+// burns one of this boundary's 4 calls, then waits with rpc()'s backoff and rotates
+// to the next non-mytokenpocket endpoint.
+async function dailyBlockTimestamp(n, signal, slot, cache) {
+  if (cache.has(n)) return cache.get(n);
+  if (signal.aborted) throw new Error("daily7d time budget exceeded");
+  if (slot.used >= DAILY_MAX_RPC_PER_BOUNDARY) {
+    throw new Error("midnight lookup stopped at " + DAILY_MAX_RPC_PER_BOUNDARY + " RPC calls");
+  }
+  const urls = dailyRpcUrls();
+  if (!urls.length) throw new Error("no RPC endpoint left after excluding mytokenpocket");
+  const url = urls[slot.rot % urls.length];
+  slot.rot += 1;
+  slot.used += 1;
+  slot.total += 1;
+  let result;
+  try {
+    result = await rpcOnce(url, "eth_getBlockByNumber", ["0x" + n.toString(16), false], signal);
+  } catch (error) {
+    if (signal.aborted) throw new Error("daily7d time budget exceeded");
+    if (slot.used >= DAILY_MAX_RPC_PER_BOUNDARY) throw error;
+    // Same backoff as rpc(): 300ms times the attempt number, capped at 5.
+    await sleepSignal(300 * Math.min(slot.used, 5), signal);
+    return dailyBlockTimestamp(n, signal, slot, cache);
+  }
+  if (!result || result.timestamp == null) throw new Error("Block " + n + " not found");
+  const ts = Number(BigInt(result.timestamp));
+  if (!Number.isFinite(ts)) throw new Error("Bad timestamp for block " + n);
+  cache.set(n, ts);
+  return ts;
+}
+
+// Jump from the lower anchor by the block time measured on the segment just
+// crossed (the window average on the first probe). At most 4 new block reads.
+// This is not a bisection of the whole 7d range.
+async function firstBlockAtOrAfter(midnight, lo, loTs, hi, hiTs, signal, slot, cache) {
+  slot.used = 0;
+  if (!(lo < hi && loTs < midnight && hiTs >= midnight)) {
+    throw new Error("midnight " + midnight + " is outside the known window");
+  }
+  let rate = (hiTs - loTs) / (hi - lo);
+  let hiIsProbe = false;
+  if (!(rate > 0)) throw new Error("bad block time");
+  while (hi > lo + 1) {
+    if (slot.used >= DAILY_MAX_RPC_PER_BOUNDARY) {
+      throw new Error("midnight " + midnight + " not resolved in " + DAILY_MAX_RPC_PER_BOUNDARY + " RPC calls");
+    }
+    let est;
+    if (hiIsProbe && hiTs > loTs) {
+      est = lo + Math.round((midnight - loTs) / ((hiTs - loTs) / (hi - lo)));
+    } else {
+      est = lo + Math.max(1, Math.round((midnight - loTs) / rate));
+    }
+    if (est <= lo) est = lo + 1;
+    if (est >= hi) est = hi - 1;
+    // Integer timestamps make the last second a short plateau. Step back across
+    // that second instead of moving one block at a time.
+    if (hiIsProbe && est >= hi - 1) {
+      const back = Math.max(2, Math.round((Math.max(0, hiTs - midnight) + 1) / rate));
+      const jumped = hi - back;
+      if (jumped > lo && jumped < hi) est = jumped;
+    }
+    const before = hi - lo;
+    const ts = await dailyBlockTimestamp(est, signal, slot, cache);
+    if (ts >= midnight) {
+      hi = est;
+      hiTs = ts;
+      hiIsProbe = true;
+    } else {
+      if (est > lo && ts > loTs) rate = (ts - loTs) / (est - lo);
+      lo = est;
+      loTs = ts;
+    }
+    if (hi - lo >= before) throw new Error("midnight " + midnight + " bracket did not shrink");
+  }
+  if (loTs < midnight && hiTs >= midnight) return hi;
+  throw new Error("midnight " + midnight + " bracket did not cross");
+}
+
+async function resolveDayBounds(startTs, endTs, fromBlock, toBlock, signal, slot) {
+  const cache = new Map([[fromBlock, startTs], [toBlock, endTs]]);
+  const days = [];
+  const lastMidnight = utcMidnight(endTs);
+  for (let cursor = utcMidnight(startTs); cursor <= lastMidnight; cursor += 86400) days.push(cursor);
+  if (days.length < 1 || days.length > DAILY_MAX_BOUNDARIES) {
+    throw new Error("7d window covers " + days.length + " UTC days");
+  }
+  const interior = days.filter((ts) => ts > startTs);
+  if (interior.length > DAILY_MAX_BOUNDARIES) throw new Error("more than " + DAILY_MAX_BOUNDARIES + " midnight boundaries");
   const blocks = [fromBlock];
   let lo = fromBlock;
-  for (let i = 1; i < midnights.length; i++) {
-    const block = await firstBlockAfter(midnights[i], lo, toBlock);
-    blocks.push(block);
-    lo = block;
+  let loTs = startTs;
+  for (const midnight of interior) {
+    const found = await firstBlockAtOrAfter(midnight, lo, loTs, toBlock, endTs, signal, slot, cache);
+    if (found < lo || found > toBlock) throw new Error("midnight block " + found + " left the 7d window");
+    blocks.push(found);
+    lo = found;
+    loTs = cache.get(found);
   }
   blocks.push(toBlock + 1);
-  return { days: midnights.map(dayString), blocks };
+  return { days: days.map(dayString), blocks, lookups: interior.length, rpcCalls: slot.total };
 }
 
 function dayIndex(blockNumber, blocks) {
@@ -371,6 +491,15 @@ function dayIndex(blockNumber, blocks) {
     if (blockNumber >= blocks[i] && blockNumber < blocks[i + 1]) return i;
   }
   return -1;
+}
+
+function swapBlockNumber(log) {
+  try {
+    const n = Number(BigInt(log.blockNumber));
+    return Number.isSafeInteger(n) ? n : null;
+  } catch (error) {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -520,7 +649,7 @@ async function main() {
       const ev = poolIface.parseLog(log);
       swaps.get(lc(log.address)).push({
         amount0: BigInt(ev.args.amount0), amount1: BigInt(ev.args.amount1),
-        blockNumber: Number(BigInt(log.blockNumber))
+        blockNumber: swapBlockNumber(log)
       });
     }
   }
@@ -559,19 +688,15 @@ async function main() {
         if (amount1 > 0n) acc.in1 += amount1;
         acc.count += 1;
         earlier.get(lc(log.address)).push({
-          amount0, amount1, blockNumber: Number(BigInt(log.blockNumber))
+          amount0, amount1, blockNumber: swapBlockNumber(log)
         });
       }
     }
   }
 
-  // 4c. UTC day bounds inside the 7d window. Uses the logs already fetched above.
-  const days7d = await dayBoundaries(start7d.timestamp, end.timestamp, fromBlock7d, toBlock);
-
   // 5. Per-pool and protocol numbers.
   const outPools = [];
   const totals = { tvlUsd: 0, volume24hUsd: 0, fees24hUsd: 0, lpFees24hUsd: 0, swaps24h: 0, pools: states.length, pricedPools: 0 };
-  const dailyTotals = days7d.days.map((day) => ({ day, volume: 0, fees: 0, swaps: 0 }));
   totals.volume7dUsd = 0;
   totals.fees7dUsd = 0;
   totals.lpFees7dUsd = 0;
@@ -607,36 +732,6 @@ async function main() {
     const volume7dUsd = usd(w.in0, w.in1);
     const fees7dUsd = usd(fee0w, fee1w);
     const lpFees7dUsd = usd(lp0w, lp1w);
-    const buckets = days7d.days.map((day) => ({ day, in0: 0n, in1: 0n, swaps: 0 }));
-    const addSwap = (sw) => {
-      const idx = dayIndex(sw.blockNumber, days7d.blocks);
-      if (idx < 0) throw new Error("Swap block " + sw.blockNumber + " is outside the 7d days for " + s.address);
-      if (sw.amount0 > 0n) buckets[idx].in0 += sw.amount0;
-      if (sw.amount1 > 0n) buckets[idx].in1 += sw.amount1;
-      buckets[idx].swaps += 1;
-    };
-    for (const sw of list) addSwap(sw);
-    for (const sw of earlier.get(lc(s.address))) addSwap(sw);
-    if (buckets.reduce((sum, bucket) => sum + bucket.swaps, 0) !== w.count) {
-      throw new Error("Daily swap count does not match the 7d count for " + s.address);
-    }
-    const daily7d = buckets.map((bucket, index) => {
-      const fee0d = bucket.in0 * BigInt(s.fee) / 1000000n;
-      const fee1d = bucket.in1 * BigInt(s.fee) / 1000000n;
-      const volumeDay = usd(bucket.in0, bucket.in1);
-      const feesDay = usd(fee0d, fee1d);
-      if (priced) {
-        dailyTotals[index].volume += volumeDay;
-        dailyTotals[index].fees += feesDay;
-      }
-      dailyTotals[index].swaps += bucket.swaps;
-      return {
-        day: bucket.day,
-        volumeUsd: round(volumeDay, 2),
-        feesUsd: round(feesDay, 4),
-        swaps: bucket.swaps
-      };
-    });
     if (priced) {
       totals.pricedPools++;
       totals.tvlUsd += tvlUsd;
@@ -668,8 +763,7 @@ async function main() {
       feeApr: round(feeApr, 4),
       swaps7d: w.count,
       volume7d: { token0: formatUnits(w.in0, s.t0.decimals), token1: formatUnits(w.in1, s.t1.decimals), usd: round(volume7dUsd, 2) },
-      fees7d: { token0: formatUnits(fee0w, s.t0.decimals), token1: formatUnits(fee1w, s.t1.decimals), usd: round(fees7dUsd, 4), lpUsd: round(lpFees7dUsd, 4) },
-      daily7d
+      fees7d: { token0: formatUnits(fee0w, s.t0.decimals), token1: formatUnits(fee1w, s.t1.decimals), usd: round(fees7dUsd, 4), lpUsd: round(lpFees7dUsd, 4) }
     });
   }
   const anyPriced = totals.pricedPools > 0;
@@ -690,8 +784,7 @@ async function main() {
       "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
       "Totals include only pools whose tokens have an on-chain USD price.",
       "7d volume = sum of swap input amounts over the last 7 days (from factory deployment if that is later), valued at the current on-chain price.",
-      "7d fees = each swap's input amount × that pool's fee tier. lpUsd excludes the protocol share (slot0.feeProtocol) read at the snapshot block.",
-      "daily7d splits the 7d window into UTC days, valued at the snapshot price. The first and last days are partial."
+      "7d fees = each swap's input amount × that pool's fee tier. lpUsd excludes the protocol share (slot0.feeProtocol) read at the snapshot block."
     ],
     totals: {
       tvlUsd: anyPriced ? round(totals.tvlUsd, 2) : null,
@@ -705,17 +798,34 @@ async function main() {
       volume7dUsd: anyPriced ? round(totals.volume7dUsd, 2) : null,
       fees7dUsd: anyPriced ? round(totals.fees7dUsd, 4) : null,
       lpFees7dUsd: anyPriced ? round(totals.lpFees7dUsd, 4) : null,
-      swaps7d: totals.swaps7d,
-      daily7d: dailyTotals.map((day) => ({
-        day: day.day,
-        volumeUsd: anyPriced ? round(day.volume, 2) : null,
-        feesUsd: anyPriced ? round(day.fees, 4) : null,
-        swaps: day.swaps
-      }))
+      swaps7d: totals.swaps7d
     },
     pools: outPools
   };
   validate(result);
+  // daily7d is optional. A lookup, budget, or sum failure drops it and leaves
+  // every other field as validate() just accepted it.
+  const dailySlot = { used: 0, rot: 0, total: 0 };
+  try {
+    const daily = await withinDailyBudget((signal) => buildDaily7d({
+      signal, slot: dailySlot, states, swaps, earlier, priceOf, start7d, end, fromBlock7d, toBlock
+    }));
+    checkDaily(daily.totals, result.totals.volume7dUsd, result.totals.swaps7d, "totals");
+    for (const pool of result.pools) {
+      const rows = daily.byPool.get(lc(pool.address));
+      checkDaily(rows, pool.volume7d && pool.volume7d.usd, pool.swaps7d, pool.address);
+      pool.daily7d = rows;
+    }
+    result.totals.daily7d = daily.totals;
+    result.notes.push(DAILY_NOTE);
+    console.log("daily7d ready | boundaries " + daily.boundaries + " | extra RPC calls " + dailySlot.total);
+  } catch (error) {
+    for (const pool of result.pools) delete pool.daily7d;
+    delete result.totals.daily7d;
+    const noteAt = result.notes.indexOf(DAILY_NOTE);
+    if (noteAt >= 0) result.notes.splice(noteAt, 1);
+    console.log("daily7d omitted: " + (error && error.message ? error.message : error) + " | extra RPC calls " + dailySlot.total);
+  }
 
   // Reached only after pool discovery, prices, both swap windows and validate().
   const material = isMaterial(prev, result);
@@ -763,10 +873,7 @@ function checkDaily(daily, volumeUsd, swaps, label) {
 function validate(r) {
   const finiteOrNull = (v) => v === null || (typeof v === "number" && Number.isFinite(v) && v >= 0);
   if (!(r.window.fromBlock <= r.window.toBlock)) throw new Error("Bad window");
-  const scalarTotals = { ...r.totals };
-  delete scalarTotals.daily7d;
-  if (!Object.values(scalarTotals).every(finiteOrNull)) throw new Error("Bad totals");
-  checkDaily(r.totals.daily7d, r.totals.volume7dUsd, r.totals.swaps7d, "totals");
+  if (!Object.values(r.totals).every(finiteOrNull)) throw new Error("Bad totals");
   for (const p of r.pools) {
     if (![p.tvlUsd, p.volume24h.usd, p.fees24h.usd, p.fees24h.lpUsd, p.feeApr].every(finiteOrNull)) throw new Error("Bad numbers for pool " + p.address);
   }
@@ -781,8 +888,86 @@ function validate(r) {
     if (!p.volume7d || !p.fees7d || !Number.isInteger(p.swaps7d)) throw new Error("Missing 7d numbers for pool " + p.address);
     if (![p.volume7d.usd, p.fees7d.usd, p.fees7d.lpUsd].every(finiteOrNull)) throw new Error("Bad 7d numbers for pool " + p.address);
     if (p.swaps7d < p.swaps24h) throw new Error("7d swaps below 24h for pool " + p.address);
-    checkDaily(p.daily7d, p.volume7d && p.volume7d.usd, p.swaps7d, p.address);
   }
+}
+
+async function withinDailyBudget(fn) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), DAILY_BUDGET_MS);
+  let rejectBudget;
+  const budget = new Promise((_, reject) => { rejectBudget = reject; });
+  budget.catch(() => {});
+  const onAbort = () => rejectBudget(new Error("daily7d time budget exceeded"));
+  ctrl.signal.addEventListener("abort", onAbort, { once: true });
+  const work = Promise.resolve().then(() => fn(ctrl.signal));
+  work.catch(() => {});
+  try {
+    return await Promise.race([work, budget]);
+  } finally {
+    clearTimeout(timer);
+    ctrl.signal.removeEventListener("abort", onAbort);
+    ctrl.abort();
+  }
+}
+
+async function buildDaily7d(ctx) {
+  const slot = ctx.slot;
+  const bounds = await resolveDayBounds(
+    ctx.start7d.timestamp, ctx.end.timestamp, ctx.fromBlock7d, ctx.toBlock, ctx.signal, slot
+  );
+  const byPool = new Map();
+  const totals = bounds.days.map((day) => ({ day, volume: 0, fees: 0, swaps: 0 }));
+  for (const s of ctx.states) {
+    const buckets = bounds.days.map((day) => ({ day, in0: 0n, in1: 0n, swaps: 0 }));
+    const add = (sw) => {
+      if (!Number.isSafeInteger(sw.blockNumber)) throw new Error("swap is missing a block number");
+      const idx = dayIndex(sw.blockNumber, bounds.blocks);
+      if (idx < 0) throw new Error("swap block " + sw.blockNumber + " is outside the 7d days");
+      if (sw.amount0 > 0n) buckets[idx].in0 += sw.amount0;
+      if (sw.amount1 > 0n) buckets[idx].in1 += sw.amount1;
+      buckets[idx].swaps += 1;
+    };
+    const key = lc(s.address);
+    for (const sw of ctx.swaps.get(key) || []) add(sw);
+    for (const sw of ctx.earlier.get(key) || []) add(sw);
+    const weekCount = (ctx.swaps.get(key) || []).length + (ctx.earlier.get(key) || []).length;
+    if (buckets.reduce((sum, bucket) => sum + bucket.swaps, 0) !== weekCount) {
+      throw new Error("daily swap count does not match the 7d count for " + s.address);
+    }
+    const p0 = ctx.priceOf(s, 0);
+    const p1 = ctx.priceOf(s, 1);
+    const priced = p0 != null && p1 != null;
+    const usd = (a0, a1) => (priced ? toFloat(a0, s.t0.decimals) * p0 + toFloat(a1, s.t1.decimals) * p1 : null);
+    byPool.set(key, buckets.map((bucket, index) => {
+      const fee0 = bucket.in0 * BigInt(s.fee) / 1000000n;
+      const fee1 = bucket.in1 * BigInt(s.fee) / 1000000n;
+      const volumeDay = usd(bucket.in0, bucket.in1);
+      const feesDay = usd(fee0, fee1);
+      if (priced) {
+        totals[index].volume += volumeDay;
+        totals[index].fees += feesDay;
+      }
+      totals[index].swaps += bucket.swaps;
+      return {
+        day: bucket.day,
+        volumeUsd: round(volumeDay, 2),
+        feesUsd: round(feesDay, 4),
+        swaps: bucket.swaps
+      };
+    }));
+  }
+  const anyPriced = ctx.states.some((s) => ctx.priceOf(s, 0) != null && ctx.priceOf(s, 1) != null);
+  return {
+    boundaries: bounds.lookups,
+    rpcCalls: slot.total,
+    byPool,
+    totals: totals.map((day) => ({
+      day: day.day,
+      volumeUsd: anyPriced ? round(day.volume, 2) : null,
+      feesUsd: anyPriced ? round(day.fees, 4) : null,
+      swaps: day.swaps
+    }))
+  };
 }
 
 // A change is "material" when the pool set or swap counts change, or a USD figure moves by more than 1%.
