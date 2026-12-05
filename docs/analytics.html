@@ -133,6 +133,47 @@
 
     .wallet-btn { width: 100%; font: inherit; color: inherit; }
 
+    /* V2 | V3 switch — same pattern as the pools page (.pl-version). */
+    .an-version-wrap { width: 100%; max-width: 520px; box-sizing: border-box; }
+    .an-version {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 16px;
+      background: #0b0c15; border: 1px solid rgba(255,255,255,.07);
+    }
+    .an-version button {
+      font: inherit; font-weight: 700; font-size: 1rem; color: var(--text-muted); background: transparent; cursor: pointer;
+      border: 1px solid transparent; border-radius: 12px; min-height: 48px; padding: 6px 10px;
+      display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; line-height: 1.2;
+    }
+    .an-version button span { font-weight: 500; font-size: .75rem; color: var(--text-muted); }
+    .an-version button:hover { color: #fff; }
+    .an-version button.active { color: #fff; background: #22253a; border-color: rgba(255,255,255,.08); }
+    .an-version button#anV3.active { border-color: rgba(0,224,255,.35); box-shadow: 0 0 0 1px rgba(0,224,255,.08) inset; }
+    .an-version button:focus-visible { outline: 2px solid #00e0ff; outline-offset: 2px; }
+    #anV2Panel, #anV3Panel { display: flex; flex-direction: column; gap: 30px; min-width: 0; }
+    #anV2Panel[hidden], #anV3Panel[hidden] { display: none !important; }
+    #anV3Topline { display: inline-flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    #anV3Topline[hidden] { display: none !important; }
+    body.an-v3-on #svModeBadge,
+    body.an-v3-on #svFeeInfo,
+    body.an-v3-on #svUpdated,
+    body.an-v3-on #svProgressLabel,
+    body.an-v3-on .sv-topline > .sv-refresh { display: none !important; }
+    .an-v3-note {
+      margin: 0; padding: 12px 14px; border-radius: 14px;
+      background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.06);
+      color: var(--text-muted); font-size: .85rem; line-height: 1.5;
+    }
+    .an-v3-note:empty { display: none; }
+    .an-v3-note.stale { border-color: rgba(249,224,97,.35); color: var(--warning); }
+    #anV3Metrics[hidden], #anV3Mid[hidden], #anV3PoolsSec[hidden] { display: none !important; }
+    #v3Chart svg { width: 100%; height: auto; max-height: 260px; display: block; }
+    #v3Chart text { fill: var(--text-muted); font-size: 18px; font-family: var(--font-main); }
+    #v3Chart text.sv-bar-val { fill: #fff; font-size: 21px; font-weight: 600; }
+    #v3Chart .sv-bar.today text.sv-bar-val { fill: var(--success); }
+
+    @media (max-width: 600px) {
+      .an-version button { flex-direction: column; gap: 0; }
+    }
     @media (min-width: 761px) and (max-width: 1300px) { .sv-col-fees { display: none; } .sv-spark { display: none; } }
     @media (max-width: 1100px) { .sv-grid-2 { grid-template-columns: 1fr; } }
     @media (max-width: 760px) {
@@ -187,6 +228,10 @@
             <span id="svUpdated"></span>
             <button class="sv-refresh" data-action="refresh" title="Reload on-chain data">↻ Refresh</button>
             <span id="svProgressLabel"></span>
+            <span id="anV3Topline" hidden>
+              <span id="anV3Status"></span>
+              <button type="button" class="sv-refresh" id="anV3Refresh" title="Reload SoneVibe DEX V3 stats">↻ Refresh</button>
+            </span>
           </div>
         </div>
         <div class="nav-group">
@@ -205,6 +250,15 @@
           </div>
         </div>
       </header>
+
+      <div class="an-version-wrap">
+        <div class="an-version" id="anVersion" role="tablist" aria-label="Protocol version">
+          <button type="button" id="anV2" class="active" role="tab" aria-selected="true" aria-controls="anV2Panel">V2 <span>Classic · full range</span></button>
+          <button type="button" id="anV3" role="tab" aria-selected="false" aria-controls="anV3Panel" tabindex="-1">V3 <span>Concentrated</span></button>
+        </div>
+      </div>
+
+      <div id="anV2Panel" role="tabpanel" aria-labelledby="anV2">
 
       <section class="sv-hero" aria-label="Protocol overview">
         <div class="sv-card">
@@ -285,6 +339,87 @@
           </table>
         </div>
       </section>
+      </div>
+
+      <div id="anV3Panel" role="tabpanel" aria-labelledby="anV3" hidden>
+        <p id="anV3Note" class="an-v3-note" role="status" aria-live="polite"></p>
+
+        <section class="sv-hero" id="anV3Metrics" aria-label="SoneVibe DEX V3 overview">
+          <div class="sv-card">
+            <div class="lbl">Total Value Locked</div>
+            <div class="val" id="v3hTvl">—</div>
+            <div class="sub" id="v3hTvlSub">&nbsp;</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Volume 24h <span class="sv-info" title="Sum of SoneVibe DEX V3 swap inputs over the last 24 hours, valued at the current on-chain price.">i</span></div>
+            <div class="val" id="v3hVol">—</div>
+            <div class="sub" id="v3hVolSub">&nbsp;</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Fees 24h <span class="sv-info" title="Swap volume × each pool's fee tier over the last 24 hours.">i</span></div>
+            <div class="val" id="v3hFees">—</div>
+            <div class="sub" id="v3hFeesSub">&nbsp;</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Volume 7d <span class="sv-info" title="Sum of SoneVibe DEX V3 swap inputs over the last 7 days, valued at the current on-chain price.">i</span></div>
+            <div class="val" id="v3hVol7">—</div>
+            <div class="sub" id="v3hVol7Sub">&nbsp;</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Fees 7d <span class="sv-info" title="Fees over the last 7 days: each swap's input amount × that pool's fee tier.">i</span></div>
+            <div class="val" id="v3hFees7">—</div>
+            <div class="sub" id="v3hFees7Sub">&nbsp;</div>
+          </div>
+          <div class="sv-card accent">
+            <div class="lbl">Fee APR <span class="sv-info" id="v3hAprInfo" title="Variable, not guaranteed. Based on the last 24h of fees earned by liquidity providers and the current TVL (fees × 365 ÷ TVL). It is an average over all pool liquidity: a position's own return depends on its price range and time in range.">i</span></div>
+            <div class="val" id="v3hApr">—</div>
+            <div class="sub" id="v3hAprSub">Variable, not guaranteed</div>
+          </div>
+        </section>
+
+        <section class="sv-grid-2" id="anV3Mid">
+          <div class="glass-panel">
+            <div class="sv-panel-head">
+              <h2>Daily volume · last 7 days</h2>
+              <div class="sv-chart-total"><span class="sv-muted">7d total</span> <b id="v3ChartTotal">—</b></div>
+            </div>
+            <div id="v3Chart"><div class="sv-empty-sm">Daily breakdown unavailable</div></div>
+          </div>
+          <div class="glass-panel sv-how" id="anV3How">
+            <div class="sv-panel-head"><h2>How V3 fee APR is calculated</h2></div>
+            <div><code>Fee APR = LP fees (24h) × 365 ÷ TVL</code></div>
+            <ul>
+              <li>TVL, volume, fees and APR are read from the SoneVibe DEX V3 stats file, which is built from BNB Chain swap logs.</li>
+              <li>Fee APR is variable, not guaranteed. It averages all liquidity in the pool. A position's own return depends on its price range and how long the price stays inside it.</li>
+              <li>The daily chart is one bar per UTC day, from the V3 analytics file. If that file is missing, incomplete, or older than 2 hours, the chart says the daily breakdown is unavailable and the 7-day total from the stats file is shown instead.</li>
+              <li>Figures older than 2 hours are hidden.</li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="glass-panel" id="anV3PoolsSec">
+          <div class="sv-panel-head">
+            <h2>SoneVibe DEX V3 Pools</h2>
+          </div>
+          <div class="table-container">
+            <table class="sv-table" id="v3PoolsTable">
+              <thead>
+                <tr>
+                  <th data-sort="pair">Pair</th>
+                  <th data-sort="fee">Fee tier</th>
+                  <th data-sort="tvl" class="sorted" data-dir="desc">TVL</th>
+                  <th data-sort="vol24">Volume 24h</th>
+                  <th data-sort="fees24">Fees 24h</th>
+                  <th data-sort="vol7">Volume 7d</th>
+                  <th data-sort="apr" title="Variable, not guaranteed. Based on the last 24h of fees earned by liquidity providers and the current TVL (fees × 365 ÷ TVL).">APR</th>
+                  <th style="text-align:right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="v3PoolsBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
     </main>
   </div>
 
@@ -331,6 +466,7 @@
   <script src="config.js"></script>
   <script src="wallet-config.js"></script>
   <script src="analytics.js"></script>
+  <script src="js/analytics-v3.js"></script>
 
   <footer class="site-footer">
     <span class="sf-fine">© 2026 SoneVibe · DeFi carries risk. Nothing on this site is financial advice.</span>

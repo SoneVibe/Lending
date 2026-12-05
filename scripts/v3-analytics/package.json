@@ -1,0 +1,13 @@
+{
+  "name": "sonevibe-v3-analytics",
+  "private": true,
+  "description": "Builds the V3 daily volume file from BNB Chain logs. Output is published only on the data/v3-analytics branch.",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node index.mjs"
+  },
+  "dependencies": {
+    "ethers": "6.13.4"
+  }
+}
