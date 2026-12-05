@@ -1,0 +1,73 @@
+/* Exact-amount approval modal for the V2 swap and pools pages.
+   Every selector is #approveModal or #revApproveNote, so the rest of those pages is unchanged.
+   Visual rules are copied from the V3 approve modal (docs/v3.html + docs/css/v3.css). */
+
+#revApproveNote {
+  color: var(--text-muted);
+  font-size: .85rem;
+  line-height: 1.5;
+  margin: 12px 0 0;
+  overflow-wrap: anywhere;
+}
+#revApproveNote[hidden] { display: none; }
+
+#approveModal .v3-note {
+  color: var(--text-muted);
+  font-size: .85rem;
+  line-height: 1.5;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+#approveModal .swap-details { margin-top: 12px; }
+#approveModal .detail-row { gap: 12px; align-items: flex-start; }
+#approveModal .detail-row > span:first-child { flex: 0 0 auto; }
+#approveModal .detail-row > span:last-child {
+  min-width: 0;
+  text-align: right;
+  color: #e5e7eb;
+  overflow-wrap: anywhere;
+}
+#approveModal .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+#approveModal button.btn-primary-pro {
+  width: 100%;
+  margin-top: 12px;
+  padding: 16px;
+  font-size: 1.05rem;
+  font-weight: 600;
+  border-radius: 16px;
+  color: #fff;
+  background: linear-gradient(135deg, #7c3aed 0%, #2d6cdf 100%);
+  box-shadow: none;
+}
+#approveModal button.btn-primary-pro:hover { transform: none; filter: brightness(1.06); }
+#approveModal .v3-cancel-btn { width: 100%; margin-top: 8px; }
+#approveModal :focus-visible { outline: 2px solid var(--success); outline-offset: 2px; }
+
+/* Mobile bottom sheet, same as the V3 modal. Other modals on these pages stay as they are. */
+@media (max-width: 600px) {
+  #approveModal.modal-overlay { padding: 0; align-items: flex-end; }
+  #approveModal.modal-overlay.open { align-items: flex-end; }
+  #approveModal .modal-card {
+    width: 100% !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: 88vh !important;
+    margin: 0 !important;
+    border-radius: 20px 20px 0 0 !important;
+    border: 1px solid var(--card-border) !important;
+    transform: none !important;
+    overflow-y: auto;
+    animation: exact-approve-sheet .22s ease-out;
+    padding-bottom: calc(30px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@keyframes exact-approve-sheet {
+  from { transform: translateY(24px) !important; opacity: .6; }
+  to { transform: none !important; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #approveModal .modal-card { animation: none; }
+}
