@@ -169,7 +169,8 @@ window.onclick = (e) => {
     const modal = getEl('walletModal');
     const tokenModal = getEl('tokenModal');
     if (e.target === modal) closeWalletModal();
-    if (e.target === tokenModal) closeTokenModal(); 
+    if (e.target === tokenModal) closeTokenModal();
+    if (e.target && e.target.id === 'approveModal') closeApproval(false); 
     
     const accountDropdown = getEl("accountDropdown");
     if (accountDropdown && accountDropdown.classList.contains('show') && !e.target.closest('#btnConnect')) {
@@ -391,6 +392,8 @@ async function updateBalances() {
     getEl('balIn').textContent = balIn === null ? '—' : fmtWei(balIn, tokenInObj.decimals, 4);
     getEl('balOut').textContent = balOut === null ? '—' : fmtWei(balOut, tokenOutObj.decimals, 4);
     refreshActionButton();
+    // A wallet that connects after the quote still needs the approve label (v3.js runQuote).
+    syncNeedsApproval(quoteSeq, tokenIn(), lastQuote && lastQuote.inWei).then(() => refreshActionButton()).catch(() => {});
 }
 
 // --- SWAP EXECUTION ---
@@ -415,6 +418,8 @@ let quoteTimer = null;
 let quoteLoading = false;
 let quoteError = null;
 let lastQuote = null;      // { inWei, outWei, impact }
+let needsApproval = false; // exact allowance missing for the current input (v3.js needsApproval)
+let swapBusy = false;
 let rawBal = { in: null, out: null };
 let rateInverted = false;
 const readProviders = {};
@@ -615,6 +620,7 @@ function resetQuote() {
     quoteSeq++;
     clearTimeout(quoteTimer);
     quoteLoading = false; quoteError = null; lastQuote = null;
+    needsApproval = false;
     isWrapAction = false; isUnwrapAction = false;
     const details = getEl('swapDetails');
     if (details) details.style.display = 'none';
@@ -712,11 +718,13 @@ async function runQuote(seq) {
             getEl('minReceivedDisplay').textContent = `${fmtWei(minOut, tOut.decimals)} ${tOut.symbol}`;
         }
         quoteError = null;
+        await syncNeedsApproval(seq, tIn, inWei);
     } catch (e) {
         if (seq !== quoteSeq) return;
         console.log("Quote Error:", e);
         dependent.value = '';
         lastQuote = null;
+        needsApproval = false;
         quoteError = "Insufficient liquidity for this trade";
         if (details) details.style.display = 'none';
         const impactEl = getEl('impactDisplay');
@@ -734,8 +742,9 @@ async function runQuote(seq) {
 function refreshActionButton() {
     const btn = getEl('btnSwapAction');
     if (!btn) return;
+    if (swapBusy) { btn.disabled = true; syncApproveNote(); return; }
     btn.classList.remove('is-warning', 'is-danger');
-    const set = (text, disabled) => { btn.textContent = text; btn.disabled = disabled; };
+    const set = (text, disabled) => { btn.textContent = text; btn.disabled = disabled; syncApproveNote(); };
 
     if (!userAddress) return set("Connect Wallet", false);
     if (!pairData.base || !pairData.quote) return set("Select a token", true);
@@ -747,6 +756,12 @@ function refreshActionButton() {
 
     if (isWrapAction) return set("Wrap", false);
     if (isUnwrapAction) return set("Unwrap", false);
+    // v3.js swapButtonState: approval is the next action, so the label says so.
+    if (needsApproval) {
+        if (lastQuote.impact > 15) btn.classList.add('is-danger');
+        else if (lastQuote.impact > 5) btn.classList.add('is-warning');
+        return set("Approve " + tokenIn().symbol + " (exact) & swap", false);
+    }
     if (lastQuote.impact > 15) { btn.classList.add('is-danger'); return set("Swap anyway · high price impact", false); }
     if (lastQuote.impact > 5) btn.classList.add('is-warning');
     set("Swap", false);
@@ -812,6 +827,7 @@ if (settingsBtn && settingsPanel) {
 
 document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    if (getEl('approveModal')?.classList.contains('open')) { closeApproval(false); return; }
     if (getEl('tokenModal')?.classList.contains('open')) closeTokenModal();
     if (getEl('walletModal')?.classList.contains('open')) closeWalletModal();
     if (settingsPanel && !settingsPanel.hidden) { settingsPanel.hidden = true; settingsBtn.setAttribute('aria-expanded', 'false'); }
@@ -847,16 +863,19 @@ if(btnSwap) {
         if(!val || Number(val) === 0) return;
 
         const statusDiv = getEl('swapStatus');
-        const amountInWei = ethers.parseUnits(val, tokenInObj.decimals);
-        const WETH_ADDR = ACTIVE.swapTokens.base.underlyingAddress;
+        swapBusy = true;
+        btnSwap.disabled = true;
 
         try {
+            await ensureActiveChain();
+            const amountInWei = ethers.parseUnits(val, tokenInObj.decimals);
+            const WETH_ADDR = ACTIVE.swapTokens.base.underlyingAddress;
             let tx;
 
             // --- EXECUTE WRAP / UNWRAP ---
             if(isWrapAction || isUnwrapAction) {
                 const wethContract = new ethers.Contract(WETH_ADDR, WETH_ABI, signer);
-                
+                await ensureActiveChain();
                 if (isWrapAction) {
                     statusDiv.innerText = `Wrapping ETH...`;
                     statusDiv.style.color = "var(--warning)";
@@ -885,43 +904,30 @@ if(btnSwap) {
                 const amountOutMin = (amountOutExpected * (BPS_MAX - slippageBps)) / BPS_MAX;
                 const deadline = Math.floor(Date.now() / 1000) + 1200;
 
-                statusDiv.innerText = `Swapping...`;
-                statusDiv.style.color = "var(--warning)";
-
-                // Aprobaciones y Swap Standard
+                // Exact-amount approval, same flow as v3.js ensureAllowance. Native input needs no approval.
+                if(!(tokenInObj.isNative || tokenInObj.address === 'NATIVE')) {
+                    const ok = await ensureAllowance(tokenInObj, amountInWei, ACTIVE.router, statusDiv);
+                    if (!ok) {
+                        setApprovalStatus(statusDiv, "Approval cancelled.");
+                        return;
+                    }
+                    needsApproval = false;
+                    statusDiv.innerText = "Confirm Swap...";
+                    statusDiv.style.color = "var(--warning)";
+                } else {
+                    statusDiv.innerText = `Swapping...`;
+                    statusDiv.style.color = "var(--warning)";
+                }
+                await ensureActiveChain();
                 if(tokenInObj.isNative || tokenInObj.address === 'NATIVE') {
                     tx = await router.swapExactETHForTokens(
                         amountOutMin, path, userAddress, deadline, { value: amountInWei }
                     );
                 } else if (tokenOutObj.isNative || tokenOutObj.address === 'NATIVE') {
-                    const tokenContract = new ethers.Contract(tokenInObj.address, window.MIN_ERC20_ABI, signer);
-                    const allow = await tokenContract.allowance(userAddress, ACTIVE.router);
-                    if(allow < amountInWei) {
-                        statusDiv.innerText = "Approving Token...";
-                        if(allow > 0n) {
-                            const txReset = await tokenContract.approve(ACTIVE.router, 0n);
-                            await txReset.wait();
-                        }
-                        const txApp = await tokenContract.approve(ACTIVE.router, amountInWei);
-                        await txApp.wait();
-                    }
-                    statusDiv.innerText = "Confirm Swap...";
                     tx = await router.swapExactTokensForETH(
                         amountInWei, amountOutMin, path, userAddress, deadline
                     );
                 } else {
-                    const tokenContract = new ethers.Contract(tokenInObj.address, window.MIN_ERC20_ABI, signer);
-                    const allow = await tokenContract.allowance(userAddress, ACTIVE.router);
-                    if(allow < amountInWei) {
-                        statusDiv.innerText = "Approving Token...";
-                        if(allow > 0n) {
-                            const txReset = await tokenContract.approve(ACTIVE.router, 0n);
-                            await txReset.wait();
-                        }
-                        const txApp = await tokenContract.approve(ACTIVE.router, amountInWei);
-                        await txApp.wait();
-                    }
-                    statusDiv.innerText = "Confirm Swap...";
                     tx = await router.swapExactTokensForTokens(
                         amountInWei, amountOutMin, path, userAddress, deadline
                     );
@@ -947,14 +953,274 @@ if(btnSwap) {
         } catch(e) {
             console.error(e);
             let msg = "Transaction Failed";
-            if(e.reason && e.reason.includes("INSUFFICIENT_OUTPUT_AMOUNT")) msg = "Slippage Error";
-            if(e.code === "ACTION_REJECTED" || e.info?.error?.code === 4001) msg = "Transaction rejected in wallet";
+            if (e && e.approvalNotice && e.message) msg = e.message;
+            else {
+                if(e.reason && e.reason.includes("INSUFFICIENT_OUTPUT_AMOUNT")) msg = "Slippage Error";
+                if(e.code === "ACTION_REJECTED" || e.info?.error?.code === 4001) msg = "Transaction rejected in wallet";
+            }
             statusDiv.innerText = msg;
             statusDiv.style.color = "var(--danger)";
+        } finally {
+            swapBusy = false;
             refreshActionButton();
         }
     };
 }
+
+// Exact-amount approvals. Mirrors docs/js/v3.js askApproval / approveNeedsReset / ensureAllowance.
+// The approved amount is the trade amount. It is never unlimited.
+const RPC_TIMEOUT_MS = 20000;
+const TX_WAIT_TIMEOUT_MS = 180000;
+let approveWait = null;
+
+function withTimeout(promise, ms, message) {
+    let timer;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            const err = new Error(message || "Request timed out. Please try again.");
+            err.approvalNotice = true;
+            reject(err);
+        }, ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function trimUnits(amount, decimals) {
+    const text = ethers.formatUnits(amount, decimals);
+    if (!text.includes(".")) return text;
+    return text.replace(/\.?0+$/, "");
+}
+
+// V3 names BscScan because that page is BNB-only. Here the hint follows the active chain.
+function explorerHint() {
+    const base = ACTIVE && ACTIVE.blockExplorerUrls && ACTIVE.blockExplorerUrls[0];
+    if (!base) return "the block explorer";
+    let host = "";
+    try { host = new URL(base).hostname.toLowerCase(); } catch (e) { return "the block explorer"; }
+    if (host === "bscscan.com" || host.endsWith(".bscscan.com")) return "BscScan";
+    if (host === "arbiscan.io" || host.endsWith(".arbiscan.io")) return "Arbiscan";
+    return host.replace(/^www\./, "") || "the block explorer";
+}
+
+function setApprovalStatus(el, text, hash) {
+    if (!el) return;
+    el.style.color = "";
+    el.textContent = text || "";
+    if (!hash) return;
+    const url = explorerUrl("tx/" + hash);
+    if (!url) return;
+    el.appendChild(document.createTextNode(" "));
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "View transaction";
+    el.appendChild(link);
+}
+
+function askApproval(symbol, amountText, spender, extra) {
+    getEl("approveToken").textContent = symbol;
+    getEl("approveAmount").textContent = amountText;
+    getEl("approveSpender").textContent = spender;
+    getEl("approveExtra").textContent = extra || "";
+    getEl("approveModal").classList.add("open");
+    const confirm = getEl("approveConfirm");
+    if (confirm) confirm.focus();
+    return new Promise((resolve) => { approveWait = resolve; });
+}
+
+function closeApproval(accepted) {
+    const modal = getEl("approveModal");
+    if (modal) modal.classList.remove("open");
+    if (approveWait) {
+        const resolve = approveWait;
+        approveWait = null;
+        resolve(!!accepted);
+    }
+}
+
+// True when approve(spender, amount) would fail from the current allowance, so it must be
+// set to 0 first (USDT-style tokens). Most tokens accept a direct change: one prompt, not two.
+async function approveNeedsReset(tokenAddress, spender, amount) {
+    try {
+        const iface = new ethers.Interface(window.MIN_ERC20_ABI);
+        const out = await withTimeout(
+            (getReadProvider() || signer).call({ from: userAddress, to: tokenAddress, data: iface.encodeFunctionData("approve", [spender, amount]) }),
+            RPC_TIMEOUT_MS,
+            "Approval check timed out."
+        );
+        if (!out || out === "0x") return false;
+        return !iface.decodeFunctionResult("approve", out)[0];
+    } catch (error) {
+        return true;
+    }
+}
+
+// Wallet must be on the network selected in the header before any approval or swap.
+// Same steps as v3.js ensureChain / switchToBnb: eth_chainId, then wallet_switchEthereumChain.
+function connectedEth() {
+    return selectedProvider || window.ethereum || null;
+}
+
+function chainNotice(message) {
+    const err = new Error(message);
+    err.approvalNotice = true;
+    return err;
+}
+
+function explainChain(error) {
+    if (!error) return "Something went wrong.";
+    if (error.code === 4001 || error.code === "ACTION_REJECTED") return "Request cancelled in the wallet.";
+    const msg = error.shortMessage || error.reason || error.message || "Something went wrong.";
+    if (/user rejected|user denied|cancelled|canceled/i.test(String(msg))) return "Request cancelled in the wallet.";
+    return String(msg).replace(/^execution reverted:?\s*/i, "").slice(0, 280);
+}
+
+function targetChainId() {
+    const id = parseInt(ACTIVE && ACTIVE.chainId, 10);
+    return Number.isFinite(id) ? id : null;
+}
+
+function wrongNetworkText(id) {
+    if (id === 56) return "Wrong network. Switch to BNB Chain (chain id 56).";
+    const name = (ACTIVE && ACTIVE.label) || "the selected network";
+    return "Wrong network. Switch to " + name + " (chain id " + id + ").";
+}
+
+async function walletChainId() {
+    const eth = connectedEth();
+    if (!eth) throw chainNotice("Failed: Not connected. Connect a wallet first.");
+    const hex = await eth.request({ method: "eth_chainId" });
+    return parseInt(hex, 16);
+}
+
+async function switchToActiveChain(id) {
+    const eth = connectedEth();
+    if (!eth) throw chainNotice("Failed: Not connected. Connect a wallet first.");
+    const hex = "0x" + id.toString(16);
+    try {
+        await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
+    } catch (error) {
+        const code = error && (error.code || (error.error && error.error.code)
+            || (error.data && error.data.originalError && error.data.originalError.code));
+        const unknownChain = code === 4902 || /unrecognized chain|chain .*not (been )?added|unknown chain/i.test(String(error && error.message || ""));
+        if (!unknownChain) throw error;
+        const native = (ACTIVE && ACTIVE.nativeCurrency) || { name: "BNB", symbol: "BNB", decimals: 18 };
+        await eth.request({
+            method: "wallet_addEthereumChain",
+            params: [{
+                chainId: hex,
+                chainName: id === 56 ? "BNB Smart Chain" : ((ACTIVE && ACTIVE.label) || "BNB Smart Chain"),
+                nativeCurrency: { name: native.name, symbol: native.symbol, decimals: native.decimals },
+                rpcUrls: ACTIVE.rpcUrls,
+                blockExplorerUrls: ACTIVE.blockExplorerUrls
+            }]
+        });
+        if ((await walletChainId()) !== id) {
+            await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId: hex }] });
+        }
+    }
+}
+
+async function ensureActiveChain() {
+    if (!signer || !userAddress) throw chainNotice("Failed: Not connected. Connect a wallet first.");
+    const id = targetChainId();
+    if (id == null) throw chainNotice("Failed: Something went wrong.");
+    let current;
+    try {
+        current = await walletChainId();
+    } catch (error) {
+        if (error && error.approvalNotice) throw error;
+        throw chainNotice("Failed: " + explainChain(error));
+    }
+    if (current === id) return;
+    try {
+        await switchToActiveChain(id);
+    } catch (error) {
+        if (error && error.approvalNotice) throw error;
+        throw chainNotice("Failed: " + explainChain(error));
+    }
+    try {
+        current = await walletChainId();
+    } catch (error) {
+        if (error && error.approvalNotice) throw error;
+        throw chainNotice("Failed: " + explainChain(error));
+    }
+    if (current !== id) throw chainNotice("Failed: " + wrongNetworkText(id));
+}
+
+// Returns false when the user closes the modal. Throws approvalNotice on a timed-out receipt.
+async function ensureAllowance(tokenObj, amountWei, spender, statusEl) {
+    if (!tokenObj || isNativeTok(tokenObj) || amountWei === 0n) return true;
+    await ensureActiveChain();
+    if (!ACTIVE || !ACTIVE.router || ethers.getAddress(spender) !== ethers.getAddress(ACTIVE.router)) {
+        const err = new Error("Unexpected spender.");
+        err.approvalNotice = true;
+        throw err;
+    }
+    const reader = new ethers.Contract(tokenObj.address, window.MIN_ERC20_ABI, getReadProvider() || signer);
+    const current = await withTimeout(reader.allowance(userAddress, spender), RPC_TIMEOUT_MS, "Allowance check timed out.");
+    if (current >= amountWei) return true;
+    const needsReset = current > 0n && await approveNeedsReset(tokenObj.address, spender, amountWei);
+    const accepted = await askApproval(
+        tokenObj.symbol,
+        trimUnits(amountWei, tokenObj.decimals) + " " + tokenObj.symbol,
+        ethers.getAddress(spender),
+        needsReset
+            ? "This token only accepts a new allowance from 0. It will be set to 0, then to this exact amount (two wallet prompts)."
+            : "The wallet will ask you to approve this exact amount. It is not an unlimited approval."
+    );
+    if (!accepted) return false;
+    await ensureActiveChain();
+    const erc20 = new ethers.Contract(tokenObj.address, window.MIN_ERC20_ABI, signer);
+    if (needsReset) {
+        setApprovalStatus(statusEl, "Approving " + tokenObj.symbol + " (reset to 0) — waiting for signature…");
+        const resetTx = await erc20.approve(spender, 0n);
+        setApprovalStatus(statusEl, "Approving " + tokenObj.symbol + " (reset to 0) — pending…", resetTx.hash);
+        await withTimeout(resetTx.wait(), TX_WAIT_TIMEOUT_MS, "Approval reset confirmation timed out. Check " + explorerHint() + ".");
+    }
+    setApprovalStatus(statusEl, "Approving " + tokenObj.symbol + " — waiting for signature…");
+    const tx = await erc20.approve(spender, amountWei);
+    setApprovalStatus(statusEl, "Approving " + tokenObj.symbol + " — pending…", tx.hash);
+    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Approval confirmation timed out. Check " + explorerHint() + ".");
+    setApprovalStatus(statusEl, tokenObj.symbol + " approval confirmed.", tx.hash);
+    return true;
+}
+
+// Quote-time flag for the button label and the step note. Failures leave the button as Swap;
+// the click path checks the allowance again before asking the wallet.
+async function syncNeedsApproval(seq, tIn, inWei) {
+    let next = false;
+    const spend = (tIn && amountIn && toWei(amountIn.value, tIn.decimals)) || inWei;
+    if (seq === quoteSeq && userAddress && spend && spend > 0n && !isWrapAction && !isUnwrapAction && tIn && !isNativeTok(tIn) && ACTIVE && ACTIVE.router) {
+        try {
+            const reader = new ethers.Contract(tIn.address, window.MIN_ERC20_ABI, getReadProvider());
+            const current = await withTimeout(reader.allowance(userAddress, ACTIVE.router), RPC_TIMEOUT_MS, "Allowance check timed out.");
+            if (seq !== quoteSeq) return;
+            next = current < spend;
+        } catch (e) {
+            if (seq !== quoteSeq) return;
+            next = false;
+        }
+    }
+    if (seq !== quoteSeq) return;
+    needsApproval = next;
+}
+
+function syncApproveNote() {
+    const note = getEl("revApproveNote");
+    if (!note) return;
+    const t = tokenIn();
+    const spend = t && amountIn ? toWei(amountIn.value, t.decimals) : null;
+    const blocked = !userAddress || !needsApproval || !t || !spend || isWrapAction || isUnwrapAction || quoteLoading || quoteError
+        || (rawBal.in !== null && lastQuote && lastQuote.inWei > rawBal.in);
+    note.hidden = !!blocked;
+    note.textContent = blocked ? "" : ("Step 1: approve exactly " + trimUnits(spend, t.decimals) + " " + t.symbol + " for the SoneVibe DEX router (not unlimited). Step 2: swap.");
+}
+
+if (getEl("closeApprove")) getEl("closeApprove").onclick = () => closeApproval(false);
+if (getEl("approveCancel")) getEl("approveCancel").onclick = () => closeApproval(false);
+if (getEl("approveConfirm")) getEl("approveConfirm").onclick = () => closeApproval(true);
 
 // --- TOKEN SELECTOR (FIXED & ROBUST) ---
 const modalToken = getEl('tokenModal');

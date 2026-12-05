@@ -190,6 +190,7 @@ function friendlyError(e) {
   if (/INSUFFICIENT_LIQUIDITY_MINTED/.test(msg)) return 'Amount too small to mint LP tokens';
   if (/INSUFFICIENT_LIQUIDITY_BURNED/.test(msg)) return 'Amount too small to remove';
   if (/TRANSFER_FROM_FAILED|exceeds (balance|allowance)/i.test(msg)) return 'Token transfer failed. Check your balance and approval.';
+  if (e && e.approvalNotice && e.message) return e.message;
   return e && e.reason ? `Transaction failed: ${e.reason}` : 'Transaction failed';
 }
 
@@ -662,11 +663,16 @@ window.closeWalletModal = () => {
 window.onclick = (e) => {
   const modal = getEl('walletModal');
   if (e.target === modal) closeWalletModal();
+  if (e.target && e.target.id === 'approveModal') closeApproval(false);
   const accountDropdown = getEl("accountDropdown");
   if (accountDropdown && accountDropdown.classList.contains('show') && !e.target.closest('#btnConnect')) {
     accountDropdown.classList.remove('show');
   }
 };
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && getEl('approveModal')?.classList.contains('open')) closeApproval(false);
+});
 
 const btnConnect = getEl("btnConnect");
 const accountDropdown = getEl("accountDropdown");
@@ -1149,6 +1155,7 @@ async function handleAddLiquidity() {
   showStatus('Reading the latest pool price…');
 
   try {
+    await ensureActiveChain();
     await refreshReserves();
     syncDependent();
     const d = desiredAmounts();
@@ -1160,8 +1167,8 @@ async function handleAddLiquidity() {
     const routerAddr = ACTIVE.router;
     const router = new ethers.Contract(routerAddr, window.POOL_ROUTER_ABI, signer);
 
-    if (!tA.isNative) await checkAndApprove(tA, routerAddr, amountA_Desired, getEl('txStatus'));
-    if (!tB.isNative) await checkAndApprove(tB, routerAddr, amountB_Desired, getEl('txStatus'));
+    if (!tA.isNative && !(await checkAndApprove(tA, routerAddr, amountA_Desired, getEl('txStatus')))) return;
+    if (!tB.isNative && !(await checkAndApprove(tB, routerAddr, amountB_Desired, getEl('txStatus')))) return;
 
     const deadline = Math.floor(Date.now() / 1000) + 1200;
     const slippageBps = BigInt(Math.round(currentSlippage * 100));
@@ -1177,6 +1184,7 @@ async function handleAddLiquidity() {
       amountBMin = (amountB_Desired * (BPS_MAX - slippageBps)) / BPS_MAX;
     }
 
+    await ensureActiveChain();
     showStatus('Confirm the transaction in your wallet…');
 
     let tx;
@@ -1240,6 +1248,7 @@ async function handleRemoveLiquidity() {
   showStatus('Calculating exit amounts…');
 
   try {
+    await ensureActiveChain();
     const routerAddr = ACTIVE.router;
     const router = new ethers.Contract(routerAddr, window.POOL_ROUTER_ABI, signer);
     const deadline = Math.floor(Date.now() / 1000) + 1200;
@@ -1259,20 +1268,15 @@ async function handleRemoveLiquidity() {
     const amountAMin = (expectedA * (BPS_MAX - slippageBps)) / BPS_MAX;
     const amountBMin = (expectedB * (BPS_MAX - slippageBps)) / BPS_MAX;
 
-    showStatus("Checking LP approval…");
-    const pair = new ethers.Contract(currentPairAddress, window.MIN_ERC20_ABI, signer);
-    const allow = await pair.allowance(userAddress, routerAddr);
+    const lpToken = {
+      address: currentPairAddress,
+      symbol: `${tA.symbol}-${tB.symbol} LP`,
+      decimals: 18,
+      isNative: false
+    };
+    if (!(await checkAndApprove(lpToken, routerAddr, liquidityAmount, getEl('txStatus')))) return;
 
-    if (allow < liquidityAmount) {
-      showStatus("Approve the LP token in your wallet…");
-      if (allow > 0n) {
-        const txReset = await pair.approve(routerAddr, 0n);
-        await txReset.wait();
-      }
-      const txApp = await pair.approve(routerAddr, liquidityAmount);
-      await txApp.wait();
-    }
-
+    await ensureActiveChain();
     showStatus("Confirm the transaction in your wallet…");
 
     let tx;
@@ -1318,17 +1322,231 @@ async function handleRemoveLiquidity() {
 }
 
 // -------------------- APPROVE --------------------
-async function checkAndApprove(tokenObj, spender, amount, statusEl) {
-  const tokenContract = new ethers.Contract(tokenObj.address, window.MIN_ERC20_ABI, signer);
-  const amountWei = typeof amount === 'bigint' ? amount : ethers.parseUnits(amount, tokenObj.decimals);
-  const allowance = await tokenContract.allowance(userAddress, spender);
-  if (allowance < amountWei) {
-    statusEl.textContent = `Approve ${tokenObj.symbol} in your wallet…`;
-    if (allowance > 0n) {
-      const txReset = await tokenContract.approve(spender, 0n);
-      await txReset.wait();
-    }
-    const tx = await tokenContract.approve(spender, amountWei);
-    await tx.wait();
+// Exact-amount approvals. Mirrors docs/js/v3.js askApproval / approveNeedsReset / ensureAllowance.
+// The approved amount is the deposit or the LP tokens being removed. It is never unlimited.
+const RPC_TIMEOUT_MS = 20000;
+const TX_WAIT_TIMEOUT_MS = 180000;
+let approveWait = null;
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(message || "Request timed out. Please try again.");
+      err.approvalNotice = true;
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+function trimUnits(amount, decimals) {
+  return trimZeros(ethers.formatUnits(amount, decimals));
+}
+
+// V3 names BscScan because that page is BNB-only. Here the hint follows the active chain.
+function explorerHint() {
+  const base = ACTIVE && ACTIVE.blockExplorerUrls && ACTIVE.blockExplorerUrls[0];
+  if (!base) return "the block explorer";
+  let host = "";
+  try { host = new URL(base).hostname.toLowerCase(); } catch (e) { return "the block explorer"; }
+  return host === "bscscan.com" || host.endsWith(".bscscan.com") ? "BscScan"
+    : host === "arbiscan.io" || host.endsWith(".arbiscan.io") ? "Arbiscan"
+    : (host.replace(/^www\./, "") || "the block explorer");
+}
+
+function writeApprovalStatus(statusEl, text, hash) {
+  const s = statusEl || getEl('txStatus');
+  if (!s) return;
+  s.style.display = 'block';
+  s.style.color = '';
+  s.textContent = text || '';
+  const href = hash ? txUrl(hash) : null;
+  if (!href) return;
+  s.appendChild(document.createTextNode(' '));
+  const a = document.createElement('a');
+  a.href = href;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = 'View transaction';
+  s.appendChild(a);
+}
+
+function askApproval(symbol, amountText, spender, extra) {
+  getEl('approveToken').textContent = symbol;
+  getEl('approveAmount').textContent = amountText;
+  getEl('approveSpender').textContent = spender;
+  getEl('approveExtra').textContent = extra || '';
+  getEl('approveModal').classList.add('open');
+  const confirm = getEl('approveConfirm');
+  if (confirm) confirm.focus();
+  return new Promise((resolve) => { approveWait = resolve; });
+}
+
+function closeApproval(accepted) {
+  const modal = getEl('approveModal');
+  if (modal) modal.classList.remove('open');
+  if (approveWait) {
+    const resolve = approveWait;
+    approveWait = null;
+    resolve(!!accepted);
   }
 }
+
+// True when approve(spender, amount) would fail from the current allowance, so it must be
+// set to 0 first (USDT-style tokens). Most tokens accept a direct change: one prompt, not two.
+async function approveNeedsReset(tokenAddress, spender, amount) {
+  try {
+    const iface = new ethers.Interface(window.MIN_ERC20_ABI);
+    const reader = getReader() || signer;
+    const out = await withTimeout(
+      reader.call({ from: userAddress, to: tokenAddress, data: iface.encodeFunctionData('approve', [spender, amount]) }),
+      RPC_TIMEOUT_MS,
+      'Approval check timed out.'
+    );
+    if (!out || out === '0x') return false;
+    return !iface.decodeFunctionResult('approve', out)[0];
+  } catch (error) {
+    return true;
+  }
+}
+
+// Wallet must be on the network selected in the header before any approval or liquidity transaction.
+// Same steps as v3.js ensureChain / switchToBnb: eth_chainId, then wallet_switchEthereumChain.
+function connectedEth() {
+  return selectedProvider || window.ethereum || null;
+}
+
+function chainNotice(message) {
+  const err = new Error(message);
+  err.approvalNotice = true;
+  return err;
+}
+
+function explainChain(error) {
+  if (!error) return 'Something went wrong.';
+  if (error.code === 4001 || error.code === 'ACTION_REJECTED') return 'Request cancelled in the wallet.';
+  const msg = error.shortMessage || error.reason || error.message || 'Something went wrong.';
+  if (/user rejected|user denied|cancelled|canceled/i.test(String(msg))) return 'Request cancelled in the wallet.';
+  return String(msg).replace(/^execution reverted:?\s*/i, '').slice(0, 280);
+}
+
+function targetChainId() {
+  const id = parseInt(ACTIVE && ACTIVE.chainId, 10);
+  return Number.isFinite(id) ? id : null;
+}
+
+function wrongNetworkText(id) {
+  if (id === 56) return 'Wrong network. Switch to BNB Chain (chain id 56).';
+  const name = (ACTIVE && ACTIVE.label) || 'the selected network';
+  return 'Wrong network. Switch to ' + name + ' (chain id ' + id + ').';
+}
+
+async function walletChainId() {
+  const eth = connectedEth();
+  if (!eth) throw chainNotice('Failed: Not connected. Connect a wallet first.');
+  const hex = await eth.request({ method: 'eth_chainId' });
+  return parseInt(hex, 16);
+}
+
+async function switchToActiveChain(id) {
+  const eth = connectedEth();
+  if (!eth) throw chainNotice('Failed: Not connected. Connect a wallet first.');
+  const hex = '0x' + id.toString(16);
+  try {
+    await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
+  } catch (error) {
+    const code = error && (error.code || (error.error && error.error.code)
+      || (error.data && error.data.originalError && error.data.originalError.code));
+    const unknownChain = code === 4902 || /unrecognized chain|chain .*not (been )?added|unknown chain/i.test(String(error && error.message || ''));
+    if (!unknownChain) throw error;
+    const native = (ACTIVE && ACTIVE.nativeCurrency) || { name: 'BNB', symbol: 'BNB', decimals: 18 };
+    await eth.request({
+      method: 'wallet_addEthereumChain',
+      params: [{
+        chainId: hex,
+        chainName: id === 56 ? 'BNB Smart Chain' : ((ACTIVE && ACTIVE.label) || 'BNB Smart Chain'),
+        nativeCurrency: { name: native.name, symbol: native.symbol, decimals: native.decimals },
+        rpcUrls: ACTIVE.rpcUrls,
+        blockExplorerUrls: ACTIVE.blockExplorerUrls
+      }]
+    });
+    if ((await walletChainId()) !== id) {
+      await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
+    }
+  }
+}
+
+async function ensureActiveChain() {
+  if (!signer || !userAddress) throw chainNotice('Failed: Not connected. Connect a wallet first.');
+  const id = targetChainId();
+  if (id == null) throw chainNotice('Failed: Something went wrong.');
+  let current;
+  try {
+    current = await walletChainId();
+  } catch (error) {
+    if (error && error.approvalNotice) throw error;
+    throw chainNotice('Failed: ' + explainChain(error));
+  }
+  if (current === id) return;
+  try {
+    await switchToActiveChain(id);
+  } catch (error) {
+    if (error && error.approvalNotice) throw error;
+    throw chainNotice('Failed: ' + explainChain(error));
+  }
+  try {
+    current = await walletChainId();
+  } catch (error) {
+    if (error && error.approvalNotice) throw error;
+    throw chainNotice('Failed: ' + explainChain(error));
+  }
+  if (current !== id) throw chainNotice('Failed: ' + wrongNetworkText(id));
+}
+
+// Returns false when the user closes the modal. Throws approvalNotice on a timed-out receipt.
+async function checkAndApprove(tokenObj, spender, amount, statusEl) {
+  if (!tokenObj || tokenObj.isNative) return true;
+  const amountWei = typeof amount === 'bigint' ? amount : ethers.parseUnits(String(amount), tokenObj.decimals);
+  if (amountWei === 0n) return true;
+  await ensureActiveChain();
+  if (!ACTIVE || !ACTIVE.router || ethers.getAddress(spender) !== ethers.getAddress(ACTIVE.router)) {
+    const err = new Error('Unexpected spender.');
+    err.approvalNotice = true;
+    throw err;
+  }
+  const reader = new ethers.Contract(tokenObj.address, window.MIN_ERC20_ABI, getReader() || signer);
+  const current = await withTimeout(reader.allowance(userAddress, spender), RPC_TIMEOUT_MS, 'Allowance check timed out.');
+  if (current >= amountWei) return true;
+  const needsReset = current > 0n && await approveNeedsReset(tokenObj.address, spender, amountWei);
+  const accepted = await askApproval(
+    tokenObj.symbol,
+    trimUnits(amountWei, tokenObj.decimals) + ' ' + tokenObj.symbol,
+    ethers.getAddress(spender),
+    needsReset
+      ? 'This token only accepts a new allowance from 0. It will be set to 0, then to this exact amount (two wallet prompts).'
+      : 'The wallet will ask you to approve this exact amount. It is not an unlimited approval.'
+  );
+  if (!accepted) {
+    writeApprovalStatus(statusEl, 'Approval cancelled.');
+    return false;
+  }
+  await ensureActiveChain();
+  const erc20 = new ethers.Contract(tokenObj.address, window.MIN_ERC20_ABI, signer);
+  if (needsReset) {
+    writeApprovalStatus(statusEl, 'Approving ' + tokenObj.symbol + ' (reset to 0) — waiting for signature…');
+    const resetTx = await erc20.approve(spender, 0n);
+    writeApprovalStatus(statusEl, 'Approving ' + tokenObj.symbol + ' (reset to 0) — pending…', resetTx.hash);
+    await withTimeout(resetTx.wait(), TX_WAIT_TIMEOUT_MS, 'Approval reset confirmation timed out. Check ' + explorerHint() + '.');
+  }
+  writeApprovalStatus(statusEl, 'Approving ' + tokenObj.symbol + ' — waiting for signature…');
+  const tx = await erc20.approve(spender, amountWei);
+  writeApprovalStatus(statusEl, 'Approving ' + tokenObj.symbol + ' — pending…', tx.hash);
+  await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, 'Approval confirmation timed out. Check ' + explorerHint() + '.');
+  writeApprovalStatus(statusEl, tokenObj.symbol + ' approval confirmed.', tx.hash);
+  return true;
+}
+
+if (getEl('closeApprove')) getEl('closeApprove').onclick = () => closeApproval(false);
+if (getEl('approveCancel')) getEl('approveCancel').onclick = () => closeApproval(false);
+if (getEl('approveConfirm')) getEl('approveConfirm').onclick = () => closeApproval(true);
