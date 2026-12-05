@@ -150,6 +150,22 @@
       .sv-empty { display: block !important; text-align: center !important; }
       .sv-empty::before { display: none; }
     }
+
+    #svV3Stats { min-width: 0; }
+    #svV3Stats .sv-how { margin: 4px 0 16px; }
+    #svV3Stale { margin: 0 0 12px; font-weight: 600; }
+    #svV3Stats .sv-table { min-width: 0; }
+    #svV3Stats .sv-v3-val { font-variant-numeric: tabular-nums; }
+    #svV3Stats .sv-v3-apr,
+    #svV3Stats td[data-label="Fee APR (variable, not guaranteed)"]::before {
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    @media (max-width: 760px) {
+      #svV3Stats .sv-table td { align-items: flex-start; }
+      #svV3Stats .sv-table td::before { white-space: normal; flex: 1 1 auto; min-width: 0; max-width: 62%; margin-right: 12px; }
+      #svV3Stats .sv-v3-val { flex: 0 0 auto; margin-left: auto; text-align: right; }
+    }
   </style>
 </head>
 <body>
@@ -285,6 +301,67 @@
           </table>
         </div>
       </section>
+
+      <section class="glass-panel" id="svV3Stats" aria-labelledby="svV3Title">
+        <div class="sv-panel-head">
+          <h2 id="svV3Title">SoneVibe DEX V3 (BNB Chain)</h2>
+          <div class="sv-muted" id="svV3Updated"></div>
+        </div>
+        <p class="sv-warn" id="svV3Stale" hidden>Data may be stale</p>
+        <p class="sv-how" id="svV3Status" hidden></p>
+        <div class="sv-hero" id="svV3Totals" aria-label="SoneVibe DEX V3 totals">
+          <div class="sv-card">
+            <div class="lbl">Total value locked</div>
+            <div class="val" id="svV3Tvl">—</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Volume 24h</div>
+            <div class="val" id="svV3Vol24">—</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Fees 24h</div>
+            <div class="val" id="svV3Fees24">—</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Swaps 24h</div>
+            <div class="val" id="svV3Swaps24">—</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Volume 7d</div>
+            <div class="val" id="svV3Vol7d">—</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Fees 7d</div>
+            <div class="val" id="svV3Fees7d">—</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Swaps 7d</div>
+            <div class="val" id="svV3Swaps7d">—</div>
+          </div>
+          <div class="sv-card">
+            <div class="lbl">Pools</div>
+            <div class="val" id="svV3PoolCount">—</div>
+          </div>
+        </div>
+        <p class="sv-how" id="svV3AprNote"><span class="sv-strong">Fee APR (variable, not guaranteed).</span> Based on the last 24h of fees and current TVL. TVL is small, so this figure can swing a lot.</p>
+        <div class="table-container" id="svV3TableWrap">
+          <table class="sv-table" id="svV3PoolsTable">
+            <thead>
+              <tr>
+                <th scope="col">Pair</th>
+                <th scope="col">Fee tier</th>
+                <th scope="col">TVL</th>
+                <th scope="col">Volume 24h</th>
+                <th scope="col">Volume 7d</th>
+                <th scope="col">Swaps 24h</th>
+                <th scope="col">Swaps 7d</th>
+                <th scope="col" class="sv-v3-apr">Fee APR (variable, not guaranteed)</th>
+              </tr>
+            </thead>
+            <tbody id="svV3PoolsBody"></tbody>
+          </table>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -331,6 +408,7 @@
   <script src="config.js"></script>
   <script src="wallet-config.js"></script>
   <script src="analytics.js"></script>
+  <script src="js/analytics-v3-stats.js"></script>
 
   <footer class="site-footer">
     <span class="sf-fine">© 2026 SoneVibe · DeFi carries risk. Nothing on this site is financial advice.</span>
