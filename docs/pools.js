@@ -1155,6 +1155,7 @@ async function handleAddLiquidity() {
   showStatus('Reading the latest pool price…');
 
   try {
+    await ensureActiveChain();
     await refreshReserves();
     syncDependent();
     const d = desiredAmounts();
@@ -1183,6 +1184,7 @@ async function handleAddLiquidity() {
       amountBMin = (amountB_Desired * (BPS_MAX - slippageBps)) / BPS_MAX;
     }
 
+    await ensureActiveChain();
     showStatus('Confirm the transaction in your wallet…');
 
     let tx;
@@ -1246,6 +1248,7 @@ async function handleRemoveLiquidity() {
   showStatus('Calculating exit amounts…');
 
   try {
+    await ensureActiveChain();
     const routerAddr = ACTIVE.router;
     const router = new ethers.Contract(routerAddr, window.POOL_ROUTER_ABI, signer);
     const deadline = Math.floor(Date.now() / 1000) + 1200;
@@ -1273,6 +1276,7 @@ async function handleRemoveLiquidity() {
     };
     if (!(await checkAndApprove(lpToken, routerAddr, liquidityAmount, getEl('txStatus')))) return;
 
+    await ensureActiveChain();
     showStatus("Confirm the transaction in your wallet…");
 
     let tx;
@@ -1407,11 +1411,105 @@ async function approveNeedsReset(tokenAddress, spender, amount) {
   }
 }
 
+// Wallet must be on the network selected in the header before any approval or liquidity transaction.
+// Same steps as v3.js ensureChain / switchToBnb: eth_chainId, then wallet_switchEthereumChain.
+function connectedEth() {
+  return selectedProvider || window.ethereum || null;
+}
+
+function chainNotice(message) {
+  const err = new Error(message);
+  err.approvalNotice = true;
+  return err;
+}
+
+function explainChain(error) {
+  if (!error) return 'Something went wrong.';
+  if (error.code === 4001 || error.code === 'ACTION_REJECTED') return 'Request cancelled in the wallet.';
+  const msg = error.shortMessage || error.reason || error.message || 'Something went wrong.';
+  if (/user rejected|user denied|cancelled|canceled/i.test(String(msg))) return 'Request cancelled in the wallet.';
+  return String(msg).replace(/^execution reverted:?\s*/i, '').slice(0, 280);
+}
+
+function targetChainId() {
+  const id = parseInt(ACTIVE && ACTIVE.chainId, 10);
+  return Number.isFinite(id) ? id : null;
+}
+
+function wrongNetworkText(id) {
+  if (id === 56) return 'Wrong network. Switch to BNB Chain (chain id 56).';
+  const name = (ACTIVE && ACTIVE.label) || 'the selected network';
+  return 'Wrong network. Switch to ' + name + ' (chain id ' + id + ').';
+}
+
+async function walletChainId() {
+  const eth = connectedEth();
+  if (!eth) throw chainNotice('Failed: Not connected. Connect a wallet first.');
+  const hex = await eth.request({ method: 'eth_chainId' });
+  return parseInt(hex, 16);
+}
+
+async function switchToActiveChain(id) {
+  const eth = connectedEth();
+  if (!eth) throw chainNotice('Failed: Not connected. Connect a wallet first.');
+  const hex = '0x' + id.toString(16);
+  try {
+    await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
+  } catch (error) {
+    const code = error && (error.code || (error.error && error.error.code)
+      || (error.data && error.data.originalError && error.data.originalError.code));
+    const unknownChain = code === 4902 || /unrecognized chain|chain .*not (been )?added|unknown chain/i.test(String(error && error.message || ''));
+    if (!unknownChain) throw error;
+    const native = (ACTIVE && ACTIVE.nativeCurrency) || { name: 'BNB', symbol: 'BNB', decimals: 18 };
+    await eth.request({
+      method: 'wallet_addEthereumChain',
+      params: [{
+        chainId: hex,
+        chainName: id === 56 ? 'BNB Smart Chain' : ((ACTIVE && ACTIVE.label) || 'BNB Smart Chain'),
+        nativeCurrency: { name: native.name, symbol: native.symbol, decimals: native.decimals },
+        rpcUrls: ACTIVE.rpcUrls,
+        blockExplorerUrls: ACTIVE.blockExplorerUrls
+      }]
+    });
+    if ((await walletChainId()) !== id) {
+      await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: hex }] });
+    }
+  }
+}
+
+async function ensureActiveChain() {
+  if (!signer || !userAddress) throw chainNotice('Failed: Not connected. Connect a wallet first.');
+  const id = targetChainId();
+  if (id == null) throw chainNotice('Failed: Something went wrong.');
+  let current;
+  try {
+    current = await walletChainId();
+  } catch (error) {
+    if (error && error.approvalNotice) throw error;
+    throw chainNotice('Failed: ' + explainChain(error));
+  }
+  if (current === id) return;
+  try {
+    await switchToActiveChain(id);
+  } catch (error) {
+    if (error && error.approvalNotice) throw error;
+    throw chainNotice('Failed: ' + explainChain(error));
+  }
+  try {
+    current = await walletChainId();
+  } catch (error) {
+    if (error && error.approvalNotice) throw error;
+    throw chainNotice('Failed: ' + explainChain(error));
+  }
+  if (current !== id) throw chainNotice('Failed: ' + wrongNetworkText(id));
+}
+
 // Returns false when the user closes the modal. Throws approvalNotice on a timed-out receipt.
 async function checkAndApprove(tokenObj, spender, amount, statusEl) {
   if (!tokenObj || tokenObj.isNative) return true;
   const amountWei = typeof amount === 'bigint' ? amount : ethers.parseUnits(String(amount), tokenObj.decimals);
   if (amountWei === 0n) return true;
+  await ensureActiveChain();
   if (!ACTIVE || !ACTIVE.router || ethers.getAddress(spender) !== ethers.getAddress(ACTIVE.router)) {
     const err = new Error('Unexpected spender.');
     err.approvalNotice = true;
@@ -1433,6 +1531,7 @@ async function checkAndApprove(tokenObj, spender, amount, statusEl) {
     writeApprovalStatus(statusEl, 'Approval cancelled.');
     return false;
   }
+  await ensureActiveChain();
   const erc20 = new ethers.Contract(tokenObj.address, window.MIN_ERC20_ABI, signer);
   if (needsReset) {
     writeApprovalStatus(statusEl, 'Approving ' + tokenObj.symbol + ' (reset to 0) — waiting for signature…');
