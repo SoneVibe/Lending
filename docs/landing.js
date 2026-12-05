@@ -521,6 +521,29 @@
     el.querySelector('.s').textContent = sub || '';
   }
 
+  // 7d figures come only from data/v3-stats.json (SoneVibe DEX V3 pools on BNB Chain).
+  // They are not the V2 + Arbitrum total used by Volume 24h / Swaps 24h. Older than 2 hours, or
+  // missing fields, stay as a dash. A real zero is shown as $0 / 0.
+  function renderWeekStats() {
+    const cover = 'SoneVibe DEX V3 pools on BNB Chain';
+    if (!state.v3Stats) {
+      setStat('stVol7d', null, cover);
+      setStat('stSwaps7d', null, cover);
+      return;
+    }
+    if (!v3StatsFresh()) {
+      const why = state.v3Stats.status === 'ok' ? 'out of date (older than 2 hours)' : 'unavailable';
+      setStat('stVol7d', '—', `${cover} · ${why}`);
+      setStat('stSwaps7d', '—', `${cover} · ${why}`);
+      return;
+    }
+    const t = state.v3Stats.totals || {};
+    const volOk = typeof t.volume7dUsd === 'number';
+    const swapsOk = Number.isInteger(t.swaps7d);
+    setStat('stVol7d', volOk ? fmtUsd(t.volume7dUsd) : '—', volOk ? cover : `${cover} · no 7d volume in the stats file`);
+    setStat('stSwaps7d', swapsOk ? fmtInt(t.swaps7d) : '—', swapsOk ? cover : `${cover} · no 7d swap count in the stats file`);
+  }
+
   function render() {
     const ids = orderedChains();
     const res = ids.map((id) => state.results[id]).filter(Boolean);
@@ -572,6 +595,7 @@
         setStat('stVol', '—', why); setStat('stSwaps', '—', why);
       }
     }
+    renderWeekStats();
 
     if (flag && flag.latest && $('liveBlock')) $('liveBlock').textContent = `Block ${flag.latest.toLocaleString('en-US')}`;
     renderHeroPool(flag, busy);
@@ -773,6 +797,14 @@
       const net = state.nets[active];
       const base = (net.blockExplorerUrls?.[0] || '').replace(/\/$/, '');
       const rows = [['DEX Factory', net.factory], ['DEX Router', net.router], ['Wrapped native token', net.swapTokens?.base?.underlyingAddress]].filter(([, a]) => isAddr(a));
+      if (String(active) === '56') {
+        [
+          ['V3 Factory', '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0'],
+          ['V3 SwapRouter', '0xfb1c199B8C6F906F86961E9b6943edE918Bf454c'],
+          ['V3 NonfungiblePositionManager', '0x15E861a0b6f6AD1646a3002cfA924D59b114663C'],
+          ['V3 QuoterV2', '0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94'],
+        ].forEach((row) => { if (isAddr(row[1])) rows.push(row); });
+      }
       tabs.innerHTML = ids.map((id) => `<button type="button" role="tab" aria-selected="${id === active}" data-chain="${id}">${esc(chainOf(id).name)}</button>`).join('');
       list.innerHTML = rows.map(([name, a]) => `
         <div class="lp-contract">
