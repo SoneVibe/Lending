@@ -2285,7 +2285,7 @@
   // Fee APR is always shown when it can be computed; small or quiet pools get a "low liquidity" hint instead.
   const STATS_LOW_LIQ_TVL = 1000;
   const STATS_LOW_LIQ_SWAPS = 10;
-  const LOW_LIQ_TEXT = "Low liquidity — APR can change a lot";
+  const LOW_LIQ_TEXT = "Variable, not guaranteed";
 
   function finiteOrNull(x) {
     return x == null || (typeof x === "number" && Number.isFinite(x));
