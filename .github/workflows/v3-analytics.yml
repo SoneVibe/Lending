@@ -31,7 +31,7 @@ jobs:
         with:
           ref: main
           fetch-depth: 1
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Set up Node
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
@@ -63,6 +63,8 @@ jobs:
           node index.mjs
 
       - name: Publish to data/v3-analytics only
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           OUT="${RUNNER_TEMP}/v3a-out"
@@ -89,4 +91,4 @@ jobs:
           git -C "$WORK" -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -m "chore(v3-analytics): update daily volume"
           # Explicit refspec. This does not update main.
-          git -C "$WORK" push origin HEAD:refs/heads/data/v3-analytics
+          git -C "$WORK" -c http.https://github.com/.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin HEAD:refs/heads/data/v3-analytics
