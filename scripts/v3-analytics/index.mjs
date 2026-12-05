@@ -2,7 +2,9 @@
 //
 // Standalone from scripts/v3-stats. Reads BNB Chain with public keyless RPCs and
 // writes a 7-day UTC daily volume file. An eth_getLogs chunk is kept only when two
-// different endpoints return the same logs (deduped on blockHash + txHash + logIndex).
+// different endpoints return the same logs. A log's identity is its block hash,
+// transaction hash, log index, address, topics, and data. An empty chunk also needs
+// a third strong endpoint (not publicnode, not bsc-dataseed) to return no logs.
 // Anything unconfirmed aborts publication. The last ready file is left untouched.
 //
 // The first run backfills from the factory deploy block. A per-run time budget stops
@@ -50,7 +52,11 @@ const DEFAULT_RPCS = [
   "https://bsc.mytokenpocket.vip"
 ];
 const WINDOW_7D_SECONDS = 7 * 24 * 3600;
+const EIGHT_DAYS_SECONDS = 8 * 24 * 3600;
 const CONFIRMATIONS = 3;
+// Blocks at the tip are scanned again every run and replace cached swaps there.
+const REORG_MARGIN = 128;
+const MAX_CACHE_BYTES = 20 * 1024 * 1024;
 const BUDGET_MS = Math.max(60_000, Number(process.env.V3_ANALYTICS_BUDGET_MS) || 8 * 60 * 1000);
 const MAX_RANGE = Math.max(50, Number(process.env.V3_ANALYTICS_LOG_RANGE) || 5000);
 const MAX_CHUNK_ATTEMPTS = 16;
@@ -190,11 +196,26 @@ function endpointFamily(url) {
   return host;
 }
 
+function endpointIsWeak(url) {
+  const family = endpointFamily(url);
+  return family === "publicnode" || family === "dataseed";
+}
+
+// Same identity as scripts/v3-stats/index.mjs: position plus address, topics, and data.
 function logKey(log) {
-  if (!log || log.blockHash == null || log.transactionHash == null || log.logIndex == null) {
-    throw new Error("eth_getLogs entry missing blockHash, transactionHash or logIndex");
+  if (!log || log.blockHash == null || log.transactionHash == null || log.logIndex == null
+      || log.address == null || log.data == null || !Array.isArray(log.topics)) {
+    throw new Error("eth_getLogs entry missing blockHash, transactionHash, logIndex, address, topics or data");
   }
-  return log.blockHash.toLowerCase() + ":" + log.transactionHash.toLowerCase() + ":" + BigInt(log.logIndex).toString(16);
+  const topics = log.topics.map((topic) => String(topic).toLowerCase()).join(",");
+  return [
+    String(log.blockHash).toLowerCase(),
+    String(log.transactionHash).toLowerCase(),
+    BigInt(log.logIndex).toString(16),
+    String(log.address).toLowerCase(),
+    topics,
+    String(log.data).toLowerCase()
+  ].join(":");
 }
 
 function dedupeLogs(logs) {
@@ -215,14 +236,10 @@ function sameLogKeys(a, b) {
 
 function logPairs() {
   if (RPCS.length < 2) throw new Error("eth_getLogs needs two distinct RPC endpoints");
-  const weak = (url) => {
-    const family = endpointFamily(url);
-    return family === "publicnode" || family === "dataseed";
-  };
   const pairs = [];
   for (let i = 0; i < RPCS.length; i++) {
     for (let j = i + 1; j < RPCS.length; j++) {
-      const penalty = (weak(RPCS[i]) ? 2 : 0) + (weak(RPCS[j]) ? 2 : 0) + (endpointFamily(RPCS[i]) === endpointFamily(RPCS[j]) ? 1 : 0);
+      const penalty = (endpointIsWeak(RPCS[i]) ? 2 : 0) + (endpointIsWeak(RPCS[j]) ? 2 : 0) + (endpointFamily(RPCS[i]) === endpointFamily(RPCS[j]) ? 1 : 0);
       pairs.push({ i, j, penalty });
     }
   }
@@ -317,11 +334,59 @@ async function confirmRange(filter, from, to, acceptChunk) {
         const identical = sameLogKeys(setA, setB);
         let covers = identical;
         if (covers) for (const key of spanSeen) if (!setA.has(key)) covers = false;
-        if (covers) {
+        if (covers && setA.size > 0) {
           confirmed = [...setA.values()];
           confirmedEnd = end;
           console.log("getLogs " + span + " confirmed " + setA.size + " (" + hostA + " = " + hostB + ") budget " + Math.round((Date.now() - startedAt) / 1000) + "s");
           break;
+        }
+        if (covers && setA.size === 0) {
+          // A pair of empty pages is not enough: publicnode and bsc-dataseed can
+          // omit logs. Only a third strong endpoint returning 0 confirms the gap.
+          const strongThirds = RPCS.filter((url) => url !== urlA && url !== urlB && !endpointIsWeak(url));
+          if (!strongThirds.length) {
+            last = "0 logs, no strong third endpoint";
+            console.log("getLogs " + span + " retry " + (attempts + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+            rotate(false);
+            await sleep(200);
+            continue;
+          }
+          let agreed = false;
+          let sawRange = false;
+          for (const third of strongThirds) {
+            const hostC = endpointHost(third);
+            try {
+              const setC = dedupeLogs(await rpcAt(third, "eth_getLogs", params, end));
+              for (const key of setC.keys()) spanSeen.add(key);
+              if (setC.size === 0 && spanSeen.size === 0) {
+                confirmed = [];
+                confirmedEnd = end;
+                console.log("getLogs " + span + " confirmed 0 (" + hostA + " = " + hostB + " = " + hostC + ")");
+                agreed = true;
+              } else {
+                last = "0 " + hostA + "+" + hostB + " vs " + setC.size + " " + hostC;
+                console.log("getLogs " + span + " retry " + (attempts + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+              }
+              break;
+            } catch (error) {
+              last = hostC + ": " + ((error && error.message) || error);
+              console.log("getLogs " + span + " third " + String(last).slice(0, 160));
+              if (isRangeError(error)) sawRange = true;
+            }
+          }
+          if (agreed) break;
+          if (sawRange && chunkSize > 50) {
+            const next = Math.max(50, Math.floor(chunkSize / 2));
+            console.log("getLogs " + span + " retry " + (attempts + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": third range error, next " + next);
+            chunkSize = next;
+            size = next;
+            learnedRange = size;
+            successStreak = 0;
+            continue;
+          }
+          rotate(false);
+          await sleep(200);
+          continue;
         }
         last = setA.size + " vs " + setB.size;
         const missing = identical ? spanSeen.size - setA.size : 0;
@@ -406,6 +471,35 @@ function writeAtomic(path, value) {
   renameSync(tmp, path);
 }
 
+function cacheBytes(value) {
+  return Buffer.byteLength(JSON.stringify(value), "utf8");
+}
+
+// Old caches stored a long confirmation key. After a chunk is confirmed, block and
+// log index are enough: log index is unique inside a block, and the reorg margin
+// replaces the tip. Events that cannot be read are not dropped one by one.
+function normalizeSwapEvent(ev) {
+  if (!ev || typeof ev !== "object") return null;
+  let logIndex = ev.logIndex;
+  if (!Number.isInteger(logIndex) && typeof ev.key === "string") {
+    const hex = ev.key.split(":")[2];
+    if (hex && /^[0-9a-f]+$/i.test(hex)) logIndex = Number(BigInt("0x" + hex));
+  }
+  if (!Number.isInteger(ev.blockNumber) || !Number.isInteger(logIndex)) return null;
+  if (typeof ev.pool !== "string" || typeof ev.amount0 !== "string" || typeof ev.amount1 !== "string") return null;
+  return { pool: ev.pool, blockNumber: ev.blockNumber, logIndex, amount0: ev.amount0, amount1: ev.amount1 };
+}
+
+function eventId(ev) {
+  return ev.blockNumber + ":" + ev.logIndex;
+}
+
+// Drop only events before cutoffBlock. Caller must keep cutoffBlock at or before
+// the 7-day window, so chart swaps are never removed here.
+function pruneEventsBefore(events, cutoffBlock) {
+  return events.filter((ev) => ev.blockNumber >= cutoffBlock);
+}
+
 function emptyCache() {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -425,6 +519,13 @@ function loadCache() {
     return emptyCache();
   }
   if (!raw.swaps || !Array.isArray(raw.swaps.events) || !Array.isArray(raw.swaps.pools)) return emptyCache();
+  const events = [];
+  for (const ev of raw.swaps.events) {
+    const next = normalizeSwapEvent(ev);
+    if (!next) return emptyCache();
+    events.push(next);
+  }
+  raw.swaps.events = events;
   return raw;
 }
 
@@ -557,6 +658,10 @@ async function main() {
   if (Number.isInteger(cache.logRange) && cache.logRange >= 50 && cache.logRange <= MAX_RANGE) learnedRange = cache.logRange;
   const save = () => {
     cache.logRange = learnedRange;
+    const bytes = cacheBytes(cache);
+    if (bytes > MAX_CACHE_BYTES) {
+      throw new Error("cache.json would be " + bytes + " bytes after dropping events older than 8 days, over the 20 MB cap. Not publishing.");
+    }
     writeAtomic(CACHE_PATH, cache);
   };
 
@@ -614,6 +719,27 @@ async function main() {
   }
   console.log("Swap scan from", needFrom, "to", snapshot);
 
+  let eightDayBlock = needFrom;
+  try {
+    eightDayBlock = await firstBlockAfter(
+      end.timestamp - EIGHT_DAYS_SECONDS,
+      Math.max(FACTORY_DEPLOY_BLOCK, snapshot - 5_000_000),
+      snapshot
+    );
+  } catch (error) {
+    if (String(error && error.message) === "time budget") return incomplete("8-day prune budget");
+    throw error;
+  }
+  // Never move the prune point into the 7-day window.
+  const keepFrom = Math.min(eightDayBlock, needFrom);
+  const beforePrune = cache.swaps.events.length;
+  cache.swaps.events = pruneEventsBefore(cache.swaps.events, keepFrom);
+  if (cache.swaps.fromBlock != null && cache.swaps.fromBlock < keepFrom) {
+    cache.swaps.fromBlock = keepFrom;
+    if (cache.swaps.toBlock < keepFrom - 1) cache.swaps.toBlock = keepFrom - 1;
+  }
+  console.log("Pruned", beforePrune - cache.swaps.events.length, "events older than 8 days (keep from block " + keepFrom + ")");
+
   if (cache.swaps.fromBlock == null || cache.swaps.fromBlock > needFrom) {
     cache.swaps = { fromBlock: needFrom, toBlock: needFrom - 1, pools: [], events: [] };
   } else if (cache.swaps.fromBlock < needFrom) {
@@ -622,21 +748,37 @@ async function main() {
     if (cache.swaps.toBlock < needFrom - 1) cache.swaps.toBlock = needFrom - 1;
   }
 
+  if (cache.swaps.fromBlock != null && cache.swaps.toBlock >= cache.swaps.fromBlock) {
+    // Trust only blocks that were already 128 behind the tip when they were saved.
+    // Anything newer is scanned again and replaces the cached swaps.
+    const rewindTo = Number.isInteger(cache.swaps.stableTo)
+      ? cache.swaps.stableTo
+      : Math.max(cache.swaps.fromBlock - 1, cache.swaps.toBlock - REORG_MARGIN);
+    if (rewindTo < cache.swaps.toBlock) {
+      const before = cache.swaps.events.length;
+      cache.swaps.events = cache.swaps.events.filter((ev) => ev.blockNumber <= rewindTo);
+      console.log("Re-scanning from block", rewindTo + 1, "(dropped", before - cache.swaps.events.length, "cached events inside the", REORG_MARGIN, "block reorg margin)");
+      cache.swaps.toBlock = rewindTo;
+    }
+  }
+
   const covered = new Set(cache.swaps.pools.map(lc));
   const missing = pools.filter((p) => !covered.has(lc(p.address)));
-  const seen = new Set(cache.swaps.events.map((ev) => ev.key));
+  const seen = new Set(cache.swaps.events.map(eventId));
 
   const takeSwaps = (logs) => {
     for (const log of logs) {
-      const key = logKey(log);
-      if (seen.has(key)) continue;
+      const blockNumber = Number(BigInt(log.blockNumber));
+      const logIndex = Number(BigInt(log.logIndex));
+      const id = blockNumber + ":" + logIndex;
+      if (seen.has(id)) continue;
       const ev = poolIface.parseLog(log);
       if (!ev || ev.name !== "Swap") continue;
-      seen.add(key);
+      seen.add(id);
       cache.swaps.events.push({
-        key,
         pool: getAddress(log.address),
-        blockNumber: Number(BigInt(log.blockNumber)),
+        blockNumber,
+        logIndex,
         amount0: ev.args.amount0.toString(),
         amount1: ev.args.amount1.toString()
       });
@@ -682,6 +824,7 @@ async function main() {
   if (cache.swaps.fromBlock > needFrom || cache.swaps.toBlock < snapshot) {
     return incomplete("swap coverage gap");
   }
+  cache.swaps.stableTo = Math.max(cache.swaps.fromBlock - 1, snapshot - REORG_MARGIN);
   const coveredNow = new Set(cache.swaps.pools.map(lc));
   if (pools.some((p) => !coveredNow.has(lc(p.address)))) return incomplete("pool not covered");
 
@@ -883,7 +1026,7 @@ async function main() {
       "partial is true when that calendar day is only partly inside the 7-day window (normally the first and the last day).",
       "volumeUsd is the sum of swap input amounts valued at the snapshot on-chain price. feesUsd is input amount x fee tier. Unpriced pools are excluded from totals.",
       "The same pricing rules as scripts/v3-stats: stablecoins at $1, WBNB from the SoneVibe V3 USDT/WBNB pool (PancakeSwap V2 if that pool has no liquidity), other tokens through a V3 pool against USDT or WBNB.",
-      "Logs were kept only when two keyless RPCs returned the same eth_getLogs result."
+      "Logs were kept only when two keyless RPCs returned the same eth_getLogs result (block hash, transaction hash, log index, address, topics, and data). An empty chunk also required a third strong endpoint to return no logs."
     ]
   };
   // Totals are the rounded sum of rounded days so the published total matches the bars.
@@ -906,9 +1049,102 @@ async function main() {
   return 0;
 }
 
-main().then((code) => {
-  process.exit(code || 0);
-}).catch((error) => {
-  console.error("v3-analytics failed, daily file not replaced:", error && error.stack ? error.stack : error);
-  process.exit(1);
-});
+function assert(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+// Local mock of eth_getLogs. No network. Proves the confirmation rules.
+async function selfTest() {
+  const base = {
+    blockHash: "0x" + "ab".repeat(32),
+    transactionHash: "0x" + "cd".repeat(32),
+    logIndex: "0x1",
+    address: "0x" + "11".repeat(20),
+    topics: ["0x" + "22".repeat(32)],
+    data: "0x01"
+  };
+  const changed = { ...base, data: "0x02" };
+  assert(logKey(base) !== logKey(changed), "logKey ignored data");
+  assert(logKey(base) !== logKey({ ...base, address: "0x" + "33".repeat(20) }), "logKey ignored address");
+  assert(logKey(base) !== logKey({ ...base, topics: ["0x" + "44".repeat(32)] }), "logKey ignored topics");
+
+  const seven = 1000;
+  const eight = 800;
+  const events = [
+    { blockNumber: eight - 1, logIndex: 1 },
+    { blockNumber: eight, logIndex: 1 },
+    { blockNumber: seven, logIndex: 1 }
+  ];
+  const kept = pruneEventsBefore(events, eight);
+  assert(kept.length === 2 && kept.every((ev) => ev.blockNumber >= eight), "8-day prune dropped a kept event");
+  assert(kept.some((ev) => ev.blockNumber === seven), "8-day prune dropped a 7-day event");
+  assert(!kept.some((ev) => ev.blockNumber < eight), "8-day prune kept an older event");
+
+  const huge = { events: "x".repeat(MAX_CACHE_BYTES) };
+  assert(cacheBytes(huge) > MAX_CACHE_BYTES, "20 MB check did not trip");
+  assert(cacheBytes({ events: [] }) < MAX_CACHE_BYTES, "small cache looked oversized");
+
+  const hosts = RPCS.map(endpointHost);
+  const strong = hosts.filter((host) => !host.endsWith("publicnode.com") && !host.includes("dataseed") && !host.endsWith("defibit.io") && !host.endsWith("ninicoin.io") && !host.endsWith("bnbchain.org") && !host.endsWith("binance.org"));
+  assert(strong.length >= 2, "self-test needs at least two strong RPCs, got " + hosts.join(","));
+  const pages = new Map();
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const host = new URL(url).host;
+    const req = JSON.parse(opts.body);
+    let result = "0x10";
+    if (req.method === "eth_getLogs") result = pages.get(host) || [];
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const filter = { address: "0x" + "11".repeat(20), topics: ["0x" + "22".repeat(32)] };
+  try {
+    pages.clear();
+    const emptyOk = await confirmRange(filter, 1, 1, () => {});
+    assert(emptyOk.status === "done" && strong.length >= 3, "three strong endpoints returning 0 should confirm (" + emptyOk.status + ", strong " + strong.length + ")");
+
+    const onlyTwo = strong.slice(0, 2);
+    const saved = RPCS.slice();
+    RPCS.length = 0;
+    for (const host of onlyTwo) RPCS.push("https://" + host);
+    pages.clear();
+    const noThird = await confirmRange(filter, 2, 2, () => {});
+    assert(noThird.status === "unconfirmed", "empty pair without a strong third must not confirm (" + noThird.status + ")");
+
+    RPCS.length = 0;
+    saved.forEach((url) => RPCS.push(url));
+    const weakHost = hosts.find((host) => host.endsWith("publicnode.com"));
+    if (weakHost && strong.length >= 1) {
+      RPCS.length = 0;
+      RPCS.push("https://" + strong[0], "https://" + weakHost);
+      pages.clear();
+      const weakOnly = await confirmRange(filter, 3, 3, () => {});
+      assert(weakOnly.status === "unconfirmed", "a weak third must not confirm an empty chunk (" + weakOnly.status + ")");
+    }
+
+    RPCS.length = 0;
+    saved.forEach((url) => RPCS.push(url));
+    if (strong.length >= 3) {
+      const log = { ...base, blockNumber: "0x3", logIndex: "0x1" };
+      pages.set(strong[2], [log]);
+      const disagreed = await confirmRange(filter, 4, 4, () => {});
+      assert(disagreed.status === "unconfirmed", "a strong third that sees a log must block an empty pair (" + disagreed.status + ")");
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  console.log("self-test ok");
+}
+
+if (process.argv.includes("--self-test")) {
+  selfTest().then(() => process.exit(0)).catch((error) => {
+    console.error(error && error.stack ? error.stack : error);
+    process.exit(1);
+  });
+} else {
+  main().then((code) => {
+    process.exit(code || 0);
+  }).catch((error) => {
+    console.error("v3-analytics failed, daily file not replaced:", error && error.stack ? error.stack : error);
+    process.exit(1);
+  });
+}

@@ -30,8 +30,10 @@ Output defaults to `scripts/v3-analytics/out/` (gitignored). Nothing is written 
 
 ## What a run guarantees
 
-- Each log chunk is kept only when two different RPCs return the same `eth_getLogs` result, deduped on `blockHash`, `transactionHash`, and `logIndex`.
+- Each log chunk is kept only when two different RPCs return the same `eth_getLogs` result. A log is identified by its block hash, transaction hash, log index, address, topics, and data, so two pages that share a position but differ in data are not confirmed. An empty chunk is kept only when a third endpoint that is not publicnode and not a `bsc-dataseed*` host also returns no logs. A weak endpoint is never that third vote.
 - If a chunk cannot be confirmed, that chunk is not stored and the previous ready file is not replaced.
+- The newest 128 blocks are scanned again on every run, and cached swaps in that range are replaced.
+- Events older than 8 days are removed from the cache on every run. Events inside the 7-day chart are not removed for size. If the cache would still be larger than 20 MB, the process exits 1 and nothing is published.
 - If the 8-minute budget runs out (the first run backfills from the factory deploy block), the cache is saved and the daily file is left unpublished, or written with `"ready": false` when no ready file exists. The next run continues from the cache. The page shows "Daily breakdown unavailable" until `"ready": true`.
 - Prices follow `scripts/v3-stats`: stablecoins at $1, WBNB from the SoneVibe V3 USDT/WBNB pool (PancakeSwap V2 if that pool has no liquidity), other tokens through a V3 pool against USDT or WBNB. Unpriced pools are left out of the totals.
 
