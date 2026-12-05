@@ -2,11 +2,12 @@
 //
 // Reads BNB Chain directly (no third-party indexer) and writes docs/data/v3-stats.json:
 // pools from factory PoolCreated logs, TVL from pool token balances, and 24h volume / fees
-// from pool Swap logs. Any error aborts the run before the output is written, so the last
-// good file is kept and nothing partial or invented is ever published.
+// from pool Swap logs. An eth_getLogs chunk is kept only when two endpoints return the
+// same logs. Any error aborts the run before the output is written, so the last good
+// file is kept and nothing partial or invented is ever published.
 //
 // Env:
-//   V3_STATS_RPCS        comma-separated BNB Chain RPC URLs (tried in rotation)
+//   V3_STATS_RPCS        comma-separated BNB Chain RPC URLs (two or more; rotated for calls)
 //   V3_STATS_OUT         output path (default: ../../docs/data/v3-stats.json)
 //   V3_STATS_LOG_RANGE   max blocks per eth_getLogs call (default: 5000)
 //   GITHUB_OUTPUT        when set, "commit=true|false" is appended for the workflow
@@ -38,17 +39,22 @@ const DEFAULT_RPCS = [
   "https://bsc-rpc.publicnode.com",
   "https://bsc-dataseed.bnbchain.org",
   "https://bsc-dataseed1.defibit.io",
-  "https://bsc-dataseed1.ninicoin.io"
+  "https://bsc-dataseed1.ninicoin.io",
+  // Keyless confirmers for eth_getLogs. No API key in the URL.
+  "https://bsc.rpc.sentio.xyz",
+  "https://bsc.api.pocket.network",
+  "https://bsc.mytokenpocket.vip"
 ];
 const WINDOW_SECONDS = 24 * 3600;
 const WINDOW_7D_SECONDS = 7 * 24 * 3600;
 const CONFIRMATIONS = 3;
 const REFRESH_SECONDS = 55 * 60;
 
-const RPCS = (process.env.V3_STATS_RPCS || DEFAULT_RPCS.join(","))
-  .split(",").map((s) => s.trim()).filter(Boolean);
+const RPCS = [...new Set((process.env.V3_STATS_RPCS || DEFAULT_RPCS.join(","))
+  .split(",").map((s) => s.trim()).filter(Boolean))];
 const OUT = resolve(process.env.V3_STATS_OUT || resolve(HERE, "../../docs/data/v3-stats.json"));
 const MAX_RANGE = Math.max(50, Number(process.env.V3_STATS_LOG_RANGE) || 5000);
+const MAX_CHUNK_ATTEMPTS = 8;
 
 const factoryIface = new Interface([
   "event PoolCreated(address indexed token0, address indexed token1, uint24 indexed fee, int24 tickSpacing, address pool)",
@@ -92,11 +98,16 @@ async function rpcOnce(url, method, params) {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
       signal: ctrl.signal
     });
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const json = await res.json();
-    if (json.error) {
-      const err = new Error(json.error.message || "RPC error");
-      err.rpc = json.error;
+    const text = await res.text();
+    let json;
+    try { json = JSON.parse(text); }
+    catch { throw new Error("HTTP " + res.status); }
+    if (!res.ok || json.error) {
+      const rpcMessage = json.error
+        ? (typeof json.error === "string" ? json.error : json.error.message)
+        : json.message;
+      const err = new Error(typeof rpcMessage === "string" && rpcMessage ? rpcMessage : "HTTP " + res.status);
+      err.rpc = json.error || null;
       throw err;
     }
     if (!("result" in json)) throw new Error("Malformed RPC response");
@@ -110,22 +121,26 @@ function isRangeError(error) {
   return /range|limit|too many|exceed|10000 results|block range|max results/i.test(String(error && error.message));
 }
 
-// `minHead`: skip endpoints whose head is behind the block we need, so a lagging
+// `minHead`: skip an endpoint whose head is behind the block we need, so a lagging
 // node can never return an empty (wrong) log page.
+async function rpcAt(url, method, params, minHead) {
+  if (minHead != null) {
+    let head = rpcHeads.get(url);
+    if (head == null || head < minHead) {
+      head = Number(BigInt(await rpcOnce(url, "eth_blockNumber", [])));
+      rpcHeads.set(url, head);
+    }
+    if (head < minHead) throw new Error("endpoint behind (" + head + " < " + minHead + ")");
+  }
+  return rpcOnce(url, method, params);
+}
+
 async function rpc(method, params, minHead) {
   let last;
   for (let attempt = 0; attempt < RPCS.length * 3; attempt++) {
     const url = RPCS[rpcIndex % RPCS.length];
     try {
-      if (minHead != null) {
-        let head = rpcHeads.get(url);
-        if (head == null || head < minHead) {
-          head = Number(BigInt(await rpcOnce(url, "eth_blockNumber", [])));
-          rpcHeads.set(url, head);
-        }
-        if (head < minHead) throw new Error("endpoint behind (" + head + " < " + minHead + ")");
-      }
-      return await rpcOnce(url, method, params);
+      return await rpcAt(url, method, params, minHead);
     } catch (error) {
       last = error;
       if (method === "eth_getLogs" && isRangeError(error)) throw error;
@@ -145,25 +160,164 @@ async function call(iface, to, fn, args, blockTag) {
   return iface.decodeFunctionResult(fn, raw);
 }
 
-// Chunked eth_getLogs over [from, to]; the range shrinks on "range too large" errors.
+function endpointHost(url) {
+  try { return new URL(url).host; } catch { return url; }
+}
+
+// publicnode can return a short page, and dataseed often returns "limit exceeded".
+// Pairs from those families are tried after every other endpoint.
+function endpointFamily(url) {
+  const host = endpointHost(url);
+  if (host.endsWith("publicnode.com")) return "publicnode";
+  if (/dataseed|defibit\.io|ninicoin\.io|bnbchain\.org|binance\.org/.test(host)) return "dataseed";
+  return host;
+}
+
+function logKey(log) {
+  if (!log || log.blockHash == null || log.transactionHash == null || log.logIndex == null) {
+    throw new Error("eth_getLogs entry missing blockHash, transactionHash or logIndex");
+  }
+  return log.blockHash.toLowerCase() + ":" + log.transactionHash.toLowerCase() + ":" + BigInt(log.logIndex).toString(16);
+}
+
+function dedupeLogs(logs) {
+  if (!Array.isArray(logs)) throw new Error("eth_getLogs result is not an array");
+  const byKey = new Map();
+  for (const log of logs) {
+    if (log && log.removed === true) continue;
+    byKey.set(logKey(log), log);
+  }
+  return byKey;
+}
+
+function sameLogKeys(a, b) {
+  if (a.size !== b.size) return false;
+  for (const key of a.keys()) if (!b.has(key)) return false;
+  return true;
+}
+
+function logPairs() {
+  if (RPCS.length < 2) throw new Error("eth_getLogs needs two distinct RPC endpoints");
+  const weak = (url) => {
+    const family = endpointFamily(url);
+    return family === "publicnode" || family === "dataseed";
+  };
+  const pairs = [];
+  for (let i = 0; i < RPCS.length; i++) {
+    for (let j = i + 1; j < RPCS.length; j++) {
+      const penalty = (weak(RPCS[i]) ? 2 : 0) + (weak(RPCS[j]) ? 2 : 0) + (endpointFamily(RPCS[i]) === endpointFamily(RPCS[j]) ? 1 : 0);
+      pairs.push({ i, j, penalty });
+    }
+  }
+  pairs.sort((a, b) => a.penalty - b.penalty || a.i - b.i || a.j - b.j);
+  return pairs;
+}
+
+// Chunked eth_getLogs over [from, to]. Both endpoints of a pair must pass minHead.
+// The chunk is kept only when their deduped keys match and include every key either
+// endpoint has already returned for this same span. Partial pages are not merged.
+// Each chunk starts on the strongest pair. Range errors still halve the span (minimum
+// 50) and that cap is kept. An unconfirmed chunk throws.
 async function getLogs(filter, from, to) {
   const out = [];
+  const pairs = logPairs();
+  const preferred = Math.max(1, pairs.filter((p) => p.penalty === 0).length || pairs.length);
   let size = MAX_RANGE;
   let start = from;
   while (start <= to) {
-    const end = Math.min(start + size - 1, to);
-    try {
-      const logs = await rpc("eth_getLogs", [{ ...filter, fromBlock: "0x" + start.toString(16), toBlock: "0x" + end.toString(16) }], end);
-      out.push(...logs);
-      start = end + 1;
-    } catch (error) {
-      if (isRangeError(error) && size > 50) {
-        size = Math.max(50, Math.floor(size / 2));
-        rpcIndex++;
-        continue;
+    let chunkSize = size;
+    let confirmed = null;
+    let confirmedEnd = start - 1;
+    let last = "no attempt";
+    let pairIndex = 0;
+    let samePairMisses = 0;
+    let spanSeen = new Set();
+    let spanKey = "";
+    for (let attempt = 0; attempt < MAX_CHUNK_ATTEMPTS; attempt++) {
+      const end = Math.min(start + chunkSize - 1, to);
+      const span = start + "-" + end;
+      if (span !== spanKey) {
+        spanSeen = new Set();
+        spanKey = span;
+        samePairMisses = 0;
       }
-      throw error;
+      const pair = pairs[pairIndex % pairs.length];
+      const urlA = RPCS[pair.i];
+      const urlB = RPCS[pair.j];
+      const hostA = endpointHost(urlA);
+      const hostB = endpointHost(urlB);
+      const params = [{ ...filter, fromBlock: "0x" + start.toString(16), toBlock: "0x" + end.toString(16) }];
+      const rotate = (shrink) => {
+        samePairMisses = 0;
+        pairIndex++;
+        if (shrink && pairIndex % preferred === 0 && chunkSize > 50) {
+          chunkSize = Math.max(50, Math.floor(chunkSize / 2));
+          pairIndex = 0;
+        } else if (pairIndex >= pairs.length) {
+          pairIndex = 0;
+        }
+      };
+      try {
+        const settled = await Promise.allSettled([
+          rpcAt(urlA, "eth_getLogs", params, end),
+          rpcAt(urlB, "eth_getLogs", params, end)
+        ]);
+        const rejected = settled.filter((item) => item.status === "rejected").map((item) => item.reason);
+        const rangeErr = rejected.find((error) => isRangeError(error));
+        if (rangeErr && chunkSize > 50) {
+          const next = Math.max(50, Math.floor(chunkSize / 2));
+          const nextEnd = Math.min(start + next - 1, to);
+          last = rangeErr.message || "range error";
+          console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": range error, next " + next + " (" + hostA + ", " + hostB + ")");
+          chunkSize = next;
+          size = next;
+          if (nextEnd === end) rotate(false);
+          continue;
+        }
+        if (rejected.length) {
+          last = rejected.map((error) => error && error.message).join(" | ");
+          console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": error (" + hostA + ", " + hostB + ") " + String(last).slice(0, 160));
+          rotate(false);
+          await sleep(200);
+          continue;
+        }
+        const setA = dedupeLogs(settled[0].value);
+        const setB = dedupeLogs(settled[1].value);
+        for (const key of setA.keys()) spanSeen.add(key);
+        for (const key of setB.keys()) spanSeen.add(key);
+        const identical = sameLogKeys(setA, setB);
+        let covers = identical;
+        if (covers) for (const key of spanSeen) if (!setA.has(key)) covers = false;
+        if (covers) {
+          confirmed = [...setA.values()];
+          confirmedEnd = end;
+          console.log("getLogs " + span + " confirmed " + setA.size + " (" + hostA + " = " + hostB + ")");
+          break;
+        }
+        last = setA.size + " vs " + setB.size;
+        const missing = identical ? spanSeen.size - setA.size : 0;
+        console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + setA.size + " " + hostA + " vs " + setB.size + " " + hostB + (missing ? " (missing " + missing + " already seen)" : ""));
+        if (samePairMisses < 1) samePairMisses++;
+        else rotate(true);
+        await sleep(200);
+      } catch (error) {
+        last = error && error.message ? error.message : String(error);
+        console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + String(last).slice(0, 160));
+        if (isRangeError(error) && chunkSize > 50) {
+          chunkSize = Math.max(50, Math.floor(chunkSize / 2));
+          size = chunkSize;
+        } else {
+          rotate(false);
+        }
+        await sleep(200);
+      }
     }
+    if (!confirmed) {
+      const end = Math.min(start + Math.max(chunkSize, 1) - 1, to);
+      throw new Error("eth_getLogs " + start + "-" + end + " unconfirmed after " + MAX_CHUNK_ATTEMPTS + " attempts: " + last);
+    }
+    out.push(...confirmed);
+    start = confirmedEnd + 1;
   }
   return out;
 }
@@ -479,6 +633,7 @@ async function main() {
   };
   validate(result);
 
+  // Reached only after pool discovery, prices, both swap windows and validate().
   const material = isMaterial(prev, result);
   // Without material changes, still refresh about hourly so the page never shows the file as stale (> 2h).
   const refreshDue = !prev || end.timestamp - Number(prev.updatedAt) >= REFRESH_SECONDS;
