@@ -181,7 +181,6 @@ function endpointHost(url) {
 }
 
 // publicnode can return a short page, and dataseed often returns "limit exceeded".
-// Pairs from those families are tried after every other endpoint.
 function endpointFamily(url) {
   const host = endpointHost(url);
   if (host.endsWith("publicnode.com")) return "publicnode";
@@ -189,9 +188,9 @@ function endpointFamily(url) {
   return host;
 }
 
-// publicnode (bsc.publicnode.com and bsc-rpc.publicnode.com) and dataseed are weak
-// for eth_getLogs. A weak endpoint never counts as one of the two agreeing strong
-// endpoints, and it never counts as the third strong confirmation of an empty chunk.
+// publicnode (bsc.publicnode.com and bsc-rpc.publicnode.com) and dataseed
+// (defibit, ninicoin, bnbchain, binance) are weak for eth_getLogs. They are not
+// called for eth_getLogs at all, so they cannot count as a strong vote or shrink a span.
 function endpointIsWeak(url) {
   const family = endpointFamily(url);
   return family === "publicnode" || family === "dataseed";
@@ -250,23 +249,24 @@ function strongAgreement(pages) {
 }
 
 function logPairs() {
-  if (RPCS.length < 2) throw new Error("eth_getLogs needs two distinct RPC endpoints");
+  const strong = [];
+  for (let i = 0; i < RPCS.length; i++) if (!endpointIsWeak(RPCS[i])) strong.push(i);
+  if (strong.length < 2) throw new Error("eth_getLogs needs two distinct strong RPC endpoints");
   const pairs = [];
-  for (let i = 0; i < RPCS.length; i++) {
-    for (let j = i + 1; j < RPCS.length; j++) {
-      const penalty = (endpointIsWeak(RPCS[i]) ? 2 : 0) + (endpointIsWeak(RPCS[j]) ? 2 : 0) + (endpointFamily(RPCS[i]) === endpointFamily(RPCS[j]) ? 1 : 0);
-      pairs.push({ i, j, penalty });
+  for (let a = 0; a < strong.length; a++) {
+    for (let b = a + 1; b < strong.length; b++) {
+      const penalty = endpointFamily(RPCS[strong[a]]) === endpointFamily(RPCS[strong[b]]) ? 1 : 0;
+      pairs.push({ i: strong[a], j: strong[b], penalty });
     }
   }
-  pairs.sort((a, b) => a.penalty - b.penalty || a.i - b.i || a.j - b.j);
+  pairs.sort((x, y) => x.penalty - y.penalty || x.i - y.i || x.j - y.j);
   return pairs;
 }
 
-// Endpoints that are not the pair, strong families first, for a third look at an empty chunk.
+// Strong endpoints that are not this pair. Weak endpoints are never asked for eth_getLogs.
 function thirdEndpoints(urlA, urlB) {
   const skip = new Set([urlA, urlB]);
-  return RPCS.filter((url) => !skip.has(url))
-    .sort((a, b) => (endpointIsWeak(a) ? 1 : 0) - (endpointIsWeak(b) ? 1 : 0) || RPCS.indexOf(a) - RPCS.indexOf(b));
+  return RPCS.filter((url) => !skip.has(url) && !endpointIsWeak(url));
 }
 
 // Chunked eth_getLogs over [from, to]. Responses are kept per strong endpoint for
@@ -275,16 +275,15 @@ function thirdEndpoints(urlA, urlB) {
 // a lagging endpoint and does not block that. An empty chunk is accepted only when
 // three strong endpoints have each returned no logs. Weak endpoints never count.
 // Two strong endpoints with different non-empty sets fail closed. An HTTP 429 cools
-// that endpoint for 4s. Range errors still halve the span (minimum 50) and that
-// cap is kept. An unconfirmed chunk throws.
+// that strong endpoint; each empty chunk may wait for it up to six times, backing
+// off from 4s to 30s, without spending an attempt. A range error from a strong
+// endpoint still halves the span (minimum 50). An unconfirmed chunk throws.
 async function getLogs(filter, from, to) {
   const out = [];
   const pairs = logPairs();
   const preferred = Math.max(1, pairs.filter((p) => p.penalty === 0).length || pairs.length);
   const cooledUntil = new Map();
-  const COOL_MS = 4000;
   const isCooled = (url) => (cooledUntil.get(url) || 0) > now();
-  const cool = (url) => cooledUntil.set(url, now() + COOL_MS);
   const rateLimited = (error) => /429|too many requests|rate limit/i.test(String(error && error.message));
   let size = MAX_RANGE;
   let start = from;
@@ -298,6 +297,10 @@ async function getLogs(filter, from, to) {
     let strongPages = new Map();
     let coolWaits = 0;
     let spins = 0;
+    const cool = (url) => {
+      const ms = Math.min(30000, 4000 * 2 ** coolWaits);
+      cooledUntil.set(url, now() + ms);
+    };
     for (let attempt = 0; attempt < MAX_CHUNK_ATTEMPTS; attempt++) {
       const end = Math.min(start + chunkSize - 1, to);
       const span = start + "-" + end;
@@ -389,7 +392,9 @@ async function getLogs(filter, from, to) {
             const waitUrls = RPCS.filter((url) => !endpointIsWeak(url) && isCooled(url) && !strongPages.has(url));
             if (waitUrls.length && coolWaits < 6) {
               coolWaits++;
-              const ms = Math.min(...waitUrls.map((url) => cooledUntil.get(url) - now())) + 50;
+              const backoff = 4000 * 2 ** (coolWaits - 1);
+              const remaining = Math.min(...waitUrls.map((url) => cooledUntil.get(url) - now()));
+              const ms = Math.min(30000, Math.max(remaining, backoff));
               console.log("getLogs " + span + " waiting " + ms + "ms for a cooled strong endpoint");
               await sleep(ms);
               attempt--;
@@ -977,20 +982,30 @@ async function selfTest() {
   const pocket = "bsc.api.pocket.network";
   const tokenpocket = "bsc.mytokenpocket.vip";
   const publicnode = "bsc.publicnode.com";
+  const dataseed = "bsc-dataseed.bnbchain.org";
+  let dataseedGets = 0;
   assertTest(endpointIsWeak("https://" + publicnode), "bsc.publicnode.com must be weak");
+  assertTest(endpointIsWeak("https://" + dataseed), "bsc-dataseed must be weak");
   assertTest(endpointIsWeak("https://bsc-rpc.publicnode.com"), "bsc-rpc.publicnode.com must be weak");
   assertTest(!endpointIsWeak("https://" + sentio), "sentio must be strong");
   const pages = new Map();
   globalThis.fetch = async (url, opts) => {
     const host = new URL(url).host;
     const req = JSON.parse(opts.body);
-    let result = "0x10";
+    let result = "0x100000";
     if (req.method === "eth_getLogs") {
+      if (host === dataseed) dataseedGets++;
       const spec = pages.get(host);
-      const value = typeof spec === "function" ? spec() : (spec || []);
+      const value = typeof spec === "function" ? spec(req) : (spec || []);
       if (value && value.httpStatus) {
         return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message: "HTTP " + value.httpStatus } }), {
           status: value.httpStatus,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      if (value && value.error) {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message: value.error } }), {
+          status: 200,
           headers: { "content-type": "application/json" }
         });
       }
@@ -1056,6 +1071,44 @@ async function selfTest() {
     assertTest(Array.isArray(waited) && waited.length === 0, "e: empty chunk must be accepted after the cooled third recovers");
     assertTest(tokenpocketCalls >= 2, "e: the cooled third was not called again");
     console.log("self-test e: accepted 0");
+
+    use(sentio, pocket, tokenpocket, dataseed);
+    dataseedGets = 0;
+    let bursts = 0;
+    pages.set(sentio, []);
+    pages.set(pocket, []);
+    pages.set(tokenpocket, () => (++bursts <= 5 ? { httpStatus: 429 } : []));
+    pages.set(dataseed, { error: "limit exceeded" });
+    const afterBurst = await getLogs(filter, 1, 1);
+    assertTest(Array.isArray(afterBurst) && afterBurst.length === 0, "f: empty chunk must be accepted after several 429s");
+    assertTest(dataseedGets === 0, "f: dataseed was sent eth_getLogs (" + dataseedGets + ")");
+    console.log("self-test f: accepted 0");
+
+    use(sentio, pocket, tokenpocket);
+    const spans = [];
+    pages.set(sentio, (req) => {
+      const width = Number(BigInt(req.params[0].toBlock)) - Number(BigInt(req.params[0].fromBlock)) + 1;
+      spans.push(width);
+      if (width > 1000) return { error: "block range exceeded" };
+      return [];
+    });
+    pages.set(pocket, []);
+    pages.set(tokenpocket, []);
+    const shrunk = await getLogs(filter, 1, 5000);
+    assertTest(Array.isArray(shrunk) && shrunk.length === 0, "g: a strong range error must not abort the scan");
+    assertTest(spans.some((width) => width > 1000) && spans.some((width) => width <= 1000), "g: strong range error did not shrink the span");
+    console.log("self-test g: shrunk");
+
+    use(sentio, dataseed);
+    dataseedGets = 0;
+    let tooFew = false;
+    try {
+      await getLogs(filter, 1, 1);
+    } catch (error) {
+      tooFew = /two distinct strong RPC endpoints/.test(String(error && error.message));
+    }
+    assertTest(tooFew, "fewer than two strong endpoints must fail closed");
+    assertTest(dataseedGets === 0, "weak fallback was used when only one strong endpoint was configured");
   } finally {
     selfTesting = false;
     clockOffset = 0;
