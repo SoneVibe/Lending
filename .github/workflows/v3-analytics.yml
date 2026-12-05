@@ -84,7 +84,7 @@ jobs:
           fi
           cp "$OUT/v3-analytics.json" "$OUT/cache.json" "$WORK/"
           git -C "$WORK" add -- v3-analytics.json cache.json
-          if git -C "$WORK" diff --cached --quiet; then
+          if git -C "$WORK" rev-parse --verify --quiet HEAD >/dev/null && git -C "$WORK" diff --cached --quiet; then
             echo "No change."
             exit 0
           fi
