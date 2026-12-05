@@ -3,13 +3,17 @@
 // Reads BNB Chain directly (no third-party indexer) and writes docs/data/v3-stats.json:
 // pools from factory PoolCreated logs, TVL from pool token balances, and 24h volume / fees
 // from pool Swap logs. An eth_getLogs chunk is kept only when two endpoints return the
-// same logs. Any error aborts the run before the output is written, so the last good
-// file is kept and nothing partial or invented is ever published.
+// same logs. A chunk both call empty is kept only when a third endpoint also returns
+// no logs. Confirmed per-pool swap totals are stored on the output as swapCache so the
+// next run only fetches blocks after that cache. Any error aborts the run before the
+// output is written, so the last good file is kept and nothing partial or invented is
+// ever published.
 //
 // Env:
 //   V3_STATS_RPCS        comma-separated BNB Chain RPC URLs (two or more; rotated for calls)
 //   V3_STATS_OUT         output path (default: ../../docs/data/v3-stats.json)
 //   V3_STATS_LOG_RANGE   max blocks per eth_getLogs call (default: 5000)
+//   V3_STATS_TO_BLOCK    optional snapshot block (default: head - 3). Must be <= head - 3.
 //   GITHUB_OUTPUT        when set, "commit=true|false" is appended for the workflow
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync } from "node:fs";
@@ -173,11 +177,25 @@ function endpointFamily(url) {
   return host;
 }
 
+function endpointIsWeak(url) {
+  const family = endpointFamily(url);
+  return family === "publicnode" || family === "dataseed";
+}
+
 function logKey(log) {
-  if (!log || log.blockHash == null || log.transactionHash == null || log.logIndex == null) {
-    throw new Error("eth_getLogs entry missing blockHash, transactionHash or logIndex");
+  if (!log || log.blockHash == null || log.transactionHash == null || log.logIndex == null
+      || log.address == null || log.data == null || !Array.isArray(log.topics)) {
+    throw new Error("eth_getLogs entry missing blockHash, transactionHash, logIndex, address, topics or data");
   }
-  return log.blockHash.toLowerCase() + ":" + log.transactionHash.toLowerCase() + ":" + BigInt(log.logIndex).toString(16);
+  const topics = log.topics.map((topic) => String(topic).toLowerCase()).join(",");
+  return [
+    String(log.blockHash).toLowerCase(),
+    String(log.transactionHash).toLowerCase(),
+    BigInt(log.logIndex).toString(16),
+    String(log.address).toLowerCase(),
+    topics,
+    String(log.data).toLowerCase()
+  ].join(":");
 }
 
 function dedupeLogs(logs) {
@@ -198,14 +216,10 @@ function sameLogKeys(a, b) {
 
 function logPairs() {
   if (RPCS.length < 2) throw new Error("eth_getLogs needs two distinct RPC endpoints");
-  const weak = (url) => {
-    const family = endpointFamily(url);
-    return family === "publicnode" || family === "dataseed";
-  };
   const pairs = [];
   for (let i = 0; i < RPCS.length; i++) {
     for (let j = i + 1; j < RPCS.length; j++) {
-      const penalty = (weak(RPCS[i]) ? 2 : 0) + (weak(RPCS[j]) ? 2 : 0) + (endpointFamily(RPCS[i]) === endpointFamily(RPCS[j]) ? 1 : 0);
+      const penalty = (endpointIsWeak(RPCS[i]) ? 2 : 0) + (endpointIsWeak(RPCS[j]) ? 2 : 0) + (endpointFamily(RPCS[i]) === endpointFamily(RPCS[j]) ? 1 : 0);
       pairs.push({ i, j, penalty });
     }
   }
@@ -213,15 +227,30 @@ function logPairs() {
   return pairs;
 }
 
+// Endpoints that are not the pair, strong families first, for a third look at an empty chunk.
+function thirdEndpoints(urlA, urlB) {
+  const skip = new Set([urlA, urlB]);
+  return RPCS.filter((url) => !skip.has(url))
+    .sort((a, b) => (endpointIsWeak(a) ? 1 : 0) - (endpointIsWeak(b) ? 1 : 0) || RPCS.indexOf(a) - RPCS.indexOf(b));
+}
+
 // Chunked eth_getLogs over [from, to]. Both endpoints of a pair must pass minHead.
 // The chunk is kept only when their deduped keys match and include every key either
 // endpoint has already returned for this same span. Partial pages are not merged.
-// Each chunk starts on the strongest pair. Range errors still halve the span (minimum
-// 50) and that cap is kept. An unconfirmed chunk throws.
+// When both endpoints return no logs, a third endpoint (strong families first) must
+// also return none before that empty chunk is kept. An HTTP 429 cools that endpoint
+// for 20s. Each chunk starts on the strongest
+// pair. Range errors still halve the span (minimum 50) and that cap is kept. An
+// unconfirmed chunk throws.
 async function getLogs(filter, from, to) {
   const out = [];
   const pairs = logPairs();
   const preferred = Math.max(1, pairs.filter((p) => p.penalty === 0).length || pairs.length);
+  const cooledUntil = new Map();
+  const COOL_MS = 20000;
+  const isCooled = (url) => (cooledUntil.get(url) || 0) > Date.now();
+  const cool = (url) => cooledUntil.set(url, Date.now() + COOL_MS);
+  const rateLimited = (error) => /429|too many requests|rate limit/i.test(String(error && error.message));
   let size = MAX_RANGE;
   let start = from;
   while (start <= to) {
@@ -233,6 +262,8 @@ async function getLogs(filter, from, to) {
     let samePairMisses = 0;
     let spanSeen = new Set();
     let spanKey = "";
+    let thirdCursor = 0;
+    let spins = 0;
     for (let attempt = 0; attempt < MAX_CHUNK_ATTEMPTS; attempt++) {
       const end = Math.min(start + chunkSize - 1, to);
       const span = start + "-" + end;
@@ -240,6 +271,7 @@ async function getLogs(filter, from, to) {
         spanSeen = new Set();
         spanKey = span;
         samePairMisses = 0;
+        thirdCursor = 0;
       }
       const pair = pairs[pairIndex % pairs.length];
       const urlA = RPCS[pair.i];
@@ -247,6 +279,17 @@ async function getLogs(filter, from, to) {
       const hostA = endpointHost(urlA);
       const hostB = endpointHost(urlB);
       const params = [{ ...filter, fromBlock: "0x" + start.toString(16), toBlock: "0x" + end.toString(16) }];
+      if ((isCooled(urlA) || isCooled(urlB)) && spins < pairs.length) {
+        const open = pairs.some((p) => !isCooled(RPCS[p.i]) && !isCooled(RPCS[p.j]));
+        if (open) {
+          spins++;
+          pairIndex++;
+          if (pairIndex >= pairs.length) pairIndex = 0;
+          attempt--;
+          continue;
+        }
+      }
+      spins = 0;
       const rotate = (shrink) => {
         samePairMisses = 0;
         pairIndex++;
@@ -262,6 +305,8 @@ async function getLogs(filter, from, to) {
           rpcAt(urlA, "eth_getLogs", params, end),
           rpcAt(urlB, "eth_getLogs", params, end)
         ]);
+        if (settled[0].status === "rejected" && rateLimited(settled[0].reason)) cool(urlA);
+        if (settled[1].status === "rejected" && rateLimited(settled[1].reason)) cool(urlB);
         const rejected = settled.filter((item) => item.status === "rejected").map((item) => item.reason);
         const rangeErr = rejected.find((error) => isRangeError(error));
         if (rangeErr && chunkSize > 50) {
@@ -288,11 +333,80 @@ async function getLogs(filter, from, to) {
         const identical = sameLogKeys(setA, setB);
         let covers = identical;
         if (covers) for (const key of spanSeen) if (!setA.has(key)) covers = false;
-        if (covers) {
+        if (covers && setA.size > 0) {
           confirmed = [...setA.values()];
           confirmedEnd = end;
           console.log("getLogs " + span + " confirmed " + setA.size + " (" + hostA + " = " + hostB + ")");
           break;
+        }
+        if (covers && setA.size === 0) {
+          const strongThirds = thirdEndpoints(urlA, urlB).filter((url) => !endpointIsWeak(url) && !isCooled(url));
+          if (!strongThirds.length) {
+            const uncooledStrong = RPCS.filter((url) => !endpointIsWeak(url) && !isCooled(url));
+            if (uncooledStrong.length && uncooledStrong.every((url) => url === urlA || url === urlB)) {
+              last = "0 logs, rotating for a strong third";
+              console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+              rotate(false);
+              continue;
+            }
+          }
+          const thirds = strongThirds.length ? strongThirds : thirdEndpoints(urlA, urlB).filter((url) => !isCooled(url));
+          if (!thirds.length) {
+            last = "0 logs but no third endpoint";
+            console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+            rotate(false);
+            await sleep(200);
+            continue;
+          }
+          let agreed = false;
+          let sawRange = false;
+          let sawOther = false;
+          const cursor = thirdCursor;
+          for (let n = 0; n < thirds.length; n++) {
+            const third = thirds[(cursor + n) % thirds.length];
+            const hostC = endpointHost(third);
+            try {
+              const setC = dedupeLogs(await rpcAt(third, "eth_getLogs", params, end));
+              thirdCursor = cursor + n + 1;
+              sawOther = true;
+              for (const key of setC.keys()) spanSeen.add(key);
+              if (setC.size === 0 && spanSeen.size === 0) {
+                confirmed = [];
+                confirmedEnd = end;
+                console.log("getLogs " + span + " confirmed 0 (" + hostA + " = " + hostB + " = " + hostC + ")");
+                agreed = true;
+              } else {
+                last = "0 " + hostA + "+" + hostB + " vs " + setC.size + " " + hostC;
+                console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+              }
+              break;
+            } catch (error) {
+              thirdCursor = cursor + n + 1;
+              last = hostC + ": " + ((error && error.message) || error);
+              console.log("getLogs " + span + " third " + String(last).slice(0, 180));
+              if (rateLimited(error)) {
+                cool(third);
+                continue;
+              }
+              if (isRangeError(error)) {
+                sawRange = true;
+                continue;
+              }
+              sawOther = true;
+              break;
+            }
+          }
+          if (agreed) break;
+          if (sawRange && !sawOther && chunkSize > 50) {
+            const next = Math.max(50, Math.floor(chunkSize / 2));
+            console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": third range error, next " + next);
+            chunkSize = next;
+            size = next;
+            continue;
+          }
+          rotate(false);
+          await sleep(200);
+          continue;
         }
         last = setA.size + " vs " + setB.size;
         const missing = identical ? spanSeen.size - setA.size : 0;
@@ -356,6 +470,114 @@ function readPrevious() {
   }
 }
 
+// swapCache buckets are keyed by block. Empty blocks are omitted; [fromBlock, toBlock]
+// is the contiguous span those buckets were confirmed over. Amounts stay decimal strings.
+const DECIMAL_INT = /^(0|[1-9][0-9]*)$/;
+
+function readSwapCache(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "missing" };
+  if (raw.chainId !== CHAIN_ID) return { ok: false, reason: raw.chainId == null ? "malformed" : "different chainId" };
+  if (typeof raw.factory !== "string" || !raw.factory) return { ok: false, reason: "malformed" };
+  if (lc(raw.factory) !== lc(FACTORY)) return { ok: false, reason: "different factory" };
+  if (raw.v !== 1) return { ok: false, reason: "malformed" };
+  const fromBlock = raw.fromBlock;
+  const toBlock = raw.toBlock;
+  if (!Number.isInteger(fromBlock) || !Number.isInteger(toBlock) || fromBlock > toBlock) return { ok: false, reason: "malformed" };
+  if (!raw.buckets || typeof raw.buckets !== "object" || Array.isArray(raw.buckets)) return { ok: false, reason: "malformed" };
+  const blocks = new Map();
+  for (const [key, pools] of Object.entries(raw.buckets)) {
+    if (!DECIMAL_INT.test(key)) return { ok: false, reason: "malformed" };
+    const block = Number(key);
+    if (!Number.isSafeInteger(block) || String(block) !== key || block < fromBlock || block > toBlock) return { ok: false, reason: "malformed" };
+    if (!pools || typeof pools !== "object" || Array.isArray(pools)) return { ok: false, reason: "malformed" };
+    const rows = new Map();
+    for (const [addr, row] of Object.entries(pools)) {
+      if (!/^0x[0-9a-f]{40}$/.test(addr) || !row || typeof row !== "object") return { ok: false, reason: "malformed" };
+      if (typeof row.in0 !== "string" || typeof row.in1 !== "string" || !Number.isSafeInteger(row.count) || row.count < 0) return { ok: false, reason: "malformed" };
+      if (!DECIMAL_INT.test(row.in0) || !DECIMAL_INT.test(row.in1)) return { ok: false, reason: "malformed" };
+      rows.set(addr, { in0: BigInt(row.in0), in1: BigInt(row.in1), count: row.count });
+    }
+    blocks.set(block, rows);
+  }
+  return { ok: true, fromBlock, toBlock, blocks };
+}
+
+// Full scan unless the cache is the same factory and chain and its confirmed span
+// covers the start of this 7d window without a gap. A bad cache is not an error.
+function planSwapScan(prev, pools, fromBlock7d, toBlock) {
+  const fail = (reason) => ({ full: true, reason, scanFrom: fromBlock7d, blocks: new Map() });
+  if (!prev || prev.swapCache == null) return fail("missing");
+  const cache = readSwapCache(prev.swapCache);
+  if (!cache.ok) return fail(cache.reason);
+  if (!prev.discovery || cache.toBlock !== prev.discovery.scannedToBlock) return fail("not contiguous with discovery");
+  if (cache.fromBlock > fromBlock7d || cache.toBlock + 1 < fromBlock7d) return fail("not contiguous with the 7d window");
+  const known = new Set((prev.pools || []).map((p) => lc(p.address)));
+  for (const p of pools) {
+    if (p.createdBlock <= cache.toBlock && !known.has(lc(p.address))) return fail("pool " + p.address + " is inside the cached range but was not cached");
+  }
+  const blocks = new Map();
+  for (const [block, rows] of cache.blocks) {
+    if (block < fromBlock7d || block > toBlock) continue;
+    const copy = new Map();
+    for (const [addr, row] of rows) copy.set(addr, { in0: row.in0, in1: row.in1, count: row.count });
+    blocks.set(block, copy);
+  }
+  return { full: false, reason: "cache through " + cache.toBlock, scanFrom: Math.max(fromBlock7d, cache.toBlock + 1), blocks };
+}
+
+function sumSwapBuckets(blocks, addr, lo, hi) {
+  let in0 = 0n, in1 = 0n, count = 0;
+  for (const [block, rows] of blocks) {
+    if (block < lo || block > hi) continue;
+    const row = rows.get(addr);
+    if (!row) continue;
+    in0 += row.in0;
+    in1 += row.in1;
+    count += row.count;
+  }
+  return { in0, in1, count };
+}
+
+function ingestSwapLogs(blocks, logs, lo, hi, known) {
+  for (const log of logs) {
+    const block = Number(BigInt(log.blockNumber));
+    if (!Number.isSafeInteger(block) || block < lo || block > hi) throw new Error("Swap log block " + log.blockNumber + " is outside " + lo + "-" + hi);
+    const addr = lc(log.address);
+    if (!known.has(addr)) throw new Error("Swap log for unknown pool " + log.address);
+    const ev = poolIface.parseLog(log);
+    const amount0 = BigInt(ev.args.amount0);
+    const amount1 = BigInt(ev.args.amount1);
+    let rows = blocks.get(block);
+    if (!rows) {
+      rows = new Map();
+      blocks.set(block, rows);
+    }
+    let row = rows.get(addr);
+    if (!row) {
+      row = { in0: 0n, in1: 0n, count: 0 };
+      rows.set(addr, row);
+    }
+    if (amount0 > 0n) row.in0 += amount0;
+    if (amount1 > 0n) row.in1 += amount1;
+    row.count += 1;
+  }
+}
+
+function serializeSwapCache(blocks, fromBlock, toBlock) {
+  const buckets = {};
+  const nums = [...blocks.keys()].filter((block) => block >= fromBlock && block <= toBlock).sort((a, b) => a - b);
+  for (const block of nums) {
+    const pools = {};
+    for (const addr of [...blocks.get(block).keys()].sort()) {
+      const row = blocks.get(block).get(addr);
+      if (row.count === 0) continue;
+      pools[addr] = { in0: row.in0.toString(), in1: row.in1.toString(), count: row.count };
+    }
+    if (Object.keys(pools).length) buckets[String(block)] = pools;
+  }
+  return { v: 1, chainId: CHAIN_ID, factory: FACTORY, fromBlock, toBlock, buckets };
+}
+
 const tokenCache = new Map();
 async function tokenMeta(address, blockTag) {
   const key = lc(address);
@@ -385,7 +607,16 @@ async function main() {
   const chainId = Number(BigInt(await rpc("eth_chainId", [])));
   if (chainId !== CHAIN_ID) throw new Error("Wrong chain: " + chainId);
   const head = Number(BigInt(await rpc("eth_blockNumber", [])));
-  const toBlock = head - CONFIRMATIONS;
+  let toBlock = head - CONFIRMATIONS;
+  if (process.env.V3_STATS_TO_BLOCK != null && process.env.V3_STATS_TO_BLOCK !== "") {
+    const rawPin = process.env.V3_STATS_TO_BLOCK.trim();
+    const pinned = Number(rawPin);
+    const maxPin = head - CONFIRMATIONS;
+    if (!DECIMAL_INT.test(rawPin) || !Number.isSafeInteger(pinned) || String(pinned) !== rawPin || pinned < FACTORY_DEPLOY_BLOCK || pinned > maxPin) {
+      throw new Error("V3_STATS_TO_BLOCK must be an integer from " + FACTORY_DEPLOY_BLOCK + " through " + maxPin);
+    }
+    toBlock = pinned;
+  }
   const tag = "0x" + toBlock.toString(16);
   const end = await blockAt(toBlock);
   console.log("Snapshot block", toBlock, new Date(end.timestamp * 1000).toISOString());
@@ -474,22 +705,11 @@ async function main() {
     return side === 0 ? p0 : p1;
   };
 
-  // 4. 24h Swap logs for every pool.
+  // 4. Swap logs over the 7d window. 24h is the suffix [fromBlock, toBlock] of that
+  // same span. Confirmed per-block totals are reused; only blocks after the cache are
+  // fetched. Fees below are still input amount × the pool's fee tier.
   const fromBlock = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(end.timestamp - WINDOW_SECONDS, Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 400000), toBlock));
   const start = await blockAt(fromBlock);
-  const swaps = new Map(pools.map((p) => [lc(p.address), []]));
-  for (let i = 0; i < pools.length; i += 25) {
-    const addresses = pools.slice(i, i + 25).map((p) => p.address);
-    const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock, toBlock);
-    for (const log of logs) {
-      const ev = poolIface.parseLog(log);
-      swaps.get(lc(log.address)).push({ amount0: BigInt(ev.args.amount0), amount1: BigInt(ev.args.amount1) });
-    }
-  }
-
-  // 4b. Last 7 days of Swap logs. The 24h window above is left as-is; this adds
-  // the earlier part of the 7-day span (or from factory deployment, if later).
-  // Fees below are input amount × the pool's fee tier, same rule as the 24h fees.
   const fromBlock7d = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(
     end.timestamp - WINDOW_7D_SECONDS,
     Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 4000000),
@@ -497,29 +717,15 @@ async function main() {
   ));
   if (fromBlock7d > fromBlock) throw new Error("7d window starts after the 24h window");
   const start7d = await blockAt(fromBlock7d);
-  const week = new Map(pools.map((p) => [lc(p.address), { in0: 0n, in1: 0n, count: 0 }]));
-  for (const [addr, list] of swaps) {
-    const acc = week.get(addr);
-    acc.count += list.length;
-    for (const sw of list) {
-      if (sw.amount0 > 0n) acc.in0 += sw.amount0;
-      if (sw.amount1 > 0n) acc.in1 += sw.amount1;
-    }
-  }
-  if (fromBlock7d < fromBlock) {
+  const plan = planSwapScan(prev, pools, fromBlock7d, toBlock);
+  console.log(plan.full ? "Swap scan full (" + plan.reason + ")" : "Swap scan incremental (" + plan.reason + ")", plan.scanFrom, "→", toBlock);
+  const swapBlocks = plan.blocks;
+  if (plan.scanFrom <= toBlock) {
+    const knownPools = new Set(pools.map((p) => lc(p.address)));
     for (let i = 0; i < pools.length; i += 25) {
       const addresses = pools.slice(i, i + 25).map((p) => p.address);
-      const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock7d, fromBlock - 1);
-      for (const log of logs) {
-        const ev = poolIface.parseLog(log);
-        const acc = week.get(lc(log.address));
-        if (!acc) continue;
-        const amount0 = BigInt(ev.args.amount0);
-        const amount1 = BigInt(ev.args.amount1);
-        if (amount0 > 0n) acc.in0 += amount0;
-        if (amount1 > 0n) acc.in1 += amount1;
-        acc.count += 1;
-      }
+      const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, plan.scanFrom, toBlock);
+      ingestSwapLogs(swapBlocks, logs, plan.scanFrom, toBlock, knownPools);
     }
   }
 
@@ -531,12 +737,10 @@ async function main() {
   totals.lpFees7dUsd = 0;
   totals.swaps7d = 0;
   for (const s of states) {
-    const list = swaps.get(lc(s.address));
-    let in0 = 0n, in1 = 0n;
-    for (const sw of list) {
-      if (sw.amount0 > 0n) in0 += sw.amount0;
-      if (sw.amount1 > 0n) in1 += sw.amount1;
-    }
+    const day = sumSwapBuckets(swapBlocks, lc(s.address), fromBlock, toBlock);
+    const w = sumSwapBuckets(swapBlocks, lc(s.address), fromBlock7d, toBlock);
+    const in0 = day.in0;
+    const in1 = day.in1;
     // Fees are charged on the input token. feeProtocol: low 4 bits token0, high 4 bits token1 (1/N share).
     const fee0 = in0 * BigInt(s.fee) / 1000000n;
     const fee1 = in1 * BigInt(s.fee) / 1000000n;
@@ -553,7 +757,6 @@ async function main() {
     const fees24hUsd = usd(fee0, fee1);
     const lpFees24hUsd = usd(lp0, lp1);
     const feeApr = priced && tvlUsd > 0 ? lpFees24hUsd * 365 / tvlUsd * 100 : null;
-    const w = week.get(lc(s.address));
     const fee0w = w.in0 * BigInt(s.fee) / 1000000n;
     const fee1w = w.in1 * BigInt(s.fee) / 1000000n;
     const lp0w = fp0 ? fee0w - fee0w / BigInt(fp0) : fee0w;
@@ -571,7 +774,7 @@ async function main() {
       totals.fees7dUsd += fees7dUsd;
       totals.lpFees7dUsd += lpFees7dUsd;
     }
-    totals.swaps24h += list.length;
+    totals.swaps24h += day.count;
     totals.swaps7d += w.count;
     outPools.push({
       address: s.address,
@@ -586,7 +789,7 @@ async function main() {
       feeProtocol: s.feeProtocol,
       balances: { token0: formatUnits(s.b0, s.t0.decimals), token1: formatUnits(s.b1, s.t1.decimals) },
       tvlUsd: round(tvlUsd, 2),
-      swaps24h: list.length,
+      swaps24h: day.count,
       volume24h: { token0: formatUnits(in0, s.t0.decimals), token1: formatUnits(in1, s.t1.decimals), usd: round(volume24hUsd, 2) },
       fees24h: { token0: formatUnits(fee0, s.t0.decimals), token1: formatUnits(fee1, s.t1.decimals), usd: round(fees24hUsd, 4), lpUsd: round(lpFees24hUsd, 4) },
       feeApr: round(feeApr, 4),
@@ -629,8 +832,22 @@ async function main() {
       lpFees7dUsd: anyPriced ? round(totals.lpFees7dUsd, 4) : null,
       swaps7d: totals.swaps7d
     },
-    pools: outPools
+    pools: outPools,
+    swapCache: serializeSwapCache(swapBlocks, fromBlock7d, toBlock)
   };
+  const roundTrip = readSwapCache(result.swapCache);
+  if (!roundTrip.ok || roundTrip.fromBlock !== fromBlock7d || roundTrip.toBlock !== toBlock) throw new Error("swapCache failed to round-trip");
+  for (const s of states) {
+    const addr = lc(s.address);
+    const day = sumSwapBuckets(roundTrip.blocks, addr, fromBlock, toBlock);
+    const weekTotals = sumSwapBuckets(roundTrip.blocks, addr, fromBlock7d, toBlock);
+    const liveDay = sumSwapBuckets(swapBlocks, addr, fromBlock, toBlock);
+    const liveWeek = sumSwapBuckets(swapBlocks, addr, fromBlock7d, toBlock);
+    if (day.count !== liveDay.count || day.in0 !== liveDay.in0 || day.in1 !== liveDay.in1
+        || weekTotals.count !== liveWeek.count || weekTotals.in0 !== liveWeek.in0 || weekTotals.in1 !== liveWeek.in1) {
+      throw new Error("swapCache does not match swap totals for " + s.address);
+    }
+  }
   validate(result);
 
   // Reached only after pool discovery, prices, both swap windows and validate().
@@ -683,7 +900,12 @@ function isMaterial(prev, next) {
   return !near(prev.totals.tvlUsd, next.totals.tvlUsd) || !near(prev.totals.volume24hUsd, next.totals.volume24hUsd);
 }
 
-main().catch((error) => {
-  console.error("v3-stats failed, output not written:", error && error.stack ? error.stack : error);
-  process.exit(1);
-});
+const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (invokedDirectly) {
+  main().catch((error) => {
+    console.error("v3-stats failed, output not written:", error && error.stack ? error.stack : error);
+    process.exit(1);
+  });
+}
+
+export { getLogs, logKey, planSwapScan, readSwapCache, thirdEndpoints, TOPIC_SWAP };
