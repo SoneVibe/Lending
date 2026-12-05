@@ -64,6 +64,10 @@
     #svChart text { fill: var(--text-muted); font-size: 18px; font-family: var(--font-main); }
     #svChart text.sv-bar-val { fill: #fff; font-size: 21px; font-weight: 600; }
     #svChart .sv-bar.today text.sv-bar-val { fill: var(--success); }
+    #svV3Chart svg { width: 100%; height: auto; max-height: 260px; display: block; }
+    #svV3Chart text { fill: var(--text-muted); font-size: 18px; font-family: var(--font-main); }
+    #svV3Chart text.sv-bar-val { fill: #fff; font-size: 21px; font-weight: 600; }
+    #svV3Chart .sv-bar.today text.sv-bar-val { fill: var(--success); }
     .sv-chart-total { font-size: .9rem; } .sv-chart-total b { color: #fff; margin-left: 4px; }
     .sv-bar rect { transition: opacity .2s; } .sv-bar:hover rect { opacity: .75; }
     .sv-how { font-size: .85rem; color: var(--text-muted); line-height: 1.6; }
@@ -151,6 +155,23 @@
       .sv-empty::before { display: none; }
     }
 
+    .pl-version-wrap { width: 100%; max-width: 500px; margin: 0 auto; box-sizing: border-box; }
+    .pl-version {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 16px;
+      background: #0b0c15; border: 1px solid rgba(255,255,255,.07);
+    }
+    .pl-version button {
+      font: inherit; font-weight: 700; font-size: 1rem; color: var(--text-muted); background: transparent; cursor: pointer;
+      border: 1px solid transparent; border-radius: 12px; min-height: 48px; padding: 6px 10px;
+      display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; line-height: 1.2;
+    }
+    .pl-version button span { font-weight: 500; font-size: .75rem; color: var(--text-muted); }
+    .pl-version button:hover { color: #fff; }
+    .pl-version button.active { color: #fff; background: #22253a; border-color: rgba(255,255,255,.08); }
+    .pl-version button#plV3.active { border-color: rgba(0,224,255,.35); box-shadow: 0 0 0 1px rgba(0,224,255,.08) inset; }
+    .pl-version button:focus-visible { outline: 2px solid #00e0ff; outline-offset: 2px; }
+    #plV2Panel, #svV3Panel { display: flex; flex-direction: column; gap: 30px; min-width: 0; }
+    #plV2Panel[hidden], #svV3Panel[hidden] { display: none !important; }
     #svV3Stats { min-width: 0; }
     #svV3Stats .sv-how { margin: 4px 0 16px; }
     #svV3Stale { margin: 0 0 12px; font-weight: 600; }
@@ -160,6 +181,9 @@
     #svV3Stats td[data-label="Fee APR (variable, not guaranteed)"]::before {
       text-transform: none;
       letter-spacing: 0;
+    }
+    @media (max-width: 600px) {
+      .pl-version button { flex-direction: column; gap: 0; }
     }
     @media (max-width: 760px) {
       #svV3Stats .sv-table td { align-items: flex-start; }
@@ -222,6 +246,14 @@
         </div>
       </header>
 
+      <div class="pl-version-wrap">
+        <div class="pl-version" id="plVersion" role="tablist" aria-label="Protocol version">
+          <button type="button" id="plV2" role="tab" aria-selected="false" aria-controls="plV2Panel" tabindex="-1">V2 <span>Classic · full range</span></button>
+          <button type="button" id="plV3" class="active" role="tab" aria-selected="true" aria-controls="svV3Panel" tabindex="0">V3 <span>Concentrated</span></button>
+        </div>
+      </div>
+
+      <div id="plV2Panel" role="tabpanel" aria-labelledby="plV2" hidden>
       <section class="sv-hero" aria-label="Protocol overview">
         <div class="sv-card">
           <div class="lbl">Total Value Locked</div>
@@ -301,6 +333,17 @@
           </table>
         </div>
       </section>
+      </div>
+
+      <div id="svV3Panel" role="tabpanel" aria-labelledby="plV3">
+      <section class="glass-panel" id="svV3ChartPanel">
+        <div class="sv-panel-head">
+          <h2>Daily volume · last 7 days</h2>
+          <div class="sv-chart-total"><span class="sv-muted">7d total</span> <b id="svV3ChartTotal">—</b></div>
+        </div>
+        <div id="svV3Chart"><div class="sv-empty-sm">Loading chart…</div></div>
+        <p class="sv-how" id="svV3ChartNote" hidden></p>
+      </section>
 
       <section class="glass-panel" id="svV3Stats" aria-labelledby="svV3Title">
         <div class="sv-panel-head">
@@ -362,6 +405,7 @@
           </table>
         </div>
       </section>
+      </div>
     </main>
   </div>
 

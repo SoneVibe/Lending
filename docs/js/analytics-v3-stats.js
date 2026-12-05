@@ -238,6 +238,175 @@
     });
   }
 
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+  function secondsOf(value) {
+    var literal = numericLiteral(value);
+    if (literal == null || !/^\d+(?:\.\d+)?$/.test(literal) || literal.length > 16) return null;
+    var seconds = Number(literal);
+    return Number.isFinite(seconds) ? seconds : null;
+  }
+
+  function utcDayFromSeconds(seconds) {
+    if (seconds == null) return null;
+    var date = new Date(seconds * 1000);
+    if (!Number.isFinite(date.getTime())) return null;
+    var month = String(date.getUTCMonth() + 1);
+    var day = String(date.getUTCDate());
+    if (month.length < 2) month = '0' + month;
+    if (day.length < 2) day = '0' + day;
+    return date.getUTCFullYear() + '-' + month + '-' + day;
+  }
+
+  function validDay(day) {
+    if (typeof day !== 'string' || !DAY_RE.test(day)) return false;
+    var year = Number(day.slice(0, 4));
+    var month = Number(day.slice(5, 7));
+    var date = Number(day.slice(8, 10));
+    var utc = new Date(Date.UTC(year, month - 1, date));
+    return utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === date;
+  }
+
+  function nonNegative(value) {
+    var literal = numericLiteral(value);
+    if (literal == null || literal.charAt(0) === '-') return null;
+    var number = Number(literal);
+    if (!Number.isFinite(number) || number < 0) return null;
+    return literal;
+  }
+
+  /* Strict daily7d: 1..8 ascending UTC dates and finite non-negative numbers. */
+  function parseDaily(list) {
+    if (!Array.isArray(list) || list.length < 1 || list.length > 8) return null;
+    var rows = [];
+    var previous = '';
+    for (var i = 0; i < list.length; i++) {
+      var row = list[i];
+      if (!row || typeof row !== 'object' || Array.isArray(row) || !validDay(row.day)) return null;
+      if (previous && row.day <= previous) return null;
+      var volumeUsd = nonNegative(row.volumeUsd);
+      var feesUsd = nonNegative(row.feesUsd);
+      var swaps = nonNegative(row.swaps);
+      if (volumeUsd == null || feesUsd == null || swaps == null) return null;
+      previous = row.day;
+      rows.push({ day: row.day, volumeUsd: volumeUsd, feesUsd: feesUsd, swaps: swaps });
+    }
+    return rows;
+  }
+
+  function shortDay(day) {
+    var month = Number(day.slice(5, 7));
+    var date = Number(day.slice(8, 10));
+    if (month < 1 || month > 12) return day;
+    return MONTHS[month - 1] + ' ' + String(date);
+  }
+
+  function svgEl(name, attrs) {
+    var node = document.createElementNS(SVG_NS, name);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (key) { node.setAttribute(key, attrs[key]); });
+    }
+    return node;
+  }
+
+  function chartMessage(text) {
+    var el = document.getElementById('svV3Chart');
+    if (!el) return;
+    clearChildren(el);
+    var div = document.createElement('div');
+    div.className = 'sv-empty-sm';
+    div.textContent = text;
+    el.appendChild(div);
+  }
+
+  function setChartNote(text) {
+    var note = document.getElementById('svV3ChartNote');
+    if (!note) return;
+    note.textContent = text || '';
+    note.hidden = !text;
+  }
+
+  function renderDaily(data) {
+    var totals = data.totals && typeof data.totals === 'object' && !Array.isArray(data.totals) ? data.totals : {};
+    var rows = parseDaily(totals.daily7d);
+    setText('svV3ChartTotal', formatUsd(totals.volume7dUsd));
+    if (!rows) {
+      chartMessage('Daily breakdown coming soon');
+      setChartNote('');
+      return;
+    }
+    var window7d = data.window7d && typeof data.window7d === 'object' ? data.window7d : {};
+    var fromSec = secondsOf(window7d.fromTimestamp);
+    var toSec = secondsOf(window7d.toTimestamp);
+    if (toSec == null) toSec = secondsOf(data.updatedAt);
+    var snapshotDay = utcDayFromSeconds(secondsOf(data.updatedAt));
+    var first = rows[0];
+    var last = rows[rows.length - 1];
+    var firstMidnight = Date.parse(first.day + 'T00:00:00.000Z');
+    var lastNextMidnight = Date.parse(last.day + 'T00:00:00.000Z') + 86400000;
+    var firstPartial = fromSec != null && Number.isFinite(firstMidnight) && fromSec * 1000 > firstMidnight;
+    var lastPartial = toSec != null && Number.isFinite(lastNextMidnight) && toSec * 1000 < lastNextMidnight;
+    var lastToday = snapshotDay != null && last.day === snapshotDay;
+    var notes = [];
+    if (firstPartial) notes.push('First day is a partial day.');
+    if (lastToday) notes.push('Last day is today so far.');
+    else if (lastPartial) notes.push('Last day is a partial day.');
+    setChartNote(notes.join(' '));
+
+    var amounts = rows.map(function (row) { return Number(row.volumeUsd); });
+    var max = 0;
+    amounts.forEach(function (value) { if (value > max) max = value; });
+    var count = rows.length;
+    var width = 700;
+    var barArea = 150;
+    var top = 32;
+    var gap = 14;
+    var barWidth = (width - gap * (count - 1)) / count;
+    var svg = svgEl('svg', {
+      viewBox: '0 0 ' + width + ' ' + (top + barArea + 32),
+      role: 'img',
+      'aria-label': 'Daily volume in USD, last 7 days'
+    });
+    var defs = svgEl('defs');
+    var gradient = svgEl('linearGradient', { id: 'svV3Bar', x1: '0', y1: '0', x2: '0', y2: '1' });
+    gradient.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#00e0ff' }));
+    gradient.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#a855f7', 'stop-opacity': '0.6' }));
+    defs.appendChild(gradient);
+    svg.appendChild(defs);
+    rows.forEach(function (row, index) {
+      var amount = amounts[index];
+      var barHeight = max > 0 ? Math.max(3, (amount / max) * barArea) : 3;
+      var x = index * (barWidth + gap);
+      var y = top + barArea - barHeight;
+      var today = index === count - 1 && lastToday;
+      var group = svgEl('g', { class: today ? 'sv-bar today' : 'sv-bar' });
+      var tip = row.day + ': ' + formatUsd(row.volumeUsd) + ' · ' + row.swaps + (row.swaps === '1' ? ' swap' : ' swaps');
+      if (index === 0 && firstPartial) tip += ' · partial day';
+      if (index === count - 1 && lastToday) tip += ' · today so far';
+      else if (index === count - 1 && lastPartial) tip += ' · partial day';
+      var title = svgEl('title');
+      title.textContent = tip;
+      var value = svgEl('text', { class: 'sv-bar-val', x: String(x + barWidth / 2), y: String(y - 9), 'text-anchor': 'middle' });
+      value.textContent = formatUsd(row.volumeUsd);
+      var rect = svgEl('rect', {
+        x: String(x), y: String(y), width: String(barWidth), height: String(barHeight), rx: '6', fill: 'url(#svV3Bar)'
+      });
+      var label = svgEl('text', { x: String(x + barWidth / 2), y: String(top + barArea + 24), 'text-anchor': 'middle' });
+      label.textContent = today ? 'Today' : shortDay(row.day);
+      group.appendChild(title);
+      group.appendChild(value);
+      group.appendChild(rect);
+      group.appendChild(label);
+      svg.appendChild(group);
+    });
+    var host = document.getElementById('svV3Chart');
+    if (!host) return;
+    clearChildren(host);
+    host.appendChild(svg);
+  }
+
   function render(data) {
     var totals = data.totals && typeof data.totals === 'object' && !Array.isArray(data.totals) ? data.totals : {};
     TOTAL_FIELDS.forEach(function (spec) {
@@ -255,6 +424,7 @@
     showBlock('svV3AprNote', true);
     showBlock('svV3TableWrap', true);
     renderPools(data.pools);
+    renderDaily(data);
   }
 
   function showUnavailable() {
@@ -265,6 +435,58 @@
     showBlock('svV3Totals', false);
     showBlock('svV3AprNote', false);
     showBlock('svV3TableWrap', false);
+    setText('svV3ChartTotal', 'n/a');
+    chartMessage('V3 stats unavailable');
+    setChartNote('');
+  }
+
+  function setVersion(version, push) {
+    var isV3 = version === 3;
+    var v2Panel = document.getElementById('plV2Panel');
+    var v3Panel = document.getElementById('svV3Panel');
+    if (v2Panel) v2Panel.hidden = isV3;
+    if (v3Panel) v3Panel.hidden = !isV3;
+    ['plV2', 'plV3'].forEach(function (id) {
+      var button = document.getElementById(id);
+      if (!button) return;
+      var on = (id === 'plV3') === isV3;
+      button.classList.toggle('active', on);
+      button.setAttribute('aria-selected', on ? 'true' : 'false');
+      button.tabIndex = on ? 0 : -1;
+    });
+    if (!isV3) {
+      var chart = document.getElementById('svChart');
+      if (chart) void chart.offsetWidth;
+    }
+    if (push && window.history && window.history.replaceState) {
+      var url = new URL(window.location.href);
+      if (isV3) url.searchParams.delete('v');
+      else url.searchParams.set('v', '2');
+      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+  }
+
+  function initTabs() {
+    var v2 = document.getElementById('plV2');
+    var v3 = document.getElementById('plV3');
+    var list = document.getElementById('plVersion');
+    if (!v2 || !v3 || !list) return;
+    v2.addEventListener('click', function () { setVersion(2, true); });
+    v3.addEventListener('click', function () { setVersion(3, true); });
+    list.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      var next = document.activeElement === v2 ? v3 : v2;
+      next.focus();
+      next.click();
+    });
+    var initial = 3;
+    try {
+      if (new URLSearchParams(window.location.search).get('v') === '2') initial = 2;
+    } catch (error) {
+      initial = 3;
+    }
+    setVersion(initial, false);
   }
 
   function load() {
@@ -290,6 +512,7 @@
   }
 
   function boot() {
+    initTabs();
     if (document.getElementById('svV3Stats')) load();
   }
 
