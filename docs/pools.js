@@ -1265,7 +1265,11 @@ async function handleRemoveLiquidity() {
 
     if (allow < liquidityAmount) {
       showStatus("Approve the LP token in your wallet…");
-      const txApp = await pair.approve(routerAddr, ethers.MaxUint256);
+      if (allow > 0n) {
+        const txReset = await pair.approve(routerAddr, 0n);
+        await txReset.wait();
+      }
+      const txApp = await pair.approve(routerAddr, liquidityAmount);
       await txApp.wait();
     }
 
@@ -1320,7 +1324,11 @@ async function checkAndApprove(tokenObj, spender, amount, statusEl) {
   const allowance = await tokenContract.allowance(userAddress, spender);
   if (allowance < amountWei) {
     statusEl.textContent = `Approve ${tokenObj.symbol} in your wallet…`;
-    const tx = await tokenContract.approve(spender, ethers.MaxUint256);
+    if (allowance > 0n) {
+      const txReset = await tokenContract.approve(spender, 0n);
+      await txReset.wait();
+    }
+    const tx = await tokenContract.approve(spender, amountWei);
     await tx.wait();
   }
 }
