@@ -3,17 +3,13 @@
 // Reads BNB Chain directly (no third-party indexer) and writes docs/data/v3-stats.json:
 // pools from factory PoolCreated logs, TVL from pool token balances, and 24h volume / fees
 // from pool Swap logs. An eth_getLogs chunk is kept only when two endpoints return the
-// same logs. A chunk both call empty is kept only when a third endpoint also returns
-// no logs. Confirmed per-pool swap totals are stored on the output as swapCache so the
-// next run only fetches blocks after that cache. Any error aborts the run before the
-// output is written, so the last good file is kept and nothing partial or invented is
-// ever published.
+// same logs. Any error aborts the run before the output is written, so the last good
+// file is kept and nothing partial or invented is ever published.
 //
 // Env:
 //   V3_STATS_RPCS        comma-separated BNB Chain RPC URLs (two or more; rotated for calls)
 //   V3_STATS_OUT         output path (default: ../../docs/data/v3-stats.json)
 //   V3_STATS_LOG_RANGE   max blocks per eth_getLogs call (default: 5000)
-//   V3_STATS_TO_BLOCK    optional snapshot block (default: head - 3). Must be <= head - 3.
 //   GITHUB_OUTPUT        when set, "commit=true|false" is appended for the workflow
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync } from "node:fs";
@@ -90,19 +86,7 @@ const TOPIC_SWAP = topicId("Swap(address,address,int256,int256,uint160,uint128,i
 // ---------------------------------------------------------------------------
 let rpcIndex = 0;
 const rpcHeads = new Map();
-let selfTesting = false;
-let clockOffset = 0;
-function now() {
-  return Date.now() + clockOffset;
-}
-const sleep = (ms) => new Promise((resolve) => {
-  if (selfTesting) {
-    clockOffset += ms;
-    resolve();
-    return;
-  }
-  setTimeout(resolve, ms);
-});
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function rpcOnce(url, method, params) {
   const ctrl = new AbortController();
@@ -181,6 +165,7 @@ function endpointHost(url) {
 }
 
 // publicnode can return a short page, and dataseed often returns "limit exceeded".
+// Pairs from those families are tried after every other endpoint.
 function endpointFamily(url) {
   const host = endpointHost(url);
   if (host.endsWith("publicnode.com")) return "publicnode";
@@ -188,28 +173,11 @@ function endpointFamily(url) {
   return host;
 }
 
-// publicnode (bsc.publicnode.com and bsc-rpc.publicnode.com) and dataseed
-// (defibit, ninicoin, bnbchain, binance) are weak for eth_getLogs. They are not
-// called for eth_getLogs at all, so they cannot count as a strong vote or shrink a span.
-function endpointIsWeak(url) {
-  const family = endpointFamily(url);
-  return family === "publicnode" || family === "dataseed";
-}
-
 function logKey(log) {
-  if (!log || log.blockHash == null || log.transactionHash == null || log.logIndex == null
-      || log.address == null || log.data == null || !Array.isArray(log.topics)) {
-    throw new Error("eth_getLogs entry missing blockHash, transactionHash, logIndex, address, topics or data");
+  if (!log || log.blockHash == null || log.transactionHash == null || log.logIndex == null) {
+    throw new Error("eth_getLogs entry missing blockHash, transactionHash or logIndex");
   }
-  const topics = log.topics.map((topic) => String(topic).toLowerCase()).join(",");
-  return [
-    String(log.blockHash).toLowerCase(),
-    String(log.transactionHash).toLowerCase(),
-    BigInt(log.logIndex).toString(16),
-    String(log.address).toLowerCase(),
-    topics,
-    String(log.data).toLowerCase()
-  ].join(":");
+  return log.blockHash.toLowerCase() + ":" + log.transactionHash.toLowerCase() + ":" + BigInt(log.logIndex).toString(16);
 }
 
 function dedupeLogs(logs) {
@@ -222,69 +190,38 @@ function dedupeLogs(logs) {
   return byKey;
 }
 
-function pageSignature(set) {
-  return [...set.keys()].sort().join("\n");
-}
-
-function noteStrongPage(pages, url, set) {
-  if (endpointIsWeak(url)) return;
-  pages.set(url, { sig: pageSignature(set), size: set.size, logs: [...set.values()] });
-}
-
-// Two strong endpoints that currently hold the same non-empty logKey set.
-// Different non-empty sets are a conflict. Empty pages do not conflict with a
-// non-empty set; they only count toward the three-strong empty confirmation.
-function strongAgreement(pages) {
-  const nonempty = [];
-  const zeroHosts = [];
-  for (const [url, page] of pages) {
-    if (page.size > 0) nonempty.push([url, page]);
-    else zeroHosts.push(endpointHost(url));
-  }
-  const sigs = new Set(nonempty.map(([, page]) => page.sig));
-  if (sigs.size > 1) return { conflict: true };
-  if (nonempty.length >= 2) return { ok: true, logs: nonempty[0][1].logs, hosts: nonempty.map(([url]) => endpointHost(url)) };
-  if (nonempty.length === 0 && pages.size > 0) return { empty: true, zeros: zeroHosts.length, hosts: zeroHosts };
-  return { pending: true };
+function sameLogKeys(a, b) {
+  if (a.size !== b.size) return false;
+  for (const key of a.keys()) if (!b.has(key)) return false;
+  return true;
 }
 
 function logPairs() {
-  const strong = [];
-  for (let i = 0; i < RPCS.length; i++) if (!endpointIsWeak(RPCS[i])) strong.push(i);
-  if (strong.length < 2) throw new Error("eth_getLogs needs two distinct strong RPC endpoints");
+  if (RPCS.length < 2) throw new Error("eth_getLogs needs two distinct RPC endpoints");
+  const weak = (url) => {
+    const family = endpointFamily(url);
+    return family === "publicnode" || family === "dataseed";
+  };
   const pairs = [];
-  for (let a = 0; a < strong.length; a++) {
-    for (let b = a + 1; b < strong.length; b++) {
-      const penalty = endpointFamily(RPCS[strong[a]]) === endpointFamily(RPCS[strong[b]]) ? 1 : 0;
-      pairs.push({ i: strong[a], j: strong[b], penalty });
+  for (let i = 0; i < RPCS.length; i++) {
+    for (let j = i + 1; j < RPCS.length; j++) {
+      const penalty = (weak(RPCS[i]) ? 2 : 0) + (weak(RPCS[j]) ? 2 : 0) + (endpointFamily(RPCS[i]) === endpointFamily(RPCS[j]) ? 1 : 0);
+      pairs.push({ i, j, penalty });
     }
   }
-  pairs.sort((x, y) => x.penalty - y.penalty || x.i - y.i || x.j - y.j);
+  pairs.sort((a, b) => a.penalty - b.penalty || a.i - b.i || a.j - b.j);
   return pairs;
 }
 
-// Strong endpoints that are not this pair. Weak endpoints are never asked for eth_getLogs.
-function thirdEndpoints(urlA, urlB) {
-  const skip = new Set([urlA, urlB]);
-  return RPCS.filter((url) => !skip.has(url) && !endpointIsWeak(url));
-}
-
-// Chunked eth_getLogs over [from, to]. Responses are kept per strong endpoint for
-// the current span. The chunk is accepted as soon as two distinct strong endpoints
-// have returned the same non-empty logKey set. An empty reply from anyone else is
-// a lagging endpoint and does not block that. An empty chunk is accepted only when
-// three strong endpoints have each returned no logs. Weak endpoints never count.
-// Two strong endpoints with different non-empty sets fail closed. An HTTP 429 cools
-// that strong endpoint; each empty chunk may wait for it up to six times, backing
-// off from 4s to 30s, without spending an attempt. A range error from a strong
-// endpoint still halves the span (minimum 50). An unconfirmed chunk throws.
+// Chunked eth_getLogs over [from, to]. Both endpoints of a pair must pass minHead.
+// The chunk is kept only when their deduped keys match and include every key either
+// endpoint has already returned for this same span. Partial pages are not merged.
+// Each chunk starts on the strongest pair. Range errors still halve the span (minimum
+// 50) and that cap is kept. An unconfirmed chunk throws.
 async function getLogs(filter, from, to) {
   const out = [];
   const pairs = logPairs();
   const preferred = Math.max(1, pairs.filter((p) => p.penalty === 0).length || pairs.length);
-  const cooledUntil = new Map();
-  const isCooled = (url) => (cooledUntil.get(url) || 0) > now();
-  const rateLimited = (error) => /429|too many requests|rate limit/i.test(String(error && error.message));
   let size = MAX_RANGE;
   let start = from;
   while (start <= to) {
@@ -293,20 +230,16 @@ async function getLogs(filter, from, to) {
     let confirmedEnd = start - 1;
     let last = "no attempt";
     let pairIndex = 0;
+    let samePairMisses = 0;
+    let spanSeen = new Set();
     let spanKey = "";
-    let strongPages = new Map();
-    let coolWaits = 0;
-    let spins = 0;
-    const cool = (url) => {
-      const ms = Math.min(30000, 4000 * 2 ** coolWaits);
-      cooledUntil.set(url, now() + ms);
-    };
     for (let attempt = 0; attempt < MAX_CHUNK_ATTEMPTS; attempt++) {
       const end = Math.min(start + chunkSize - 1, to);
       const span = start + "-" + end;
       if (span !== spanKey) {
-        strongPages = new Map();
+        spanSeen = new Set();
         spanKey = span;
+        samePairMisses = 0;
       }
       const pair = pairs[pairIndex % pairs.length];
       const urlA = RPCS[pair.i];
@@ -314,18 +247,8 @@ async function getLogs(filter, from, to) {
       const hostA = endpointHost(urlA);
       const hostB = endpointHost(urlB);
       const params = [{ ...filter, fromBlock: "0x" + start.toString(16), toBlock: "0x" + end.toString(16) }];
-      if ((isCooled(urlA) || isCooled(urlB)) && spins < pairs.length) {
-        const open = pairs.some((p) => !isCooled(RPCS[p.i]) && !isCooled(RPCS[p.j]));
-        if (open) {
-          spins++;
-          pairIndex++;
-          if (pairIndex >= pairs.length) pairIndex = 0;
-          attempt--;
-          continue;
-        }
-      }
-      spins = 0;
       const rotate = (shrink) => {
+        samePairMisses = 0;
         pairIndex++;
         if (shrink && pairIndex % preferred === 0 && chunkSize > 50) {
           chunkSize = Math.max(50, Math.floor(chunkSize / 2));
@@ -339,8 +262,6 @@ async function getLogs(filter, from, to) {
           rpcAt(urlA, "eth_getLogs", params, end),
           rpcAt(urlB, "eth_getLogs", params, end)
         ]);
-        if (settled[0].status === "rejected" && rateLimited(settled[0].reason)) cool(urlA);
-        if (settled[1].status === "rejected" && rateLimited(settled[1].reason)) cool(urlB);
         const rejected = settled.filter((item) => item.status === "rejected").map((item) => item.reason);
         const rangeErr = rejected.find((error) => isRangeError(error));
         if (rangeErr && chunkSize > 50) {
@@ -362,116 +283,22 @@ async function getLogs(filter, from, to) {
         }
         const setA = dedupeLogs(settled[0].value);
         const setB = dedupeLogs(settled[1].value);
-        noteStrongPage(strongPages, urlA, setA);
-        noteStrongPage(strongPages, urlB, setB);
-        if (setA.size === 0 && setB.size > 0) console.log("getLogs " + span + " lagging endpoint " + hostA);
-        if (setB.size === 0 && setA.size > 0) console.log("getLogs " + span + " lagging endpoint " + hostB);
-        const decision = strongAgreement(strongPages);
-        if (decision.ok) {
-          confirmed = decision.logs;
+        for (const key of setA.keys()) spanSeen.add(key);
+        for (const key of setB.keys()) spanSeen.add(key);
+        const identical = sameLogKeys(setA, setB);
+        let covers = identical;
+        if (covers) for (const key of spanSeen) if (!setA.has(key)) covers = false;
+        if (covers) {
+          confirmed = [...setA.values()];
           confirmedEnd = end;
-          console.log("getLogs " + span + " confirmed " + confirmed.length + " (" + decision.hosts.join(" = ") + ")");
+          console.log("getLogs " + span + " confirmed " + setA.size + " (" + hostA + " = " + hostB + ")");
           break;
-        }
-        if (decision.conflict) {
-          last = "strong endpoints disagree";
-          console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
-          rotate(true);
-          await sleep(200);
-          continue;
-        }
-        if (decision.empty && decision.zeros >= 3) {
-          confirmed = [];
-          confirmedEnd = end;
-          console.log("getLogs " + span + " confirmed 0 (" + decision.hosts.join(" = ") + ")");
-          break;
-        }
-        if (decision.empty) {
-          const thirds = thirdEndpoints(urlA, urlB).filter((url) => !endpointIsWeak(url) && !isCooled(url) && !strongPages.has(url));
-          if (!thirds.length) {
-            const waitUrls = RPCS.filter((url) => !endpointIsWeak(url) && isCooled(url) && !strongPages.has(url));
-            if (waitUrls.length && coolWaits < 6) {
-              coolWaits++;
-              const backoff = 4000 * 2 ** (coolWaits - 1);
-              const remaining = Math.min(...waitUrls.map((url) => cooledUntil.get(url) - now()));
-              const ms = Math.min(30000, Math.max(remaining, backoff));
-              console.log("getLogs " + span + " waiting " + ms + "ms for a cooled strong endpoint");
-              await sleep(ms);
-              attempt--;
-              continue;
-            }
-            last = "0 logs, no strong third endpoint";
-            console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
-            rotate(false);
-            await sleep(200);
-            continue;
-          }
-          let agreed = false;
-          let sawRange = false;
-          let sawOther = false;
-          for (const third of thirds) {
-            const hostC = endpointHost(third);
-            try {
-              const setC = dedupeLogs(await rpcAt(third, "eth_getLogs", params, end));
-              noteStrongPage(strongPages, third, setC);
-              const again = strongAgreement(strongPages);
-              if (setC.size > 0 && setA.size === 0) console.log("getLogs " + span + " lagging endpoint " + hostA);
-              if (setC.size > 0 && setB.size === 0) console.log("getLogs " + span + " lagging endpoint " + hostB);
-              if (again.ok) {
-                confirmed = again.logs;
-                confirmedEnd = end;
-                console.log("getLogs " + span + " confirmed " + confirmed.length + " (" + again.hosts.join(" = ") + ")");
-                agreed = true;
-                break;
-              }
-              if (again.empty && again.zeros >= 3) {
-                confirmed = [];
-                confirmedEnd = end;
-                console.log("getLogs " + span + " confirmed 0 (" + again.hosts.join(" = ") + ")");
-                agreed = true;
-                break;
-              }
-              if (again.conflict) {
-                last = "strong endpoints disagree";
-                sawOther = true;
-                console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
-                break;
-              }
-              last = "0 vs " + setC.size + " " + hostC;
-              sawOther = setC.size > 0;
-              if (!sawOther) continue;
-              console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
-              break;
-            } catch (error) {
-              last = hostC + ": " + ((error && error.message) || error);
-              console.log("getLogs " + span + " third " + String(last).slice(0, 180));
-              if (rateLimited(error)) {
-                cool(third);
-                continue;
-              }
-              if (isRangeError(error)) {
-                sawRange = true;
-                continue;
-              }
-              sawOther = true;
-              break;
-            }
-          }
-          if (agreed) break;
-          if (sawRange && !sawOther && chunkSize > 50) {
-            const next = Math.max(50, Math.floor(chunkSize / 2));
-            console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": third range error, next " + next);
-            chunkSize = next;
-            size = next;
-            continue;
-          }
-          rotate(false);
-          await sleep(200);
-          continue;
         }
         last = setA.size + " vs " + setB.size;
-        console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + setA.size + " " + hostA + " vs " + setB.size + " " + hostB);
-        rotate(false);
+        const missing = identical ? spanSeen.size - setA.size : 0;
+        console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + setA.size + " " + hostA + " vs " + setB.size + " " + hostB + (missing ? " (missing " + missing + " already seen)" : ""));
+        if (samePairMisses < 1) samePairMisses++;
+        else rotate(true);
         await sleep(200);
       } catch (error) {
         last = error && error.message ? error.message : String(error);
@@ -529,114 +356,6 @@ function readPrevious() {
   }
 }
 
-// swapCache buckets are keyed by block. Empty blocks are omitted; [fromBlock, toBlock]
-// is the contiguous span those buckets were confirmed over. Amounts stay decimal strings.
-const DECIMAL_INT = /^(0|[1-9][0-9]*)$/;
-
-function readSwapCache(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, reason: "missing" };
-  if (raw.chainId !== CHAIN_ID) return { ok: false, reason: raw.chainId == null ? "malformed" : "different chainId" };
-  if (typeof raw.factory !== "string" || !raw.factory) return { ok: false, reason: "malformed" };
-  if (lc(raw.factory) !== lc(FACTORY)) return { ok: false, reason: "different factory" };
-  if (raw.v !== 1) return { ok: false, reason: "malformed" };
-  const fromBlock = raw.fromBlock;
-  const toBlock = raw.toBlock;
-  if (!Number.isInteger(fromBlock) || !Number.isInteger(toBlock) || fromBlock > toBlock) return { ok: false, reason: "malformed" };
-  if (!raw.buckets || typeof raw.buckets !== "object" || Array.isArray(raw.buckets)) return { ok: false, reason: "malformed" };
-  const blocks = new Map();
-  for (const [key, pools] of Object.entries(raw.buckets)) {
-    if (!DECIMAL_INT.test(key)) return { ok: false, reason: "malformed" };
-    const block = Number(key);
-    if (!Number.isSafeInteger(block) || String(block) !== key || block < fromBlock || block > toBlock) return { ok: false, reason: "malformed" };
-    if (!pools || typeof pools !== "object" || Array.isArray(pools)) return { ok: false, reason: "malformed" };
-    const rows = new Map();
-    for (const [addr, row] of Object.entries(pools)) {
-      if (!/^0x[0-9a-f]{40}$/.test(addr) || !row || typeof row !== "object") return { ok: false, reason: "malformed" };
-      if (typeof row.in0 !== "string" || typeof row.in1 !== "string" || !Number.isSafeInteger(row.count) || row.count < 0) return { ok: false, reason: "malformed" };
-      if (!DECIMAL_INT.test(row.in0) || !DECIMAL_INT.test(row.in1)) return { ok: false, reason: "malformed" };
-      rows.set(addr, { in0: BigInt(row.in0), in1: BigInt(row.in1), count: row.count });
-    }
-    blocks.set(block, rows);
-  }
-  return { ok: true, fromBlock, toBlock, blocks };
-}
-
-// Full scan unless the cache is the same factory and chain and its confirmed span
-// covers the start of this 7d window without a gap. A bad cache is not an error.
-function planSwapScan(prev, pools, fromBlock7d, toBlock) {
-  const fail = (reason) => ({ full: true, reason, scanFrom: fromBlock7d, blocks: new Map() });
-  if (!prev || prev.swapCache == null) return fail("missing");
-  const cache = readSwapCache(prev.swapCache);
-  if (!cache.ok) return fail(cache.reason);
-  if (!prev.discovery || cache.toBlock !== prev.discovery.scannedToBlock) return fail("not contiguous with discovery");
-  if (cache.fromBlock > fromBlock7d || cache.toBlock + 1 < fromBlock7d) return fail("not contiguous with the 7d window");
-  const known = new Set((prev.pools || []).map((p) => lc(p.address)));
-  for (const p of pools) {
-    if (p.createdBlock <= cache.toBlock && !known.has(lc(p.address))) return fail("pool " + p.address + " is inside the cached range but was not cached");
-  }
-  const blocks = new Map();
-  for (const [block, rows] of cache.blocks) {
-    if (block < fromBlock7d || block > toBlock) continue;
-    const copy = new Map();
-    for (const [addr, row] of rows) copy.set(addr, { in0: row.in0, in1: row.in1, count: row.count });
-    blocks.set(block, copy);
-  }
-  return { full: false, reason: "cache through " + cache.toBlock, scanFrom: Math.max(fromBlock7d, cache.toBlock + 1), blocks };
-}
-
-function sumSwapBuckets(blocks, addr, lo, hi) {
-  let in0 = 0n, in1 = 0n, count = 0;
-  for (const [block, rows] of blocks) {
-    if (block < lo || block > hi) continue;
-    const row = rows.get(addr);
-    if (!row) continue;
-    in0 += row.in0;
-    in1 += row.in1;
-    count += row.count;
-  }
-  return { in0, in1, count };
-}
-
-function ingestSwapLogs(blocks, logs, lo, hi, known) {
-  for (const log of logs) {
-    const block = Number(BigInt(log.blockNumber));
-    if (!Number.isSafeInteger(block) || block < lo || block > hi) throw new Error("Swap log block " + log.blockNumber + " is outside " + lo + "-" + hi);
-    const addr = lc(log.address);
-    if (!known.has(addr)) throw new Error("Swap log for unknown pool " + log.address);
-    const ev = poolIface.parseLog(log);
-    const amount0 = BigInt(ev.args.amount0);
-    const amount1 = BigInt(ev.args.amount1);
-    let rows = blocks.get(block);
-    if (!rows) {
-      rows = new Map();
-      blocks.set(block, rows);
-    }
-    let row = rows.get(addr);
-    if (!row) {
-      row = { in0: 0n, in1: 0n, count: 0 };
-      rows.set(addr, row);
-    }
-    if (amount0 > 0n) row.in0 += amount0;
-    if (amount1 > 0n) row.in1 += amount1;
-    row.count += 1;
-  }
-}
-
-function serializeSwapCache(blocks, fromBlock, toBlock) {
-  const buckets = {};
-  const nums = [...blocks.keys()].filter((block) => block >= fromBlock && block <= toBlock).sort((a, b) => a - b);
-  for (const block of nums) {
-    const pools = {};
-    for (const addr of [...blocks.get(block).keys()].sort()) {
-      const row = blocks.get(block).get(addr);
-      if (row.count === 0) continue;
-      pools[addr] = { in0: row.in0.toString(), in1: row.in1.toString(), count: row.count };
-    }
-    if (Object.keys(pools).length) buckets[String(block)] = pools;
-  }
-  return { v: 1, chainId: CHAIN_ID, factory: FACTORY, fromBlock, toBlock, buckets };
-}
-
 const tokenCache = new Map();
 async function tokenMeta(address, blockTag) {
   const key = lc(address);
@@ -666,16 +385,7 @@ async function main() {
   const chainId = Number(BigInt(await rpc("eth_chainId", [])));
   if (chainId !== CHAIN_ID) throw new Error("Wrong chain: " + chainId);
   const head = Number(BigInt(await rpc("eth_blockNumber", [])));
-  let toBlock = head - CONFIRMATIONS;
-  if (process.env.V3_STATS_TO_BLOCK != null && process.env.V3_STATS_TO_BLOCK !== "") {
-    const rawPin = process.env.V3_STATS_TO_BLOCK.trim();
-    const pinned = Number(rawPin);
-    const maxPin = head - CONFIRMATIONS;
-    if (!DECIMAL_INT.test(rawPin) || !Number.isSafeInteger(pinned) || String(pinned) !== rawPin || pinned < FACTORY_DEPLOY_BLOCK || pinned > maxPin) {
-      throw new Error("V3_STATS_TO_BLOCK must be an integer from " + FACTORY_DEPLOY_BLOCK + " through " + maxPin);
-    }
-    toBlock = pinned;
-  }
+  const toBlock = head - CONFIRMATIONS;
   const tag = "0x" + toBlock.toString(16);
   const end = await blockAt(toBlock);
   console.log("Snapshot block", toBlock, new Date(end.timestamp * 1000).toISOString());
@@ -764,11 +474,22 @@ async function main() {
     return side === 0 ? p0 : p1;
   };
 
-  // 4. Swap logs over the 7d window. 24h is the suffix [fromBlock, toBlock] of that
-  // same span. Confirmed per-block totals are reused; only blocks after the cache are
-  // fetched. Fees below are still input amount × the pool's fee tier.
+  // 4. 24h Swap logs for every pool.
   const fromBlock = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(end.timestamp - WINDOW_SECONDS, Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 400000), toBlock));
   const start = await blockAt(fromBlock);
+  const swaps = new Map(pools.map((p) => [lc(p.address), []]));
+  for (let i = 0; i < pools.length; i += 25) {
+    const addresses = pools.slice(i, i + 25).map((p) => p.address);
+    const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock, toBlock);
+    for (const log of logs) {
+      const ev = poolIface.parseLog(log);
+      swaps.get(lc(log.address)).push({ amount0: BigInt(ev.args.amount0), amount1: BigInt(ev.args.amount1) });
+    }
+  }
+
+  // 4b. Last 7 days of Swap logs. The 24h window above is left as-is; this adds
+  // the earlier part of the 7-day span (or from factory deployment, if later).
+  // Fees below are input amount × the pool's fee tier, same rule as the 24h fees.
   const fromBlock7d = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(
     end.timestamp - WINDOW_7D_SECONDS,
     Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 4000000),
@@ -776,15 +497,29 @@ async function main() {
   ));
   if (fromBlock7d > fromBlock) throw new Error("7d window starts after the 24h window");
   const start7d = await blockAt(fromBlock7d);
-  const plan = planSwapScan(prev, pools, fromBlock7d, toBlock);
-  console.log(plan.full ? "Swap scan full (" + plan.reason + ")" : "Swap scan incremental (" + plan.reason + ")", plan.scanFrom, "→", toBlock);
-  const swapBlocks = plan.blocks;
-  if (plan.scanFrom <= toBlock) {
-    const knownPools = new Set(pools.map((p) => lc(p.address)));
+  const week = new Map(pools.map((p) => [lc(p.address), { in0: 0n, in1: 0n, count: 0 }]));
+  for (const [addr, list] of swaps) {
+    const acc = week.get(addr);
+    acc.count += list.length;
+    for (const sw of list) {
+      if (sw.amount0 > 0n) acc.in0 += sw.amount0;
+      if (sw.amount1 > 0n) acc.in1 += sw.amount1;
+    }
+  }
+  if (fromBlock7d < fromBlock) {
     for (let i = 0; i < pools.length; i += 25) {
       const addresses = pools.slice(i, i + 25).map((p) => p.address);
-      const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, plan.scanFrom, toBlock);
-      ingestSwapLogs(swapBlocks, logs, plan.scanFrom, toBlock, knownPools);
+      const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock7d, fromBlock - 1);
+      for (const log of logs) {
+        const ev = poolIface.parseLog(log);
+        const acc = week.get(lc(log.address));
+        if (!acc) continue;
+        const amount0 = BigInt(ev.args.amount0);
+        const amount1 = BigInt(ev.args.amount1);
+        if (amount0 > 0n) acc.in0 += amount0;
+        if (amount1 > 0n) acc.in1 += amount1;
+        acc.count += 1;
+      }
     }
   }
 
@@ -796,10 +531,12 @@ async function main() {
   totals.lpFees7dUsd = 0;
   totals.swaps7d = 0;
   for (const s of states) {
-    const day = sumSwapBuckets(swapBlocks, lc(s.address), fromBlock, toBlock);
-    const w = sumSwapBuckets(swapBlocks, lc(s.address), fromBlock7d, toBlock);
-    const in0 = day.in0;
-    const in1 = day.in1;
+    const list = swaps.get(lc(s.address));
+    let in0 = 0n, in1 = 0n;
+    for (const sw of list) {
+      if (sw.amount0 > 0n) in0 += sw.amount0;
+      if (sw.amount1 > 0n) in1 += sw.amount1;
+    }
     // Fees are charged on the input token. feeProtocol: low 4 bits token0, high 4 bits token1 (1/N share).
     const fee0 = in0 * BigInt(s.fee) / 1000000n;
     const fee1 = in1 * BigInt(s.fee) / 1000000n;
@@ -816,6 +553,7 @@ async function main() {
     const fees24hUsd = usd(fee0, fee1);
     const lpFees24hUsd = usd(lp0, lp1);
     const feeApr = priced && tvlUsd > 0 ? lpFees24hUsd * 365 / tvlUsd * 100 : null;
+    const w = week.get(lc(s.address));
     const fee0w = w.in0 * BigInt(s.fee) / 1000000n;
     const fee1w = w.in1 * BigInt(s.fee) / 1000000n;
     const lp0w = fp0 ? fee0w - fee0w / BigInt(fp0) : fee0w;
@@ -833,7 +571,7 @@ async function main() {
       totals.fees7dUsd += fees7dUsd;
       totals.lpFees7dUsd += lpFees7dUsd;
     }
-    totals.swaps24h += day.count;
+    totals.swaps24h += list.length;
     totals.swaps7d += w.count;
     outPools.push({
       address: s.address,
@@ -848,7 +586,7 @@ async function main() {
       feeProtocol: s.feeProtocol,
       balances: { token0: formatUnits(s.b0, s.t0.decimals), token1: formatUnits(s.b1, s.t1.decimals) },
       tvlUsd: round(tvlUsd, 2),
-      swaps24h: day.count,
+      swaps24h: list.length,
       volume24h: { token0: formatUnits(in0, s.t0.decimals), token1: formatUnits(in1, s.t1.decimals), usd: round(volume24hUsd, 2) },
       fees24h: { token0: formatUnits(fee0, s.t0.decimals), token1: formatUnits(fee1, s.t1.decimals), usd: round(fees24hUsd, 4), lpUsd: round(lpFees24hUsd, 4) },
       feeApr: round(feeApr, 4),
@@ -891,22 +629,8 @@ async function main() {
       lpFees7dUsd: anyPriced ? round(totals.lpFees7dUsd, 4) : null,
       swaps7d: totals.swaps7d
     },
-    pools: outPools,
-    swapCache: serializeSwapCache(swapBlocks, fromBlock7d, toBlock)
+    pools: outPools
   };
-  const roundTrip = readSwapCache(result.swapCache);
-  if (!roundTrip.ok || roundTrip.fromBlock !== fromBlock7d || roundTrip.toBlock !== toBlock) throw new Error("swapCache failed to round-trip");
-  for (const s of states) {
-    const addr = lc(s.address);
-    const day = sumSwapBuckets(roundTrip.blocks, addr, fromBlock, toBlock);
-    const weekTotals = sumSwapBuckets(roundTrip.blocks, addr, fromBlock7d, toBlock);
-    const liveDay = sumSwapBuckets(swapBlocks, addr, fromBlock, toBlock);
-    const liveWeek = sumSwapBuckets(swapBlocks, addr, fromBlock7d, toBlock);
-    if (day.count !== liveDay.count || day.in0 !== liveDay.in0 || day.in1 !== liveDay.in1
-        || weekTotals.count !== liveWeek.count || weekTotals.in0 !== liveWeek.in0 || weekTotals.in1 !== liveWeek.in1) {
-      throw new Error("swapCache does not match swap totals for " + s.address);
-    }
-  }
   validate(result);
 
   // Reached only after pool discovery, prices, both swap windows and validate().
@@ -959,178 +683,7 @@ function isMaterial(prev, next) {
   return !near(prev.totals.tvlUsd, next.totals.tvlUsd) || !near(prev.totals.volume24hUsd, next.totals.volume24hUsd);
 }
 
-function assertTest(cond, message) {
-  if (!cond) throw new Error(message);
-}
-
-// No network. Covers strong quorum, disagreeing strong pages, and the zero rule.
-async function selfTest() {
-  selfTesting = true;
-  const saved = RPCS.slice();
-  const originalFetch = globalThis.fetch;
-  const base = {
-    blockHash: "0x" + "ab".repeat(32),
-    transactionHash: "0x" + "cd".repeat(32),
-    logIndex: "0x1",
-    address: "0x" + "11".repeat(20),
-    topics: ["0x" + "22".repeat(32)],
-    data: "0x01",
-    blockNumber: "0x1"
-  };
-  const other = { ...base, data: "0x02" };
-  const sentio = "bsc.rpc.sentio.xyz";
-  const pocket = "bsc.api.pocket.network";
-  const tokenpocket = "bsc.mytokenpocket.vip";
-  const publicnode = "bsc.publicnode.com";
-  const dataseed = "bsc-dataseed.bnbchain.org";
-  let dataseedGets = 0;
-  assertTest(endpointIsWeak("https://" + publicnode), "bsc.publicnode.com must be weak");
-  assertTest(endpointIsWeak("https://" + dataseed), "bsc-dataseed must be weak");
-  assertTest(endpointIsWeak("https://bsc-rpc.publicnode.com"), "bsc-rpc.publicnode.com must be weak");
-  assertTest(!endpointIsWeak("https://" + sentio), "sentio must be strong");
-  const pages = new Map();
-  globalThis.fetch = async (url, opts) => {
-    const host = new URL(url).host;
-    const req = JSON.parse(opts.body);
-    let result = "0x100000";
-    if (req.method === "eth_getLogs") {
-      if (host === dataseed) dataseedGets++;
-      const spec = pages.get(host);
-      const value = typeof spec === "function" ? spec(req) : (spec || []);
-      if (value && value.httpStatus) {
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message: "HTTP " + value.httpStatus } }), {
-          status: value.httpStatus,
-          headers: { "content-type": "application/json" }
-        });
-      }
-      if (value && value.error) {
-        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message: value.error } }), {
-          status: 200,
-          headers: { "content-type": "application/json" }
-        });
-      }
-      result = value;
-    }
-    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200, headers: { "content-type": "application/json" } });
-  };
-  const use = (...hosts) => {
-    RPCS.length = 0;
-    rpcHeads.clear();
-    hosts.forEach((host) => RPCS.push("https://" + host));
-  };
-  const filter = { address: base.address, topics: base.topics };
-  try {
-    let pocketCalls = 0;
-    use(sentio, pocket, publicnode);
-    pages.set(sentio, [base]);
-    pages.set(pocket, () => (++pocketCalls === 1 ? [] : [base]));
-    pages.set(publicnode, []);
-    const accepted = await getLogs(filter, 1, 1);
-    assertTest(accepted.length === 1 && accepted[0].data === "0x01", "a: strong agreement with a publicnode 0 was not accepted");
-    console.log("self-test a: accepted 1");
-
-    use(sentio, pocket, publicnode);
-    pages.set(sentio, [base]);
-    pages.set(pocket, [other]);
-    pages.set(publicnode, []);
-    let disagreed = false;
-    try {
-      await getLogs(filter, 1, 1);
-    } catch (error) {
-      disagreed = /unconfirmed/.test(String(error && error.message)) && /disagree/.test(String(error && error.message));
-    }
-    assertTest(disagreed, "b: different non-empty strong sets must fail closed");
-    console.log("self-test b: rejected");
-
-    use(sentio, pocket);
-    pages.set(sentio, []);
-    pages.set(pocket, []);
-    let twoEmpty = false;
-    try {
-      await getLogs(filter, 1, 1);
-    } catch (error) {
-      twoEmpty = /unconfirmed/.test(String(error && error.message)) && /no strong third/.test(String(error && error.message));
-    }
-    assertTest(twoEmpty, "c: two strong endpoints returning 0 must not confirm");
-    console.log("self-test c: rejected");
-
-    use(sentio, pocket, tokenpocket);
-    pages.set(sentio, []);
-    pages.set(pocket, []);
-    pages.set(tokenpocket, []);
-    const empty = await getLogs(filter, 1, 1);
-    assertTest(Array.isArray(empty) && empty.length === 0, "d: three strong endpoints returning 0 must confirm");
-    console.log("self-test d: accepted 0");
-
-    use(sentio, pocket, tokenpocket);
-    let tokenpocketCalls = 0;
-    pages.set(sentio, []);
-    pages.set(pocket, []);
-    pages.set(tokenpocket, () => (++tokenpocketCalls === 1 ? { httpStatus: 429 } : []));
-    const waited = await getLogs(filter, 1, 1);
-    assertTest(Array.isArray(waited) && waited.length === 0, "e: empty chunk must be accepted after the cooled third recovers");
-    assertTest(tokenpocketCalls >= 2, "e: the cooled third was not called again");
-    console.log("self-test e: accepted 0");
-
-    use(sentio, pocket, tokenpocket, dataseed);
-    dataseedGets = 0;
-    let bursts = 0;
-    pages.set(sentio, []);
-    pages.set(pocket, []);
-    pages.set(tokenpocket, () => (++bursts <= 5 ? { httpStatus: 429 } : []));
-    pages.set(dataseed, { error: "limit exceeded" });
-    const afterBurst = await getLogs(filter, 1, 1);
-    assertTest(Array.isArray(afterBurst) && afterBurst.length === 0, "f: empty chunk must be accepted after several 429s");
-    assertTest(dataseedGets === 0, "f: dataseed was sent eth_getLogs (" + dataseedGets + ")");
-    console.log("self-test f: accepted 0");
-
-    use(sentio, pocket, tokenpocket);
-    const spans = [];
-    pages.set(sentio, (req) => {
-      const width = Number(BigInt(req.params[0].toBlock)) - Number(BigInt(req.params[0].fromBlock)) + 1;
-      spans.push(width);
-      if (width > 1000) return { error: "block range exceeded" };
-      return [];
-    });
-    pages.set(pocket, []);
-    pages.set(tokenpocket, []);
-    const shrunk = await getLogs(filter, 1, 5000);
-    assertTest(Array.isArray(shrunk) && shrunk.length === 0, "g: a strong range error must not abort the scan");
-    assertTest(spans.some((width) => width > 1000) && spans.some((width) => width <= 1000), "g: strong range error did not shrink the span");
-    console.log("self-test g: shrunk");
-
-    use(sentio, dataseed);
-    dataseedGets = 0;
-    let tooFew = false;
-    try {
-      await getLogs(filter, 1, 1);
-    } catch (error) {
-      tooFew = /two distinct strong RPC endpoints/.test(String(error && error.message));
-    }
-    assertTest(tooFew, "fewer than two strong endpoints must fail closed");
-    assertTest(dataseedGets === 0, "weak fallback was used when only one strong endpoint was configured");
-  } finally {
-    selfTesting = false;
-    clockOffset = 0;
-    globalThis.fetch = originalFetch;
-    RPCS.length = 0;
-    saved.forEach((url) => RPCS.push(url));
-    rpcHeads.clear();
-  }
-  console.log("self-test ok");
-}
-
-const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (invokedDirectly && process.argv.includes("--self-test")) {
-  selfTest().catch((error) => {
-    console.error(error && error.stack ? error.stack : error);
-    process.exit(1);
-  });
-} else if (invokedDirectly) {
-  main().catch((error) => {
-    console.error("v3-stats failed, output not written:", error && error.stack ? error.stack : error);
-    process.exit(1);
-  });
-}
-
-export { getLogs, logKey, planSwapScan, readSwapCache, thirdEndpoints, TOPIC_SWAP };
+main().catch((error) => {
+  console.error("v3-stats failed, output not written:", error && error.stack ? error.stack : error);
+  process.exit(1);
+});
