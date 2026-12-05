@@ -898,7 +898,11 @@ if(btnSwap) {
                     const allow = await tokenContract.allowance(userAddress, ACTIVE.router);
                     if(allow < amountInWei) {
                         statusDiv.innerText = "Approving Token...";
-                        const txApp = await tokenContract.approve(ACTIVE.router, ethers.MaxUint256);
+                        if(allow > 0n) {
+                            const txReset = await tokenContract.approve(ACTIVE.router, 0n);
+                            await txReset.wait();
+                        }
+                        const txApp = await tokenContract.approve(ACTIVE.router, amountInWei);
                         await txApp.wait();
                     }
                     statusDiv.innerText = "Confirm Swap...";
@@ -910,7 +914,11 @@ if(btnSwap) {
                     const allow = await tokenContract.allowance(userAddress, ACTIVE.router);
                     if(allow < amountInWei) {
                         statusDiv.innerText = "Approving Token...";
-                        const txApp = await tokenContract.approve(ACTIVE.router, ethers.MaxUint256);
+                        if(allow > 0n) {
+                            const txReset = await tokenContract.approve(ACTIVE.router, 0n);
+                            await txReset.wait();
+                        }
+                        const txApp = await tokenContract.approve(ACTIVE.router, amountInWei);
                         await txApp.wait();
                     }
                     statusDiv.innerText = "Confirm Swap...";
