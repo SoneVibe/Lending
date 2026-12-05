@@ -90,7 +90,19 @@ const TOPIC_SWAP = topicId("Swap(address,address,int256,int256,uint160,uint128,i
 // ---------------------------------------------------------------------------
 let rpcIndex = 0;
 const rpcHeads = new Map();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let selfTesting = false;
+let clockOffset = 0;
+function now() {
+  return Date.now() + clockOffset;
+}
+const sleep = (ms) => new Promise((resolve) => {
+  if (selfTesting) {
+    clockOffset += ms;
+    resolve();
+    return;
+  }
+  setTimeout(resolve, ms);
+});
 
 async function rpcOnce(url, method, params) {
   const ctrl = new AbortController();
@@ -177,6 +189,9 @@ function endpointFamily(url) {
   return host;
 }
 
+// publicnode (bsc.publicnode.com and bsc-rpc.publicnode.com) and dataseed are weak
+// for eth_getLogs. A weak endpoint never counts as one of the two agreeing strong
+// endpoints, and it never counts as the third strong confirmation of an empty chunk.
 function endpointIsWeak(url) {
   const family = endpointFamily(url);
   return family === "publicnode" || family === "dataseed";
@@ -208,10 +223,30 @@ function dedupeLogs(logs) {
   return byKey;
 }
 
-function sameLogKeys(a, b) {
-  if (a.size !== b.size) return false;
-  for (const key of a.keys()) if (!b.has(key)) return false;
-  return true;
+function pageSignature(set) {
+  return [...set.keys()].sort().join("\n");
+}
+
+function noteStrongPage(pages, url, set) {
+  if (endpointIsWeak(url)) return;
+  pages.set(url, { sig: pageSignature(set), size: set.size, logs: [...set.values()] });
+}
+
+// Two strong endpoints that currently hold the same non-empty logKey set.
+// Different non-empty sets are a conflict. Empty pages do not conflict with a
+// non-empty set; they only count toward the three-strong empty confirmation.
+function strongAgreement(pages) {
+  const nonempty = [];
+  const zeroHosts = [];
+  for (const [url, page] of pages) {
+    if (page.size > 0) nonempty.push([url, page]);
+    else zeroHosts.push(endpointHost(url));
+  }
+  const sigs = new Set(nonempty.map(([, page]) => page.sig));
+  if (sigs.size > 1) return { conflict: true };
+  if (nonempty.length >= 2) return { ok: true, logs: nonempty[0][1].logs, hosts: nonempty.map(([url]) => endpointHost(url)) };
+  if (nonempty.length === 0 && pages.size > 0) return { empty: true, zeros: zeroHosts.length, hosts: zeroHosts };
+  return { pending: true };
 }
 
 function logPairs() {
@@ -234,22 +269,22 @@ function thirdEndpoints(urlA, urlB) {
     .sort((a, b) => (endpointIsWeak(a) ? 1 : 0) - (endpointIsWeak(b) ? 1 : 0) || RPCS.indexOf(a) - RPCS.indexOf(b));
 }
 
-// Chunked eth_getLogs over [from, to]. Both endpoints of a pair must pass minHead.
-// The chunk is kept only when their deduped keys match and include every key either
-// endpoint has already returned for this same span. Partial pages are not merged.
-// When both endpoints return no logs, a third endpoint (strong families first) must
-// also return none before that empty chunk is kept. An HTTP 429 cools that endpoint
-// for 20s. Each chunk starts on the strongest
-// pair. Range errors still halve the span (minimum 50) and that cap is kept. An
-// unconfirmed chunk throws.
+// Chunked eth_getLogs over [from, to]. Responses are kept per strong endpoint for
+// the current span. The chunk is accepted as soon as two distinct strong endpoints
+// have returned the same non-empty logKey set. An empty reply from anyone else is
+// a lagging endpoint and does not block that. An empty chunk is accepted only when
+// three strong endpoints have each returned no logs. Weak endpoints never count.
+// Two strong endpoints with different non-empty sets fail closed. An HTTP 429 cools
+// that endpoint for 4s. Range errors still halve the span (minimum 50) and that
+// cap is kept. An unconfirmed chunk throws.
 async function getLogs(filter, from, to) {
   const out = [];
   const pairs = logPairs();
   const preferred = Math.max(1, pairs.filter((p) => p.penalty === 0).length || pairs.length);
   const cooledUntil = new Map();
-  const COOL_MS = 20000;
-  const isCooled = (url) => (cooledUntil.get(url) || 0) > Date.now();
-  const cool = (url) => cooledUntil.set(url, Date.now() + COOL_MS);
+  const COOL_MS = 4000;
+  const isCooled = (url) => (cooledUntil.get(url) || 0) > now();
+  const cool = (url) => cooledUntil.set(url, now() + COOL_MS);
   const rateLimited = (error) => /429|too many requests|rate limit/i.test(String(error && error.message));
   let size = MAX_RANGE;
   let start = from;
@@ -259,19 +294,16 @@ async function getLogs(filter, from, to) {
     let confirmedEnd = start - 1;
     let last = "no attempt";
     let pairIndex = 0;
-    let samePairMisses = 0;
-    let spanSeen = new Set();
     let spanKey = "";
-    let thirdCursor = 0;
+    let strongPages = new Map();
+    let coolWaits = 0;
     let spins = 0;
     for (let attempt = 0; attempt < MAX_CHUNK_ATTEMPTS; attempt++) {
       const end = Math.min(start + chunkSize - 1, to);
       const span = start + "-" + end;
       if (span !== spanKey) {
-        spanSeen = new Set();
+        strongPages = new Map();
         spanKey = span;
-        samePairMisses = 0;
-        thirdCursor = 0;
       }
       const pair = pairs[pairIndex % pairs.length];
       const urlA = RPCS[pair.i];
@@ -291,7 +323,6 @@ async function getLogs(filter, from, to) {
       }
       spins = 0;
       const rotate = (shrink) => {
-        samePairMisses = 0;
         pairIndex++;
         if (shrink && pairIndex % preferred === 0 && chunkSize > 50) {
           chunkSize = Math.max(50, Math.floor(chunkSize / 2));
@@ -328,31 +359,43 @@ async function getLogs(filter, from, to) {
         }
         const setA = dedupeLogs(settled[0].value);
         const setB = dedupeLogs(settled[1].value);
-        for (const key of setA.keys()) spanSeen.add(key);
-        for (const key of setB.keys()) spanSeen.add(key);
-        const identical = sameLogKeys(setA, setB);
-        let covers = identical;
-        if (covers) for (const key of spanSeen) if (!setA.has(key)) covers = false;
-        if (covers && setA.size > 0) {
-          confirmed = [...setA.values()];
+        noteStrongPage(strongPages, urlA, setA);
+        noteStrongPage(strongPages, urlB, setB);
+        if (setA.size === 0 && setB.size > 0) console.log("getLogs " + span + " lagging endpoint " + hostA);
+        if (setB.size === 0 && setA.size > 0) console.log("getLogs " + span + " lagging endpoint " + hostB);
+        const decision = strongAgreement(strongPages);
+        if (decision.ok) {
+          confirmed = decision.logs;
           confirmedEnd = end;
-          console.log("getLogs " + span + " confirmed " + setA.size + " (" + hostA + " = " + hostB + ")");
+          console.log("getLogs " + span + " confirmed " + confirmed.length + " (" + decision.hosts.join(" = ") + ")");
           break;
         }
-        if (covers && setA.size === 0) {
-          const strongThirds = thirdEndpoints(urlA, urlB).filter((url) => !endpointIsWeak(url) && !isCooled(url));
-          if (!strongThirds.length) {
-            const uncooledStrong = RPCS.filter((url) => !endpointIsWeak(url) && !isCooled(url));
-            if (uncooledStrong.length && uncooledStrong.every((url) => url === urlA || url === urlB)) {
-              last = "0 logs, rotating for a strong third";
-              console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
-              rotate(false);
+        if (decision.conflict) {
+          last = "strong endpoints disagree";
+          console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+          rotate(true);
+          await sleep(200);
+          continue;
+        }
+        if (decision.empty && decision.zeros >= 3) {
+          confirmed = [];
+          confirmedEnd = end;
+          console.log("getLogs " + span + " confirmed 0 (" + decision.hosts.join(" = ") + ")");
+          break;
+        }
+        if (decision.empty) {
+          const thirds = thirdEndpoints(urlA, urlB).filter((url) => !endpointIsWeak(url) && !isCooled(url) && !strongPages.has(url));
+          if (!thirds.length) {
+            const waitUrls = RPCS.filter((url) => !endpointIsWeak(url) && isCooled(url) && !strongPages.has(url));
+            if (waitUrls.length && coolWaits < 6) {
+              coolWaits++;
+              const ms = Math.min(...waitUrls.map((url) => cooledUntil.get(url) - now())) + 50;
+              console.log("getLogs " + span + " waiting " + ms + "ms for a cooled strong endpoint");
+              await sleep(ms);
+              attempt--;
               continue;
             }
-          }
-          const thirds = strongThirds.length ? strongThirds : thirdEndpoints(urlA, urlB).filter((url) => !isCooled(url));
-          if (!thirds.length) {
-            last = "0 logs but no third endpoint";
+            last = "0 logs, no strong third endpoint";
             console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
             rotate(false);
             await sleep(200);
@@ -361,27 +404,40 @@ async function getLogs(filter, from, to) {
           let agreed = false;
           let sawRange = false;
           let sawOther = false;
-          const cursor = thirdCursor;
-          for (let n = 0; n < thirds.length; n++) {
-            const third = thirds[(cursor + n) % thirds.length];
+          for (const third of thirds) {
             const hostC = endpointHost(third);
             try {
               const setC = dedupeLogs(await rpcAt(third, "eth_getLogs", params, end));
-              thirdCursor = cursor + n + 1;
-              sawOther = true;
-              for (const key of setC.keys()) spanSeen.add(key);
-              if (setC.size === 0 && spanSeen.size === 0) {
+              noteStrongPage(strongPages, third, setC);
+              const again = strongAgreement(strongPages);
+              if (setC.size > 0 && setA.size === 0) console.log("getLogs " + span + " lagging endpoint " + hostA);
+              if (setC.size > 0 && setB.size === 0) console.log("getLogs " + span + " lagging endpoint " + hostB);
+              if (again.ok) {
+                confirmed = again.logs;
+                confirmedEnd = end;
+                console.log("getLogs " + span + " confirmed " + confirmed.length + " (" + again.hosts.join(" = ") + ")");
+                agreed = true;
+                break;
+              }
+              if (again.empty && again.zeros >= 3) {
                 confirmed = [];
                 confirmedEnd = end;
-                console.log("getLogs " + span + " confirmed 0 (" + hostA + " = " + hostB + " = " + hostC + ")");
+                console.log("getLogs " + span + " confirmed 0 (" + again.hosts.join(" = ") + ")");
                 agreed = true;
-              } else {
-                last = "0 " + hostA + "+" + hostB + " vs " + setC.size + " " + hostC;
-                console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+                break;
               }
+              if (again.conflict) {
+                last = "strong endpoints disagree";
+                sawOther = true;
+                console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
+                break;
+              }
+              last = "0 vs " + setC.size + " " + hostC;
+              sawOther = setC.size > 0;
+              if (!sawOther) continue;
+              console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
               break;
             } catch (error) {
-              thirdCursor = cursor + n + 1;
               last = hostC + ": " + ((error && error.message) || error);
               console.log("getLogs " + span + " third " + String(last).slice(0, 180));
               if (rateLimited(error)) {
@@ -409,10 +465,8 @@ async function getLogs(filter, from, to) {
           continue;
         }
         last = setA.size + " vs " + setB.size;
-        const missing = identical ? spanSeen.size - setA.size : 0;
-        console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + setA.size + " " + hostA + " vs " + setB.size + " " + hostB + (missing ? " (missing " + missing + " already seen)" : ""));
-        if (samePairMisses < 1) samePairMisses++;
-        else rotate(true);
+        console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + setA.size + " " + hostA + " vs " + setB.size + " " + hostB);
+        rotate(false);
         await sleep(200);
       } catch (error) {
         last = error && error.message ? error.message : String(error);
@@ -900,8 +954,126 @@ function isMaterial(prev, next) {
   return !near(prev.totals.tvlUsd, next.totals.tvlUsd) || !near(prev.totals.volume24hUsd, next.totals.volume24hUsd);
 }
 
+function assertTest(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+// No network. Covers strong quorum, disagreeing strong pages, and the zero rule.
+async function selfTest() {
+  selfTesting = true;
+  const saved = RPCS.slice();
+  const originalFetch = globalThis.fetch;
+  const base = {
+    blockHash: "0x" + "ab".repeat(32),
+    transactionHash: "0x" + "cd".repeat(32),
+    logIndex: "0x1",
+    address: "0x" + "11".repeat(20),
+    topics: ["0x" + "22".repeat(32)],
+    data: "0x01",
+    blockNumber: "0x1"
+  };
+  const other = { ...base, data: "0x02" };
+  const sentio = "bsc.rpc.sentio.xyz";
+  const pocket = "bsc.api.pocket.network";
+  const tokenpocket = "bsc.mytokenpocket.vip";
+  const publicnode = "bsc.publicnode.com";
+  assertTest(endpointIsWeak("https://" + publicnode), "bsc.publicnode.com must be weak");
+  assertTest(endpointIsWeak("https://bsc-rpc.publicnode.com"), "bsc-rpc.publicnode.com must be weak");
+  assertTest(!endpointIsWeak("https://" + sentio), "sentio must be strong");
+  const pages = new Map();
+  globalThis.fetch = async (url, opts) => {
+    const host = new URL(url).host;
+    const req = JSON.parse(opts.body);
+    let result = "0x10";
+    if (req.method === "eth_getLogs") {
+      const spec = pages.get(host);
+      const value = typeof spec === "function" ? spec() : (spec || []);
+      if (value && value.httpStatus) {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message: "HTTP " + value.httpStatus } }), {
+          status: value.httpStatus,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      result = value;
+    }
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const use = (...hosts) => {
+    RPCS.length = 0;
+    rpcHeads.clear();
+    hosts.forEach((host) => RPCS.push("https://" + host));
+  };
+  const filter = { address: base.address, topics: base.topics };
+  try {
+    let pocketCalls = 0;
+    use(sentio, pocket, publicnode);
+    pages.set(sentio, [base]);
+    pages.set(pocket, () => (++pocketCalls === 1 ? [] : [base]));
+    pages.set(publicnode, []);
+    const accepted = await getLogs(filter, 1, 1);
+    assertTest(accepted.length === 1 && accepted[0].data === "0x01", "a: strong agreement with a publicnode 0 was not accepted");
+    console.log("self-test a: accepted 1");
+
+    use(sentio, pocket, publicnode);
+    pages.set(sentio, [base]);
+    pages.set(pocket, [other]);
+    pages.set(publicnode, []);
+    let disagreed = false;
+    try {
+      await getLogs(filter, 1, 1);
+    } catch (error) {
+      disagreed = /unconfirmed/.test(String(error && error.message)) && /disagree/.test(String(error && error.message));
+    }
+    assertTest(disagreed, "b: different non-empty strong sets must fail closed");
+    console.log("self-test b: rejected");
+
+    use(sentio, pocket);
+    pages.set(sentio, []);
+    pages.set(pocket, []);
+    let twoEmpty = false;
+    try {
+      await getLogs(filter, 1, 1);
+    } catch (error) {
+      twoEmpty = /unconfirmed/.test(String(error && error.message)) && /no strong third/.test(String(error && error.message));
+    }
+    assertTest(twoEmpty, "c: two strong endpoints returning 0 must not confirm");
+    console.log("self-test c: rejected");
+
+    use(sentio, pocket, tokenpocket);
+    pages.set(sentio, []);
+    pages.set(pocket, []);
+    pages.set(tokenpocket, []);
+    const empty = await getLogs(filter, 1, 1);
+    assertTest(Array.isArray(empty) && empty.length === 0, "d: three strong endpoints returning 0 must confirm");
+    console.log("self-test d: accepted 0");
+
+    use(sentio, pocket, tokenpocket);
+    let tokenpocketCalls = 0;
+    pages.set(sentio, []);
+    pages.set(pocket, []);
+    pages.set(tokenpocket, () => (++tokenpocketCalls === 1 ? { httpStatus: 429 } : []));
+    const waited = await getLogs(filter, 1, 1);
+    assertTest(Array.isArray(waited) && waited.length === 0, "e: empty chunk must be accepted after the cooled third recovers");
+    assertTest(tokenpocketCalls >= 2, "e: the cooled third was not called again");
+    console.log("self-test e: accepted 0");
+  } finally {
+    selfTesting = false;
+    clockOffset = 0;
+    globalThis.fetch = originalFetch;
+    RPCS.length = 0;
+    saved.forEach((url) => RPCS.push(url));
+    rpcHeads.clear();
+  }
+  console.log("self-test ok");
+}
+
 const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (invokedDirectly) {
+if (invokedDirectly && process.argv.includes("--self-test")) {
+  selfTest().catch((error) => {
+    console.error(error && error.stack ? error.stack : error);
+    process.exit(1);
+  });
+} else if (invokedDirectly) {
   main().catch((error) => {
     console.error("v3-stats failed, output not written:", error && error.stack ? error.stack : error);
     process.exit(1);
