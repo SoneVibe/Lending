@@ -91,7 +91,18 @@ const TOPIC_SWAP = topicId("Swap(address,address,int256,int256,uint160,uint128,i
 let rpcIndex = 0;
 const rpcHeads = new Map();
 let selfTesting = false;
-const sleep = (ms) => new Promise((r) => setTimeout(r, selfTesting ? 0 : ms));
+let clockOffset = 0;
+function now() {
+  return Date.now() + clockOffset;
+}
+const sleep = (ms) => new Promise((resolve) => {
+  if (selfTesting) {
+    clockOffset += ms;
+    resolve();
+    return;
+  }
+  setTimeout(resolve, ms);
+});
 
 async function rpcOnce(url, method, params) {
   const ctrl = new AbortController();
@@ -264,16 +275,16 @@ function thirdEndpoints(urlA, urlB) {
 // a lagging endpoint and does not block that. An empty chunk is accepted only when
 // three strong endpoints have each returned no logs. Weak endpoints never count.
 // Two strong endpoints with different non-empty sets fail closed. An HTTP 429 cools
-// that endpoint for 20s. Range errors still halve the span (minimum 50) and that
+// that endpoint for 4s. Range errors still halve the span (minimum 50) and that
 // cap is kept. An unconfirmed chunk throws.
 async function getLogs(filter, from, to) {
   const out = [];
   const pairs = logPairs();
   const preferred = Math.max(1, pairs.filter((p) => p.penalty === 0).length || pairs.length);
   const cooledUntil = new Map();
-  const COOL_MS = 20000;
-  const isCooled = (url) => (cooledUntil.get(url) || 0) > Date.now();
-  const cool = (url) => cooledUntil.set(url, Date.now() + COOL_MS);
+  const COOL_MS = 4000;
+  const isCooled = (url) => (cooledUntil.get(url) || 0) > now();
+  const cool = (url) => cooledUntil.set(url, now() + COOL_MS);
   const rateLimited = (error) => /429|too many requests|rate limit/i.test(String(error && error.message));
   let size = MAX_RANGE;
   let start = from;
@@ -285,6 +296,7 @@ async function getLogs(filter, from, to) {
     let pairIndex = 0;
     let spanKey = "";
     let strongPages = new Map();
+    let coolWaits = 0;
     let spins = 0;
     for (let attempt = 0; attempt < MAX_CHUNK_ATTEMPTS; attempt++) {
       const end = Math.min(start + chunkSize - 1, to);
@@ -374,6 +386,15 @@ async function getLogs(filter, from, to) {
         if (decision.empty) {
           const thirds = thirdEndpoints(urlA, urlB).filter((url) => !endpointIsWeak(url) && !isCooled(url) && !strongPages.has(url));
           if (!thirds.length) {
+            const waitUrls = RPCS.filter((url) => !endpointIsWeak(url) && isCooled(url) && !strongPages.has(url));
+            if (waitUrls.length && coolWaits < 6) {
+              coolWaits++;
+              const ms = Math.min(...waitUrls.map((url) => cooledUntil.get(url) - now())) + 50;
+              console.log("getLogs " + span + " waiting " + ms + "ms for a cooled strong endpoint");
+              await sleep(ms);
+              attempt--;
+              continue;
+            }
             last = "0 logs, no strong third endpoint";
             console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + last);
             rotate(false);
@@ -966,7 +987,14 @@ async function selfTest() {
     let result = "0x10";
     if (req.method === "eth_getLogs") {
       const spec = pages.get(host);
-      result = typeof spec === "function" ? spec() : (spec || []);
+      const value = typeof spec === "function" ? spec() : (spec || []);
+      if (value && value.httpStatus) {
+        return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { message: "HTTP " + value.httpStatus } }), {
+          status: value.httpStatus,
+          headers: { "content-type": "application/json" }
+        });
+      }
+      result = value;
     }
     return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result }), { status: 200, headers: { "content-type": "application/json" } });
   };
@@ -1018,8 +1046,19 @@ async function selfTest() {
     const empty = await getLogs(filter, 1, 1);
     assertTest(Array.isArray(empty) && empty.length === 0, "d: three strong endpoints returning 0 must confirm");
     console.log("self-test d: accepted 0");
+
+    use(sentio, pocket, tokenpocket);
+    let tokenpocketCalls = 0;
+    pages.set(sentio, []);
+    pages.set(pocket, []);
+    pages.set(tokenpocket, () => (++tokenpocketCalls === 1 ? { httpStatus: 429 } : []));
+    const waited = await getLogs(filter, 1, 1);
+    assertTest(Array.isArray(waited) && waited.length === 0, "e: empty chunk must be accepted after the cooled third recovers");
+    assertTest(tokenpocketCalls >= 2, "e: the cooled third was not called again");
+    console.log("self-test e: accepted 0");
   } finally {
     selfTesting = false;
+    clockOffset = 0;
     globalThis.fetch = originalFetch;
     RPCS.length = 0;
     saved.forEach((url) => RPCS.push(url));
