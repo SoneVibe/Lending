@@ -2285,7 +2285,7 @@
   // Fee APR is always shown when it can be computed; small or quiet pools get a "low liquidity" hint instead.
   const STATS_LOW_LIQ_TVL = 1000;
   const STATS_LOW_LIQ_SWAPS = 10;
-  const LOW_LIQ_TEXT = "Low liquidity — APR can change a lot";
+  const LOW_LIQ_TEXT = "Variable, not guaranteed";
 
   function finiteOrNull(x) {
     return x == null || (typeof x === "number" && Number.isFinite(x));
@@ -2346,6 +2346,37 @@
     return state.stats && state.stats.updatedAt ? "Updated " + timeAgo(state.stats.updatedAt) : "";
   }
 
+  function hasUsdField(obj) {
+    return !!obj && Object.prototype.hasOwnProperty.call(obj, "usd");
+  }
+
+  // 7d volume and fees from the same stats file. Missing fields stay "—"; a real zero stays $0.00.
+  // Hidden (same "—" as 24h volume and fees) when the file is older than 2 hours.
+  function renderWeekHero(fresh) {
+    if (!fresh) {
+      setMetric("heroVol7d", "—", "Unavailable");
+      setMetric("heroFees7d", "—", "Unavailable");
+      return;
+    }
+    const t = state.stats && state.stats.data && state.stats.data.totals;
+    const volOk = t && Object.prototype.hasOwnProperty.call(t, "volume7dUsd");
+    const feeOk = t && Object.prototype.hasOwnProperty.call(t, "fees7dUsd");
+    const lpOk = t && Object.prototype.hasOwnProperty.call(t, "lpFees7dUsd");
+    const swapsOk = t && Number.isInteger(t.swaps7d);
+    setMetric(
+      "heroVol7d",
+      volOk ? statsUsd(t.volume7dUsd) : "—",
+      swapsOk ? (t.swaps7d + " swap" + (t.swaps7d === 1 ? "" : "s")) : "Unavailable",
+      "Sum of SoneVibe DEX V3 swap inputs over the last 7 days, valued at the current on-chain price."
+    );
+    setMetric(
+      "heroFees7d",
+      feeOk ? statsUsd(t.fees7dUsd) : "—",
+      feeOk && lpOk ? ("LP share " + statsUsd(t.lpFees7dUsd)) : "Unavailable",
+      "Fees paid over the last 7 days: each swap's input amount × that pool's fee tier."
+    );
+  }
+
   // One-line 24h summary for a pool ("24h vol ≈ $10.92 · Fees < $0.01 · APR —"), or "" when unavailable.
   function poolStatsLine(address) {
     const e = poolStats(address);
@@ -2404,6 +2435,7 @@
         "Valued at the current on-chain price.");
       setMetric("heroFees", statsUsd(t.fees24hUsd), "LP share " + statsUsd(t.lpFees24hUsd), "Swap volume × fee tier.");
       setMetric("heroApr", aprText(t), aprLowLiq(t) ? LOW_LIQ_TEXT : "Variable, not guaranteed", APR_TITLE);
+      renderWeekHero(true);
       return;
     }
     // Missing, invalid or stale file: never show old 24h numbers as fresh. TVL falls back to a live on-chain scan.
@@ -2415,6 +2447,7 @@
     setMetric("heroVol", "—", "Unavailable");
     setMetric("heroFees", "—", "Unavailable");
     setMetric("heroApr", "—", "Variable, not guaranteed", APR_TITLE);
+    renderWeekHero(false);
     const live = liveTvl();
     if (live) {
       setMetric("heroTvl", live.priced ? statsUsd(live.usd) : "—", "Live on-chain · " + live.priced + " of " + live.total + " pools priced",
@@ -5428,6 +5461,10 @@
     if (daily) {
       stat("24h volume", statsUsd(daily.volume24h.usd), daily.swaps24h + " swaps in the last 24h, valued at the current on-chain price. " + statsAgeText() + ".");
       stat("24h fees", statsUsd(daily.fees24h.usd), "24h volume × " + feeLabel(req.fee) + " fee tier. " + statsAgeText() + ".");
+      stat("Volume (7d)", hasUsdField(daily.volume7d) ? statsUsd(daily.volume7d.usd) : "—",
+        (Number.isInteger(daily.swaps7d) ? daily.swaps7d + " swaps in the last 7 days, valued at the current on-chain price. " : "7d volume is not in the stats file. ") + statsAgeText() + ".");
+      stat("Fees (7d)", hasUsdField(daily.fees7d) ? statsUsd(daily.fees7d.usd) : "—",
+        "Each swap's input × " + feeLabel(req.fee) + " fee tier over the last 7 days. " + statsAgeText() + ".");
       stat("Fee APR", aprText(daily) + (aprLowLiq(daily) ? " · low liquidity" : ""), APR_TITLE + (aprLowLiq(daily) ? " " + LOW_LIQ_TEXT + "." : ""));
     }
     card.appendChild(stats);

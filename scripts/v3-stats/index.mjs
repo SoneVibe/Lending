@@ -41,6 +41,7 @@ const DEFAULT_RPCS = [
   "https://bsc-dataseed1.ninicoin.io"
 ];
 const WINDOW_SECONDS = 24 * 3600;
+const WINDOW_7D_SECONDS = 7 * 24 * 3600;
 const CONFIRMATIONS = 3;
 const REFRESH_SECONDS = 55 * 60;
 
@@ -332,9 +333,49 @@ async function main() {
     }
   }
 
+  // 4b. Last 7 days of Swap logs. The 24h window above is left as-is; this adds
+  // the earlier part of the 7-day span (or from factory deployment, if later).
+  // Fees below are input amount × the pool's fee tier, same rule as the 24h fees.
+  const fromBlock7d = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(
+    end.timestamp - WINDOW_7D_SECONDS,
+    Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 4000000),
+    toBlock
+  ));
+  if (fromBlock7d > fromBlock) throw new Error("7d window starts after the 24h window");
+  const start7d = await blockAt(fromBlock7d);
+  const week = new Map(pools.map((p) => [lc(p.address), { in0: 0n, in1: 0n, count: 0 }]));
+  for (const [addr, list] of swaps) {
+    const acc = week.get(addr);
+    acc.count += list.length;
+    for (const sw of list) {
+      if (sw.amount0 > 0n) acc.in0 += sw.amount0;
+      if (sw.amount1 > 0n) acc.in1 += sw.amount1;
+    }
+  }
+  if (fromBlock7d < fromBlock) {
+    for (let i = 0; i < pools.length; i += 25) {
+      const addresses = pools.slice(i, i + 25).map((p) => p.address);
+      const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock7d, fromBlock - 1);
+      for (const log of logs) {
+        const ev = poolIface.parseLog(log);
+        const acc = week.get(lc(log.address));
+        if (!acc) continue;
+        const amount0 = BigInt(ev.args.amount0);
+        const amount1 = BigInt(ev.args.amount1);
+        if (amount0 > 0n) acc.in0 += amount0;
+        if (amount1 > 0n) acc.in1 += amount1;
+        acc.count += 1;
+      }
+    }
+  }
+
   // 5. Per-pool and protocol numbers.
   const outPools = [];
   const totals = { tvlUsd: 0, volume24hUsd: 0, fees24hUsd: 0, lpFees24hUsd: 0, swaps24h: 0, pools: states.length, pricedPools: 0 };
+  totals.volume7dUsd = 0;
+  totals.fees7dUsd = 0;
+  totals.lpFees7dUsd = 0;
+  totals.swaps7d = 0;
   for (const s of states) {
     const list = swaps.get(lc(s.address));
     let in0 = 0n, in1 = 0n;
@@ -358,14 +399,26 @@ async function main() {
     const fees24hUsd = usd(fee0, fee1);
     const lpFees24hUsd = usd(lp0, lp1);
     const feeApr = priced && tvlUsd > 0 ? lpFees24hUsd * 365 / tvlUsd * 100 : null;
+    const w = week.get(lc(s.address));
+    const fee0w = w.in0 * BigInt(s.fee) / 1000000n;
+    const fee1w = w.in1 * BigInt(s.fee) / 1000000n;
+    const lp0w = fp0 ? fee0w - fee0w / BigInt(fp0) : fee0w;
+    const lp1w = fp1 ? fee1w - fee1w / BigInt(fp1) : fee1w;
+    const volume7dUsd = usd(w.in0, w.in1);
+    const fees7dUsd = usd(fee0w, fee1w);
+    const lpFees7dUsd = usd(lp0w, lp1w);
     if (priced) {
       totals.pricedPools++;
       totals.tvlUsd += tvlUsd;
       totals.volume24hUsd += volume24hUsd;
       totals.fees24hUsd += fees24hUsd;
       totals.lpFees24hUsd += lpFees24hUsd;
+      totals.volume7dUsd += volume7dUsd;
+      totals.fees7dUsd += fees7dUsd;
+      totals.lpFees7dUsd += lpFees7dUsd;
     }
     totals.swaps24h += list.length;
+    totals.swaps7d += w.count;
     outPools.push({
       address: s.address,
       token0: { address: s.t0.address, symbol: s.t0.symbol, decimals: s.t0.decimals, usd: round(p0, 8) },
@@ -382,7 +435,10 @@ async function main() {
       swaps24h: list.length,
       volume24h: { token0: formatUnits(in0, s.t0.decimals), token1: formatUnits(in1, s.t1.decimals), usd: round(volume24hUsd, 2) },
       fees24h: { token0: formatUnits(fee0, s.t0.decimals), token1: formatUnits(fee1, s.t1.decimals), usd: round(fees24hUsd, 4), lpUsd: round(lpFees24hUsd, 4) },
-      feeApr: round(feeApr, 4)
+      feeApr: round(feeApr, 4),
+      swaps7d: w.count,
+      volume7d: { token0: formatUnits(w.in0, s.t0.decimals), token1: formatUnits(w.in1, s.t1.decimals), usd: round(volume7dUsd, 2) },
+      fees7d: { token0: formatUnits(fee0w, s.t0.decimals), token1: formatUnits(fee1w, s.t1.decimals), usd: round(fees7dUsd, 4), lpUsd: round(lpFees7dUsd, 4) }
     });
   }
   const anyPriced = totals.pricedPools > 0;
@@ -393,6 +449,7 @@ async function main() {
     updatedAt: end.timestamp,
     updatedAtIso: new Date(end.timestamp * 1000).toISOString(),
     window: { seconds: WINDOW_SECONDS, fromBlock, toBlock, fromTimestamp: start.timestamp, toTimestamp: end.timestamp },
+    window7d: { seconds: WINDOW_7D_SECONDS, fromBlock: fromBlock7d, toBlock, fromTimestamp: start7d.timestamp, toTimestamp: end.timestamp },
     discovery: { deployBlock: FACTORY_DEPLOY_BLOCK, scannedToBlock: toBlock },
     prices: Object.fromEntries([...prices.entries()].map(([a, v]) => [getAddress(a), { usd: round(v.usd, 8), source: v.source }])),
     notes: [
@@ -400,7 +457,9 @@ async function main() {
       "Volume = sum of swap input amounts in the window, valued at the current on-chain price.",
       "Fees = volume x fee tier; lpUsd excludes the protocol share (slot0.feeProtocol).",
       "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
-      "Totals include only pools whose tokens have an on-chain USD price."
+      "Totals include only pools whose tokens have an on-chain USD price.",
+      "7d volume = sum of swap input amounts over the last 7 days (from factory deployment if that is later), valued at the current on-chain price.",
+      "7d fees = each swap's input amount × that pool's fee tier. lpUsd excludes the protocol share (slot0.feeProtocol) read at the snapshot block."
     ],
     totals: {
       tvlUsd: anyPriced ? round(totals.tvlUsd, 2) : null,
@@ -410,7 +469,11 @@ async function main() {
       feeApr: anyPriced && totals.tvlUsd > 0 ? round(totals.lpFees24hUsd * 365 / totals.tvlUsd * 100, 4) : null,
       swaps24h: totals.swaps24h,
       pools: totals.pools,
-      pricedPools: totals.pricedPools
+      pricedPools: totals.pricedPools,
+      volume7dUsd: anyPriced ? round(totals.volume7dUsd, 2) : null,
+      fees7dUsd: anyPriced ? round(totals.fees7dUsd, 4) : null,
+      lpFees7dUsd: anyPriced ? round(totals.lpFees7dUsd, 4) : null,
+      swaps7d: totals.swaps7d
     },
     pools: outPools
   };
@@ -426,6 +489,8 @@ async function main() {
   renameSync(tmp, OUT);
   console.log("Wrote", OUT, "| pools", result.pools.length, "| swaps24h", totals.swaps24h,
     "| TVL $" + result.totals.tvlUsd, "| vol24h $" + result.totals.volume24hUsd, "| material", material, "| commit", commit);
+  console.log("7d window", fromBlock7d, "→", toBlock, "| swaps7d", totals.swaps7d,
+    "| vol7d $" + result.totals.volume7dUsd, "| fees7d $" + result.totals.fees7dUsd);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "commit=" + commit + "\n");
 }
 
@@ -436,10 +501,23 @@ function validate(r) {
   for (const p of r.pools) {
     if (![p.tvlUsd, p.volume24h.usd, p.fees24h.usd, p.fees24h.lpUsd, p.feeApr].every(finiteOrNull)) throw new Error("Bad numbers for pool " + p.address);
   }
+  if (!r.window7d || !(r.window7d.fromBlock <= r.window7d.toBlock)) throw new Error("Bad 7d window");
+  if (![r.totals.volume7dUsd, r.totals.fees7dUsd, r.totals.lpFees7dUsd].every(finiteOrNull)) throw new Error("Bad 7d totals");
+  if (!Number.isInteger(r.totals.swaps7d) || r.totals.swaps7d < 0) throw new Error("Bad 7d swap count");
+  if (typeof r.totals.volume7dUsd === "number" && typeof r.totals.volume24hUsd === "number" && r.totals.volume7dUsd + 0.02 < r.totals.volume24hUsd) {
+    throw new Error("7d volume below 24h volume");
+  }
+  if (r.totals.swaps7d < r.totals.swaps24h) throw new Error("7d swaps below 24h swaps");
+  for (const p of r.pools) {
+    if (!p.volume7d || !p.fees7d || !Number.isInteger(p.swaps7d)) throw new Error("Missing 7d numbers for pool " + p.address);
+    if (![p.volume7d.usd, p.fees7d.usd, p.fees7d.lpUsd].every(finiteOrNull)) throw new Error("Bad 7d numbers for pool " + p.address);
+    if (p.swaps7d < p.swaps24h) throw new Error("7d swaps below 24h for pool " + p.address);
+  }
 }
 
 // A change is "material" when the pool set or swap counts change, or a USD figure moves by more than 1%.
 function isMaterial(prev, next) {
+  if (prev && (!prev.totals || !("volume7dUsd" in prev.totals) || !("swaps7d" in prev.totals))) return true;
   if (!prev || prev.pools.length !== next.pools.length) return true;
   const near = (a, b) => (a == null && b == null) || (a != null && b != null && Math.abs(a - b) <= Math.max(0.01, Math.abs(b) * 0.01));
   const byAddr = new Map(prev.pools.map((p) => [lc(p.address), p]));
