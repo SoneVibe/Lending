@@ -2,7 +2,8 @@
 //
 // Reads BNB Chain directly (no third-party indexer) and writes docs/data/v3-stats.json:
 // pools from factory PoolCreated logs, TVL from pool token balances, and 24h volume / fees
-// from pool Swap logs. An eth_getLogs chunk is kept only when two endpoints return the
+// from pool Swap logs. totals.daily7d splits the 7d window into UTC days for the analytics chart.
+// An eth_getLogs chunk is kept only when two endpoints return the
 // same logs. Any error aborts the run before the output is written, so the last good
 // file is kept and nothing partial or invented is ever published.
 //
@@ -356,10 +357,15 @@ async function getLogs(filter, from, to) {
   return out;
 }
 
+const blockTimeCache = new Map();
 async function blockAt(n) {
+  const hit = blockTimeCache.get(n);
+  if (hit) return hit;
   const b = await rpc("eth_getBlockByNumber", ["0x" + n.toString(16), false], n);
   if (!b) throw new Error("Block " + n + " not found");
-  return { number: n, timestamp: Number(BigInt(b.timestamp)) };
+  const row = { number: n, timestamp: Number(BigInt(b.timestamp)) };
+  blockTimeCache.set(n, row);
+  return row;
 }
 
 // First block with timestamp >= ts, searched between lo and hi.
@@ -370,6 +376,61 @@ async function firstBlockAfter(ts, lo, hi) {
     else lo = mid + 1;
   }
   return lo;
+}
+
+// UTC calendar day of a unix timestamp, matching the analytics page (YYYY-MM-DD).
+function utcDayString(ts) {
+  const date = new Date(ts * 1000);
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return date.getUTCFullYear() + "-" + month + "-" + day;
+}
+
+function utcDayStart(ts) {
+  const date = new Date(ts * 1000);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 1000;
+}
+
+function validUtcDay(day) {
+  if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
+  const year = Number(day.slice(0, 4));
+  const month = Number(day.slice(5, 7));
+  const date = Number(day.slice(8, 10));
+  const utc = new Date(Date.UTC(year, month - 1, date));
+  return utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === date;
+}
+
+function isNextUtcDay(prev, next) {
+  const year = Number(prev.slice(0, 4));
+  const month = Number(prev.slice(5, 7));
+  const date = Number(prev.slice(8, 10));
+  return utcDayString(Date.UTC(year, month - 1, date) / 1000 + 86400) === next;
+}
+
+// One entry per UTC day touched by [fromTs, toTs]. `block` is the first block of that
+// day inside the window (the window start, for the partial first day). Days with no
+// blocks share the next day's first block so swaps fall on the day of their timestamp.
+async function dailyWindow(fromTs, toTs, fromBlock, toBlock) {
+  if (!(fromTs <= toTs) || !(fromBlock <= toBlock)) throw new Error("Bad daily window");
+  const days = [];
+  let lo = fromBlock;
+  for (let midnight = utcDayStart(fromTs); midnight <= utcDayStart(toTs); midnight += 86400) {
+    const block = midnight <= fromTs ? fromBlock : await firstBlockAfter(midnight, lo, toBlock);
+    if (block < lo || block > toBlock) throw new Error("daily boundary out of range");
+    days.push({ day: utcDayString(midnight), block });
+    lo = block;
+  }
+  if (days.length < 1 || days.length > 8) throw new Error("daily7d span is " + days.length + " days");
+  return days;
+}
+
+function dayIndexForBlock(days, blockNumber) {
+  let idx = 0;
+  for (let i = 1; i < days.length; i++) {
+    if (blockNumber >= days[i].block) idx = i;
+    else break;
+  }
+  return idx;
 }
 
 // ---------------------------------------------------------------------------
@@ -517,7 +578,11 @@ async function main() {
     const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock, toBlock);
     for (const log of logs) {
       const ev = poolIface.parseLog(log);
-      swaps.get(lc(log.address)).push({ amount0: BigInt(ev.args.amount0), amount1: BigInt(ev.args.amount1) });
+      swaps.get(lc(log.address)).push({
+        amount0: BigInt(ev.args.amount0),
+        amount1: BigInt(ev.args.amount1),
+        blockNumber: Number(BigInt(log.blockNumber))
+      });
     }
   }
 
@@ -531,6 +596,23 @@ async function main() {
   ));
   if (fromBlock7d > fromBlock) throw new Error("7d window starts after the 24h window");
   const start7d = await blockAt(fromBlock7d);
+  // Day boundaries from the blocks we already search. One binary search per midnight,
+  // cached in blockAt, so a swap is not an extra eth_getBlockByNumber.
+  const dailyDays = await dailyWindow(start7d.timestamp, end.timestamp, fromBlock7d, toBlock);
+  const dailyPools = dailyDays.map(() => new Map());
+  const dailyOut = dailyDays.map((d) => ({ day: d.day, volumeUsd: 0, feesUsd: 0, swaps: 0, unpricedSwaps: 0 }));
+  const addDailySwap = (addr, blockNumber, amount0, amount1) => {
+    if (!Number.isInteger(blockNumber)) throw new Error("Swap missing block number");
+    const row = dailyPools[dayIndexForBlock(dailyDays, blockNumber)];
+    let acc = row.get(addr);
+    if (!acc) {
+      acc = { in0: 0n, in1: 0n, count: 0 };
+      row.set(addr, acc);
+    }
+    if (amount0 > 0n) acc.in0 += amount0;
+    if (amount1 > 0n) acc.in1 += amount1;
+    acc.count += 1;
+  };
   const week = new Map(pools.map((p) => [lc(p.address), { in0: 0n, in1: 0n, count: 0 }]));
   for (const [addr, list] of swaps) {
     const acc = week.get(addr);
@@ -538,6 +620,7 @@ async function main() {
     for (const sw of list) {
       if (sw.amount0 > 0n) acc.in0 += sw.amount0;
       if (sw.amount1 > 0n) acc.in1 += sw.amount1;
+      addDailySwap(addr, sw.blockNumber, sw.amount0, sw.amount1);
     }
   }
   if (fromBlock7d < fromBlock) {
@@ -553,6 +636,7 @@ async function main() {
         if (amount0 > 0n) acc.in0 += amount0;
         if (amount1 > 0n) acc.in1 += amount1;
         acc.count += 1;
+        addDailySwap(lc(log.address), Number(BigInt(log.blockNumber)), amount0, amount1);
       }
     }
   }
@@ -607,6 +691,25 @@ async function main() {
     }
     totals.swaps24h += list.length;
     totals.swaps7d += w.count;
+    for (let day = 0; day < dailyOut.length; day++) {
+      const part = dailyPools[day].get(lc(s.address));
+      if (!part) continue;
+      dailyOut[day].swaps += part.count;
+      if (!priced) {
+        dailyOut[day].unpricedSwaps += part.count;
+        continue;
+      }
+      // Same fee rule as the 7d total: input amount × the pool's fee tier.
+      const fee0d = part.in0 * BigInt(s.fee) / 1000000n;
+      const fee1d = part.in1 * BigInt(s.fee) / 1000000n;
+      const dayVolume = usd(part.in0, part.in1);
+      const dayFees = usd(fee0d, fee1d);
+      if (typeof dayVolume !== "number" || typeof dayFees !== "number" || !Number.isFinite(dayVolume) || !Number.isFinite(dayFees) || dayVolume < 0 || dayFees < 0) {
+        throw new Error("Bad daily USD for pool " + s.address);
+      }
+      dailyOut[day].volumeUsd += dayVolume;
+      dailyOut[day].feesUsd += dayFees;
+    }
     outPools.push({
       address: s.address,
       token0: { address: s.t0.address, symbol: s.t0.symbol, decimals: s.t0.decimals, usd: round(p0, 8) },
@@ -647,7 +750,8 @@ async function main() {
       "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
       "Totals include only pools whose tokens have an on-chain USD price.",
       "7d volume = sum of swap input amounts over the last 7 days (from factory deployment if that is later), valued at the current on-chain price.",
-      "7d fees = each swap's input amount × that pool's fee tier. lpUsd excludes the protocol share (slot0.feeProtocol) read at the snapshot block."
+      "7d fees = each swap's input amount × that pool's fee tier. lpUsd excludes the protocol share (slot0.feeProtocol) read at the snapshot block.",
+      "daily7d = each UTC day in the 7d window, oldest first. Days with no swaps are zeros. volumeUsd and feesUsd include priced pools only; swaps counts every swap. Sums match the 7d totals."
     ],
     totals: {
       tvlUsd: anyPriced ? round(totals.tvlUsd, 2) : null,
@@ -661,7 +765,15 @@ async function main() {
       volume7dUsd: anyPriced ? round(totals.volume7dUsd, 2) : null,
       fees7dUsd: anyPriced ? round(totals.fees7dUsd, 4) : null,
       lpFees7dUsd: anyPriced ? round(totals.lpFees7dUsd, 4) : null,
-      swaps7d: totals.swaps7d
+      swaps7d: totals.swaps7d,
+      // 4 decimal places keeps the sum of the days within $0.01 of the rounded 7d totals.
+      daily7d: dailyOut.map((row) => ({
+        day: row.day,
+        volumeUsd: round(row.volumeUsd, 4),
+        feesUsd: round(row.feesUsd, 4),
+        swaps: row.swaps,
+        unpricedSwaps: row.unpricedSwaps
+      }))
     },
     pools: outPools
   };
@@ -680,13 +792,14 @@ async function main() {
     "| TVL $" + result.totals.tvlUsd, "| vol24h $" + result.totals.volume24hUsd, "| material", material, "| commit", commit);
   console.log("7d window", fromBlock7d, "→", toBlock, "| swaps7d", totals.swaps7d,
     "| vol7d $" + result.totals.volume7dUsd, "| fees7d $" + result.totals.fees7dUsd);
+  console.log("daily7d", result.totals.daily7d.map((row) => row.day + " $" + row.volumeUsd + " /" + row.swaps).join(" | "));
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "commit=" + commit + "\n");
 }
 
 function validate(r) {
   const finiteOrNull = (v) => v === null || (typeof v === "number" && Number.isFinite(v) && v >= 0);
   if (!(r.window.fromBlock <= r.window.toBlock)) throw new Error("Bad window");
-  if (!Object.values(r.totals).every(finiteOrNull)) throw new Error("Bad totals");
+  if (!Object.entries(r.totals).every(([key, value]) => key === "daily7d" || finiteOrNull(value))) throw new Error("Bad totals");
   for (const p of r.pools) {
     if (![p.tvlUsd, p.volume24h.usd, p.fees24h.usd, p.fees24h.lpUsd, p.feeApr].every(finiteOrNull)) throw new Error("Bad numbers for pool " + p.address);
   }
@@ -702,6 +815,47 @@ function validate(r) {
     if (![p.volume7d.usd, p.fees7d.usd, p.fees7d.lpUsd].every(finiteOrNull)) throw new Error("Bad 7d numbers for pool " + p.address);
     if (p.swaps7d < p.swaps24h) throw new Error("7d swaps below 24h for pool " + p.address);
   }
+  assertDaily7d(r);
+}
+
+// Fail closed when the published days do not add up to the published 7d totals.
+function assertDaily7d(r) {
+  const days = r.totals && r.totals.daily7d;
+  if (!Array.isArray(days) || days.length < 1 || days.length > 8) throw new Error("Bad daily7d length");
+  const fromTs = r.window7d && r.window7d.fromTimestamp;
+  const toTs = r.window7d && r.window7d.toTimestamp;
+  if (typeof fromTs !== "number" || typeof toTs !== "number" || !(fromTs <= toTs)) throw new Error("Bad daily7d window");
+  if (days[0].day !== utcDayString(fromTs) || days[days.length - 1].day !== utcDayString(toTs)) {
+    throw new Error("daily7d does not cover the 7d window");
+  }
+  let volume = 0, fees = 0, swaps = 0;
+  let prev = "";
+  for (const row of days) {
+    if (!row || !validUtcDay(row.day)) throw new Error("Bad daily7d day");
+    if (prev && !isNextUtcDay(prev, row.day)) throw new Error("daily7d days are not consecutive");
+    prev = row.day;
+    for (const key of ["volumeUsd", "feesUsd", "swaps", "unpricedSwaps"]) {
+      const value = row[key];
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new Error("Bad daily7d " + key);
+    }
+    if (!Number.isInteger(row.swaps) || !Number.isInteger(row.unpricedSwaps) || row.unpricedSwaps > row.swaps) {
+      throw new Error("Bad daily7d swap counts");
+    }
+    volume += row.volumeUsd;
+    fees += row.feesUsd;
+    swaps += row.swaps;
+  }
+  if (swaps !== r.totals.swaps7d) throw new Error("daily7d swaps do not match swaps7d (" + swaps + " != " + r.totals.swaps7d + ")");
+  const close = (sum, total, label) => {
+    if (typeof total === "number") {
+      // 1e-6 absorbs binary float dust on a difference that is exactly one cent.
+      if (Math.abs(sum - total) > 0.01 + 1e-6) throw new Error("daily7d " + label + " differs from the 7d total by more than 0.01 (" + sum + " vs " + total + ")");
+    } else if (sum !== 0) {
+      throw new Error("daily7d " + label + " set without a 7d total");
+    }
+  };
+  close(volume, r.totals.volume7dUsd, "volume");
+  close(fees, r.totals.fees7dUsd, "fees");
 }
 
 // A change is "material" when the pool set or swap counts change, or a USD figure moves by more than 1%.
@@ -715,6 +869,54 @@ function isMaterial(prev, next) {
     if (!o || o.swaps24h !== p.swaps24h || !near(o.tvlUsd, p.tvlUsd) || !near(o.volume24h.usd, p.volume24h.usd)) return true;
   }
   return !near(prev.totals.tvlUsd, next.totals.tvlUsd) || !near(prev.totals.volume24hUsd, next.totals.volume24hUsd);
+}
+
+function selfCheckDaily7d() {
+  const fromTs = Date.UTC(2026, 11, 3, 3, 44, 25) / 1000;
+  const toTs = Date.UTC(2026, 11, 5, 16, 8, 31) / 1000;
+  if (utcDayString(fromTs) !== "2026-12-03" || utcDayString(toTs) !== "2026-12-05") throw new Error("daily7d self-check day");
+  if (utcDayStart(fromTs) !== Date.UTC(2026, 11, 3) / 1000) throw new Error("daily7d self-check midnight");
+  const bounds = [
+    { day: "2026-12-03", block: 100 },
+    { day: "2026-12-04", block: 200 },
+    { day: "2026-12-05", block: 200 }
+  ];
+  if (dayIndexForBlock(bounds, 100) !== 0 || dayIndexForBlock(bounds, 199) !== 0 || dayIndexForBlock(bounds, 200) !== 2) {
+    throw new Error("daily7d self-check bucket");
+  }
+  const sample = () => ({
+    window7d: { fromTimestamp: fromTs, toTimestamp: toTs },
+    totals: {
+      volume7dUsd: 3.01,
+      fees7dUsd: 0.01,
+      swaps7d: 4,
+      daily7d: [
+        { day: "2026-12-03", volumeUsd: 1, feesUsd: 0.004, swaps: 1, unpricedSwaps: 1 },
+        { day: "2026-12-04", volumeUsd: 0, feesUsd: 0, swaps: 0, unpricedSwaps: 0 },
+        { day: "2026-12-05", volumeUsd: 2.01, feesUsd: 0.006, swaps: 3, unpricedSwaps: 0 }
+      ]
+    }
+  });
+  assertDaily7d(sample());
+  const edge = sample();
+  edge.totals.daily7d[2].volumeUsd = 2.02;
+  assertDaily7d(edge);
+  const bad = sample();
+  bad.totals.daily7d[2].volumeUsd = 2.03;
+  let rejected = false;
+  try { assertDaily7d(bad); } catch { rejected = true; }
+  if (!rejected) throw new Error("daily7d self-check did not reject a bad sum");
+  const gap = sample();
+  gap.totals.daily7d.splice(1, 1);
+  rejected = false;
+  try { assertDaily7d(gap); } catch { rejected = true; }
+  if (!rejected) throw new Error("daily7d self-check did not reject a missing day");
+}
+
+selfCheckDaily7d();
+if (process.argv.includes("--self-check")) {
+  console.log("daily7d self-check ok");
+  process.exit(0);
 }
 
 main().catch((error) => {
