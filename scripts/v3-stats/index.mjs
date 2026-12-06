@@ -179,8 +179,7 @@ function endpointHost(url) {
   try { return new URL(url).host; } catch { return url; }
 }
 
-// publicnode can return a short page, and dataseed often returns "limit exceeded".
-// Pairs from those families are tried after every other endpoint.
+// eth_getLogs pairs use only non-weak endpoints when at least two exist; otherwise publicnode and dataseed stay penalized.
 function endpointFamily(url) {
   const host = endpointHost(url);
   if (host.endsWith("publicnode.com")) return "publicnode";
@@ -224,8 +223,11 @@ function logPairs() {
       pairs.push({ i, j, penalty });
     }
   }
-  pairs.sort((a, b) => a.penalty - b.penalty || a.i - b.i || a.j - b.j);
-  return pairs;
+  const usable = RPCS.filter((url) => !weak(url)).length >= 2
+    ? pairs.filter((pair) => !weak(RPCS[pair.i]) && !weak(RPCS[pair.j]))
+    : pairs;
+  usable.sort((a, b) => a.penalty - b.penalty || a.i - b.i || a.j - b.j);
+  return usable;
 }
 
 // Chunked eth_getLogs over [from, to]. Both endpoints of a pair must pass minHead.
