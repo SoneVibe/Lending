@@ -179,7 +179,7 @@ function endpointHost(url) {
   try { return new URL(url).host; } catch { return url; }
 }
 
-// eth_getLogs pairs use only non-weak endpoints when at least two exist; otherwise publicnode and dataseed stay penalized.
+// eth_getLogs pairs use only non-weak endpoints when at least two exist, then drop same-family pairs when a cross-family pair remains.
 function endpointFamily(url) {
   const host = endpointHost(url);
   if (host.endsWith("publicnode.com")) return "publicnode";
@@ -223,9 +223,12 @@ function logPairs() {
       pairs.push({ i, j, penalty });
     }
   }
-  const usable = RPCS.filter((url) => !weak(url)).length >= 2
+  let usable = RPCS.filter((url) => !weak(url)).length >= 2
     ? pairs.filter((pair) => !weak(RPCS[pair.i]) && !weak(RPCS[pair.j]))
     : pairs;
+  if (usable.some(({ i, j }) => endpointFamily(RPCS[i]) !== endpointFamily(RPCS[j]))) {
+    usable = usable.filter(({ i, j }) => endpointFamily(RPCS[i]) !== endpointFamily(RPCS[j]));
+  }
   usable.sort((a, b) => a.penalty - b.penalty || a.i - b.i || a.j - b.j);
   return usable;
 }
