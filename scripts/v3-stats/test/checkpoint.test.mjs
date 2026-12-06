@@ -185,6 +185,20 @@ test("the overlap replay does not double-count aggregated swaps", () => {
   assert.equal(again.aggregates.swaps + again.swaps.length, 2);
 });
 
+test("rewind keeps aggregates at or below the anchor and rejects one that overlaps", () => {
+  const cursor = DEPLOY + 1000;
+  const anchor = cursor - OVERLAP;
+  const folded = foldAggregates(stateAt(cursor, [swap(DEPLOY + 40, 1), swap(cursor, 2)]), anchor, quoteOf);
+  assert.equal(folded.aggregates.aggregatedThroughBlock, anchor);
+  assert.equal(folded.aggregates.swaps, 1);
+  const rewound = rewind(folded).state;
+  assert.equal(rewound.aggregates.volume1e18, folded.aggregates.volume1e18);
+  assert.equal(rewound.aggregates.swaps, 1);
+  assert.equal(rewound.swaps.length, 0);
+  const overlap = { ...folded, aggregates: { ...folded.aggregates, aggregatedThroughBlock: anchor + 1 } };
+  assert.throws(() => rewind(overlap), /aggregate overlaps the replay/);
+});
+
 test("a tampered aggregate forces a full rebuild", () => {
   const dir = mkdtempSync(join(tmpdir(), "v3-aggregate-"));
   const file = join(dir, "checkpoint.json");

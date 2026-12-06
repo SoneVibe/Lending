@@ -85,6 +85,7 @@ function classify(amount0, amount1, pool, ethPrice) {
       base = amount1 < 0n ? -amount1 : amount1;
       decimals = pool.decimals1;
     }
+    if (base === 0n) return { volume1e18: 0n, fee1e18: null, ethUsd: 0, unpriced: true, in0, in1, fee0, fee1 };
     const volume1e18 = to1e18(base, decimals);
     return { volume1e18, fee1e18: volume1e18 * BigInt(pool.fee) / 1000000n, ethUsd: 0, unpriced: false, in0, in1, fee0, fee1 };
   }

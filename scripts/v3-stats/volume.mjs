@@ -1,11 +1,10 @@
 // Stable-side volume and input-side fees for SoneVibe V3 swaps.
 //
 // Volume uses the stablecoin leg of each swap, counted once, at $1 per stablecoin
-// token (the token's own decimals). It does not use a snapshot or spot price, so a
-// past stablecoin volume does not move when prices move. A swap with no stablecoin
-// leg can price its ETH amount from the ETH/USDT pool, and only when that pool's
-// spot is usable. Otherwise the swap is unpriced: callers must count it in
-// unpricedSwaps and must not record it as zero volume.
+// token (the token's own decimals). It does not use a snapshot or spot price.
+// A missing stablecoin leg, or a stable leg of zero, is unpriced: callers count
+// it once in unpricedSwaps and must not record the volume or the fee as zero.
+// The ETH/USDT pool spot is for TVL only.
 //
 // The fee token amount is the input times the pool's PoolCreated fee tier / 1_000_000.
 // Volume and fee USD share one rule. A usable stablecoin leg sets volume to that
@@ -17,7 +16,7 @@ import { formatUnits, getAddress } from "ethers";
 
 export const USDT = "0x55d398326f99059fF775485246999027B3197955";
 export const ETH = "0x2170Ed0880ac9A755fd29B2688956BD959F933F8";
-// ETH/USDT 0.05% pool. The only spot used for a swap that has no stablecoin side.
+// ETH/USDT 0.05% pool. Used for TVL when its spot is usable, not for swap volume or fees.
 export const ETH_USDT_POOL = "0x60fD05b76425779c134EF7e2A9A8695D957a102e";
 
 // Same addresses as docs/js/v3.js. Matched by address only.
@@ -148,15 +147,16 @@ export function quoteSwap({ amount0, amount1, token0, token1, decimals0, decimal
   // ethPrice is accepted so a snapshot move can be shown to leave the swap unchanged.
   void ethPrice;
   if (isStable(token0) || isStable(token1)) {
-    const use0 = legs.stable0 > 0n || (legs.stable0 === 0n && legs.stable1 === 0n && isStable(token0));
-    const volume1e18 = legs.stable0 === 0n && legs.stable1 === 0n
-      ? 0n
-      : usd1e18(use0 ? legs.stable0 : legs.stable1, use0 ? decimals0 : decimals1);
-    const feeValue = volume1e18 * tier / 1000000n;
-    const volumeUsd = Number(formatUnits(volume1e18, 18));
-    const feeUsd = Number(formatUnits(feeValue, 18));
-    if (!Number.isFinite(volumeUsd) || volumeUsd < 0 || !Number.isFinite(feeUsd) || feeUsd < 0) throw new Error("Bad stable value");
-    return { ...base, volumeUsd, volume1e18, feeUsd, feeUsd1e18: feeValue, ethUsd: null, unpriced: false };
+    const use0 = legs.stable0 > 0n;
+    const stableAmount = use0 ? legs.stable0 : legs.stable1;
+    if (stableAmount > 0n) {
+      const volume1e18 = usd1e18(stableAmount, use0 ? decimals0 : decimals1);
+      const feeValue = volume1e18 * tier / 1000000n;
+      const volumeUsd = Number(formatUnits(volume1e18, 18));
+      const feeUsd = Number(formatUnits(feeValue, 18));
+      if (!Number.isFinite(volumeUsd) || volumeUsd < 0 || !Number.isFinite(feeUsd) || feeUsd < 0) throw new Error("Bad stable value");
+      return { ...base, volumeUsd, volume1e18, feeUsd, feeUsd1e18: feeValue, ethUsd: null, unpriced: false };
+    }
   }
   return { ...base, volumeUsd: null, volume1e18: null, feeUsd: null, feeUsd1e18: null, ethUsd: null, unpriced: true };
 }
