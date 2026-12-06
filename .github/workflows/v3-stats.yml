@@ -1,30 +1,26 @@
 name: v3-stats
 
-# Rebuilds docs/data/v3-stats.json (SoneVibe V3 TVL, 24h volume, fees, fee APR) from BNB Chain logs.
-# Hourly cron plus a self-relaunch chain. To stop everything, Disable the workflow in the Actions tab.
+# Test branch only. No cron, no self-dispatch, no push to main.
+# This file must not be copied onto the pull request branch.
 on:
-  schedule:
-    # Hourly backup if the self-relaunch chain stops.
-    - cron: "41 * * * *"
+  push:
+    branches: [v3-stats-test]
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: v3-stats
+  group: v3-stats-test
   cancel-in-progress: false
 
 jobs:
-  build:
+  accept:
+    if: github.ref == 'refs/heads/v3-stats-test'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: main
 
       - name: Set up Node
         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
@@ -37,45 +33,52 @@ jobs:
         working-directory: scripts/v3-stats
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Test indexer
+      - name: Unit tests
         working-directory: scripts/v3-stats
         run: npm test
 
-      # Fails the job (and keeps the last good file) on any RPC or validation error.
-      # A cold start rebuilds from the factory block. The public JSON is written only
-      # after that scan reaches the snapshot, so a partial backfill is not published.
-      - name: Build stats
-        id: stats
+      - name: Full rebuild, incremental run, and independent recount
         working-directory: scripts/v3-stats
         env:
           V3_STATS_RPCS: ${{ secrets.V3_STATS_RPCS }}
-        run: node index.mjs
-
-      - name: Commit
-        if: steps.stats.outputs.commit == 'true'
+          V3_STATS_TO_BLOCK: "137675285"
+          V3_STATS_BLOCK_HASH: "0x162bf26c8337a5dd6beb454abccff913e6a24c24cd2169657b10a04c16ab1316"
         run: |
-          git add -- docs/data/v3-stats.json scripts/v3-stats/checkpoint.json
-          if git diff --cached --quiet; then
-            echo "No change."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(v3-stats): update on-chain stats"
-          git pull --rebase origin main
-          git push origin HEAD:main
-
-  relaunch:
-    needs: build
-    if: always() && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 50
-    permissions:
-      actions: write
-    steps:
-      - name: Sleep and dispatch next run
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sleep 2700
-          gh workflow run v3-stats.yml --repo "$GITHUB_REPOSITORY" --ref main
+          set -euo pipefail
+          work=$(mktemp -d)
+          python3 - "$work" << 'PY'
+          import json, sys
+          work = sys.argv[1]
+          data = json.load(open("../../docs/data/v3-stats.json"))
+          data["discovery"]["scannedToBlock"] = 137675285
+          json.dump(data, open(work + "/stats.json", "w"))
+          PY
+          export V3_STATS_STATE="$work/checkpoint.json"
+          export V3_STATS_OUT="$work/stats.json"
+          echo "FULL_START $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          node index.mjs
+          cp "$work/stats.json" "$work/full.json"
+          echo "INCR_START $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          node index.mjs
+          python3 - "$work" << 'PY'
+          import json, sys
+          work = sys.argv[1]
+          full = json.load(open(work + "/full.json"))
+          inc = json.load(open(work + "/stats.json"))
+          if full != inc:
+              raise SystemExit("incremental JSON differs from the full rebuild")
+          totals = inc["totals"]
+          history = inc["history"]
+          if totals["pools"] != 3 or totals["swaps7d"] != 1598 or totals["swaps24h"] != 312:
+              raise SystemExit("unexpected swap counts")
+          volume = sum(row["volumeUsd"] for row in totals["daily7d"])
+          fees = sum(row["feesUsd"] for row in totals["daily7d"])
+          if abs(volume - totals["volume7dUsd"]) > 0.01 or abs(fees - totals["fees7dUsd"]) > 0.01:
+              raise SystemExit("daily7d does not sum to the 7d totals")
+          if history["fromBlock"] != 137120115 or history["toBlock"] != 137675285:
+              raise SystemExit("history window is wrong")
+          print("CI_MATCH", totals["volume7dUsd"], totals["fees7dUsd"])
+          print("CI_HISTORY", history["fromBlock"], history["toBlock"], history["swaps"], history["unpricedSwaps"], history["volumeUsd"], history["feesUsd"])
+          PY
+          echo "RECOUNT_START $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          node recount.mjs "$work/stats.json"
