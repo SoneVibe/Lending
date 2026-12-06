@@ -2294,6 +2294,8 @@
   function parseStats(json) {
     if (!json || json.schemaVersion !== 1 || json.chainId !== V3_CONFIG.chainId) return null;
     if (String(json.factory || "").toLowerCase() !== V3_CONFIG.UniswapV3Factory.toLowerCase()) return null;
+    // updatedAt is unix seconds from the file itself. It must be a finite number > 0
+    // and at most 10 minutes ahead of now. Anything else is unusable: no 24h figures.
     const at = Number(json.updatedAt);
     if (!Number.isFinite(at) || at <= 0 || at * 1000 > Date.now() + 10 * 60 * 1000) return null;
     const t = json.totals;
@@ -2314,10 +2316,32 @@
     return !!(st && st.status === "ok" && Date.now() - st.updatedAt <= STATS_MAX_AGE_S * 1000);
   }
 
+  // Valid updatedAt, older than 2 hours (any age). Not used when the timestamp is missing or invalid.
+  function statsDelayed() {
+    const st = state.stats;
+    return !!(st && st.status === "ok" && Date.now() - st.updatedAt > STATS_MAX_AGE_S * 1000);
+  }
+
+  function poolStatsEntry(address) {
+    if (!address || !state.stats || state.stats.status !== "ok") return null;
+    return state.stats.pools[String(address).toLowerCase()] || null;
+  }
+
   // Fresh 24h stats for one pool, or null (missing, stale or unknown pool).
   function poolStats(address) {
-    if (!address || !statsFresh()) return null;
-    return state.stats.pools[String(address).toLowerCase()] || null;
+    if (!statsFresh()) return null;
+    return poolStatsEntry(address);
+  }
+
+  // Local date/time of the file's updatedAt. Never the fetch time or Date.now() as the data time.
+  function statsAsOfWhen() {
+    return new Date(state.stats.updatedAt).toLocaleString("en-US", {
+      year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+    });
+  }
+
+  function statsDelayedLabel() {
+    return "Last 24h as of " + statsAsOfWhen() + " · delayed, updating";
   }
 
   // Real fee APR (LP fees 24h × 365 ÷ TVL). "—" only when it cannot be computed (no TVL or no fresh stats).
@@ -2351,7 +2375,7 @@
   }
 
   // 7d volume and fees from the same stats file. Missing fields stay "—"; a real zero stays $0.00.
-  // Hidden (same "—" as 24h volume and fees) when the file is older than 2 hours.
+  // Hidden when the file is missing, invalid, or older than 2 hours. 24h volume and fees stay visible when delayed.
   function renderWeekHero(fresh) {
     if (!fresh) {
       setMetric("heroVol7d", "—", "Unavailable");
@@ -2382,6 +2406,14 @@
     const e = poolStats(address);
     if (!e) return "";
     return "24h vol " + statsUsd(e.volume24h.usd) + " · Fees " + statsUsd(e.fees24h.usd) + " · APR " + aprText(e) + (aprLowLiq(e) ? " (low liquidity)" : "");
+  }
+
+  // Last good 24h volume and fees only. Fee APR stays off while the file is delayed.
+  function poolStatsDelayedLine(address) {
+    if (!statsDelayed()) return "";
+    const e = poolStatsEntry(address);
+    if (!e) return "";
+    return "24h vol " + statsUsd(e.volume24h.usd) + " · Fees " + statsUsd(e.fees24h.usd) + " · " + statsDelayedLabel();
   }
 
   async function loadStats() {
@@ -2424,6 +2456,10 @@
     const aprInfo = $("heroAprInfo");
     if (aprInfo) aprInfo.title = APR_TITLE;
     if ($("heroCalc")) $("heroCalc").hidden = !statsFresh();
+    ["heroVol", "heroFees"].forEach((id) => {
+      const el = $(id);
+      if (el) el.classList.remove("v3-muted");
+    });
     if (statsFresh()) {
       const t = st.data.totals;
       age.textContent = statsAgeText();
@@ -2438,14 +2474,29 @@
       renderWeekHero(true);
       return;
     }
-    // Missing, invalid or stale file: never show old 24h numbers as fresh. TVL falls back to a live on-chain scan.
+    // Not fresh. A valid but old updatedAt still shows last 24h volume and fees, marked delayed.
+    // A missing or invalid updatedAt shows no figures. Fee APR stays hidden either way.
+    // TVL falls back to a live on-chain scan.
     age.textContent = "";
+    age.removeAttribute("title");
     note.hidden = false;
-    note.textContent = st.status === "ok"
-      ? "24h stats are out of date (" + statsAgeText().toLowerCase() + "), so volume, fees and APR are hidden. TVL is read live from BNB Chain."
-      : "24h stats are unavailable right now, so volume, fees and APR are hidden. TVL is read live from BNB Chain.";
-    setMetric("heroVol", "—", "Unavailable");
-    setMetric("heroFees", "—", "Unavailable");
+    if (statsDelayed()) {
+      const t = st.data.totals;
+      const label = statsDelayedLabel();
+      note.textContent = label + ". Fee APR is hidden while this data is delayed. Variable, not guaranteed. TVL is read live from BNB Chain.";
+      setMetric("heroVol", statsUsd(t.volume24hUsd), label,
+        "Last good 24h volume from the stats file. " + t.swaps24h + " swaps. " + label + ".");
+      setMetric("heroFees", statsUsd(t.fees24hUsd), label,
+        "Last good 24h fees from the stats file. LP share " + statsUsd(t.lpFees24hUsd) + ". " + label + ".");
+      ["heroVol", "heroFees"].forEach((id) => {
+        const el = $(id);
+        if (el) el.classList.add("v3-muted");
+      });
+    } else {
+      note.textContent = "Data unavailable. 24h volume, fees and APR are hidden. TVL is read live from BNB Chain.";
+      setMetric("heroVol", "—", "Data unavailable");
+      setMetric("heroFees", "—", "Data unavailable");
+    }
     setMetric("heroApr", "—", "Variable, not guaranteed", APR_TITLE);
     renderWeekHero(false);
     const live = liveTvl();
@@ -2465,9 +2516,18 @@
   function setPairStats(row, el, address) {
     if (!row || !el) return;
     const text = poolStatsLine(address);
-    el.textContent = text;
-    el.title = text ? APR_TITLE + " " + statsAgeText() + "." : "";
-    row.hidden = !text;
+    if (text) {
+      el.textContent = text;
+      el.title = APR_TITLE + " " + statsAgeText() + ".";
+      el.classList.remove("v3-muted");
+      row.hidden = false;
+      return;
+    }
+    const delayed = poolStatsDelayedLine(address);
+    el.textContent = delayed;
+    el.title = delayed ? statsDelayedLabel() + ". Fee APR is hidden while this data is delayed. Variable, not guaranteed." : "";
+    el.classList.toggle("v3-muted", !!delayed);
+    row.hidden = !delayed;
   }
 
   function renderPairStats() {
@@ -5440,12 +5500,13 @@
     card.appendChild(head);
     const stats = document.createElement("div");
     stats.className = "v3-pool-stats";
-    const stat = (k, v, title) => {
+    const stat = (k, v, title, muted) => {
       const d = document.createElement("div");
       const ks = document.createElement("span");
       ks.textContent = k;
       const vs = document.createElement("strong");
       vs.textContent = v;
+      if (muted) vs.className = "v3-muted";
       if (title) vs.title = title;
       d.appendChild(ks);
       d.appendChild(vs);
@@ -5466,6 +5527,17 @@
       stat("Fees (7d)", hasUsdField(daily.fees7d) ? statsUsd(daily.fees7d.usd) : "—",
         "Each swap's input × " + feeLabel(req.fee) + " fee tier over the last 7 days. " + statsAgeText() + ".");
       stat("Fee APR", aprText(daily) + (aprLowLiq(daily) ? " · low liquidity" : ""), APR_TITLE + (aprLowLiq(daily) ? " " + LOW_LIQ_TEXT + "." : ""));
+    } else if (statsDelayed()) {
+      const last = poolStatsEntry(pool.address);
+      if (last) {
+        const label = statsDelayedLabel();
+        stat("24h volume", statsUsd(last.volume24h.usd), label + ".", true);
+        stat("24h fees", statsUsd(last.fees24h.usd), label + ".", true);
+        const delayNote = document.createElement("p");
+        delayNote.className = "v3-note";
+        delayNote.textContent = label + ". Fee APR is hidden while this data is delayed. Variable, not guaranteed.";
+        stats.appendChild(delayNote);
+      }
     }
     card.appendChild(stats);
     const actions = document.createElement("div");

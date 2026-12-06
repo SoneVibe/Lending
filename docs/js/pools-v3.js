@@ -2,8 +2,8 @@
  * V2 keeps the existing add/remove card (pools.js) untouched. V3 is a read-only list of
  * SoneVibe DEX V3 pools that links to v3.html for swaps and positions: no V3 transaction
  * code lives on this page. Pools and liquidity are read live from BNB Chain (same rules as
- * Home and the V3 page); 24h volume and fee APR come from data/v3-stats.json and are shown
- * only while that file is less than 2 hours old. */
+ * Home and the V3 page). 24h volume comes from data/v3-stats.json. Figures older than
+ * 2 hours are shown as delayed. Fee APR is shown only while that file is less than 2 hours old. */
 (function () {
   'use strict';
 
@@ -52,6 +52,12 @@
     if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} min ago`;
     if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
     return `${Math.floor(s / 86400)} d ago`;
+  }
+  // Local date/time of the file's own updatedAt, not the fetch time.
+  function asOfText(ts) {
+    return new Date(ts).toLocaleString('en-US', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    });
   }
 
   // ---------- reads ----------
@@ -170,7 +176,8 @@
     return out;
   }
 
-  // Same checks as the V3 page: wrong schema, chain or factory = unusable.
+  // Same checks as the V3 page: wrong schema, chain, factory or updatedAt = unusable.
+  // updatedAt must be a finite number > 0 and at most 10 minutes ahead of now.
   async function loadStats() {
     try {
       const res = await fetch('data/v3-stats.json', { cache: 'no-cache' });
@@ -207,13 +214,14 @@
 
   function renderPools(pools, stats) {
     const fresh = stats.status === 'ok' && Date.now() - stats.updatedAt <= STATS_MAX_AGE;
+    const delayed = stats.status === 'ok' && !fresh;
     const note = $('v3pNote');
     note.classList.toggle('stale', !fresh);
     note.textContent = fresh
       ? `Liquidity and prices are read live from BNB Chain. 24h volume and fee APR updated ${agoText(stats.updatedAt)}.`
-      : stats.status === 'ok'
-        ? `Liquidity and prices are read live from BNB Chain. 24h volume and fee APR are hidden: they were last updated ${agoText(stats.updatedAt)} and are shown only while less than 2 hours old.`
-        : 'Liquidity and prices are read live from BNB Chain. 24h volume and fee APR are unavailable right now.';
+      : delayed
+        ? `Liquidity and prices are read live from BNB Chain. Figures older than 2 hours are shown as delayed. Last 24h as of ${asOfText(stats.updatedAt)} · delayed, updating. Fee APR is hidden. Fee APR is variable, not guaranteed.`
+        : 'Liquidity and prices are read live from BNB Chain. Data unavailable. 24h volume and fee APR are hidden.';
 
     const body = $('v3pList');
     if (!pools.length) {
@@ -222,6 +230,12 @@
     }
     body.innerHTML = pools.map((p) => {
       const s = fresh ? stats.pools[p.address] : null;
+      const last = delayed ? stats.pools[p.address] : null;
+      const vol = s
+        ? fmtUsd(s.volume24h.usd)
+        : last
+          ? `${esc(fmtUsd(last.volume24h.usd))}<br><small>delayed, updating</small>`
+          : '—';
       const pair = `${p.base} / ${p.quote}`;
       const params = { in: p.base, out: p.quote, fee: String(p.fee) };
       return `<article class="v3p-row">
@@ -233,7 +247,7 @@
         <dl class="v3p-stats">
           <div><dt>Price</dt><dd>${fmtNum(p.price)} <small>${esc(p.quote)}</small></dd></div>
           <div><dt>Liquidity</dt><dd>${fmtUsd(p.tvl)}</dd></div>
-          <div><dt>Volume 24h</dt><dd>${s ? fmtUsd(s.volume24h.usd) : '—'}</dd></div>
+          <div><dt>Volume 24h</dt><dd>${vol}</dd></div>
           <div><dt title="${esc(APR_TITLE)}">Fee APR 24h</dt><dd><span title="${esc(APR_TITLE)}">${s ? aprText(s) : '—'}</span>${lowLiq(s) ? `<span class="v3c-low">${LOW_LIQ_TEXT}</span>` : ''}${s ? `<button type="button" class="v3c-btn v3p-calc" data-v3-calc="${esc(p.address)}" aria-label="Estimate fees for ${esc(pair)} ${feeText(p.fee)}">Calculator</button>` : ''}</dd></div>
         </dl>
         <div class="v3p-go">
