@@ -2336,7 +2336,7 @@
   // Local date/time of the file's updatedAt. Never the fetch time or Date.now() as the data time.
   function statsAsOfWhen() {
     return new Date(state.stats.updatedAt).toLocaleString("en-US", {
-      year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+      year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"
     });
   }
 

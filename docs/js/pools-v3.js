@@ -56,7 +56,7 @@
   // Local date/time of the file's own updatedAt, not the fetch time.
   function asOfText(ts) {
     return new Date(ts).toLocaleString('en-US', {
-      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
     });
   }
 
