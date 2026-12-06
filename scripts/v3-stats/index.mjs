@@ -117,8 +117,23 @@ async function rpcOnce(url, method, params) {
   }
 }
 
+function errorText(err) {
+  return typeof err === "string" ? err : String(err && err.message);
+}
+
+// Block-range and result-size failures only. HTTP 429, "too many requests",
+// and "rate limit" are throttling, so they stay out of this check.
 function isRangeError(error) {
-  return /range|limit|too many|exceed|10000 results|block range|max results/i.test(String(error && error.message));
+  return /block range|range exceed|exceeds? (the )?(max|limit)|limited to \d+ blocks|max(imum)? results|too many results|query returned more than/i.test(errorText(error));
+}
+
+function isRateLimit(err) {
+  const text = errorText(err);
+  return /\b429\b/.test(text) || /too many requests|rate.?limit/i.test(text);
+}
+
+function rateLimitDelayMs(attempt) {
+  return Math.min(4000, 1000 * 2 ** attempt);
 }
 
 // `minHead`: skip an endpoint whose head is behind the block we need, so a lagging
@@ -217,7 +232,8 @@ function logPairs() {
 // The chunk is kept only when their deduped keys match and include every key either
 // endpoint has already returned for this same span. Partial pages are not merged.
 // Each chunk starts on the strongest pair. Range errors still halve the span (minimum
-// 50) and that cap is kept. An unconfirmed chunk throws.
+// 50) and that cap is kept. Rate limits keep the same span, back off, and rotate.
+// An unconfirmed chunk throws.
 async function getLogs(filter, from, to) {
   const out = [];
   const pairs = logPairs();
@@ -263,7 +279,16 @@ async function getLogs(filter, from, to) {
           rpcAt(urlB, "eth_getLogs", params, end)
         ]);
         const rejected = settled.filter((item) => item.status === "rejected").map((item) => item.reason);
-        const rangeErr = rejected.find((error) => isRangeError(error));
+        const rateErr = rejected.find((error) => isRateLimit(error));
+        const rangeErr = rejected.find((error) => isRangeError(error) && !isRateLimit(error));
+        if (rateErr && !rangeErr) {
+          const wait = rateLimitDelayMs(attempt);
+          last = rateErr.message || "rate limit";
+          console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": rate limit, wait " + wait + "ms (" + hostA + ", " + hostB + ")");
+          rotate(false);
+          await sleep(wait);
+          continue;
+        }
         if (rangeErr && chunkSize > 50) {
           const next = Math.max(50, Math.floor(chunkSize / 2));
           const nextEnd = Math.min(start + next - 1, to);
@@ -303,13 +328,17 @@ async function getLogs(filter, from, to) {
       } catch (error) {
         last = error && error.message ? error.message : String(error);
         console.log("getLogs " + span + " retry " + (attempt + 1) + "/" + MAX_CHUNK_ATTEMPTS + ": " + String(last).slice(0, 160));
-        if (isRangeError(error) && chunkSize > 50) {
+        if (isRateLimit(error)) {
+          rotate(false);
+          await sleep(rateLimitDelayMs(attempt));
+        } else if (isRangeError(error) && chunkSize > 50) {
           chunkSize = Math.max(50, Math.floor(chunkSize / 2));
           size = chunkSize;
+          await sleep(200);
         } else {
           rotate(false);
+          await sleep(200);
         }
-        await sleep(200);
       }
     }
     if (!confirmed) {
