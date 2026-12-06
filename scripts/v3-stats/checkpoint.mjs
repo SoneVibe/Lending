@@ -1,11 +1,10 @@
-// Version 2 checkpoint for the V3 stats indexer.
+// Version 3 checkpoint for the V3 stats indexer.
 //
-// The body stores both swap deltas, so the stablecoin output is still there when
-// the stablecoin was not the input. A version 1 file that kept only input amounts
-// fails validation and the caller rebuilds from the factory deployment block.
-// The checksum covers the normalized body. It detects accidental damage, not a
-// malicious writer who can recompute it. The anchor (block number + hash) is
-// checked against the chain by the caller. Any failed check discards the file.
+// Recent swaps are stored as both deltas. Swaps that fall behind the 7-day
+// window are rolled once into all-time aggregates (exact 1e18 stable units).
+// aggregatedThroughBlock stays at or before the replay start, so the 64-block
+// overlap is never added twice. A version 2 file, a bad aggregate, or a bad
+// checksum is discarded and the caller rebuilds from the factory block.
 
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from "node:fs";
@@ -13,16 +12,28 @@ import { dirname } from "node:path";
 import { getAddress } from "ethers";
 import { stableLegs } from "./volume.mjs";
 
-export const VERSION = 2;
+export const VERSION = 3;
 export const CHAIN_ID = 56;
 export const FACTORY = "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0";
 export const DEPLOY = 137120115;
 export const OVERLAP = 64;
 
 const MAX_INT = (1n << 255n) - 1n;
-const BODY_KEYS = ["version", "chainId", "factory", "deployBlock", "cursor", "anchor", "counts", "pools", "swaps"];
+const BODY_KEYS = ["version", "chainId", "factory", "deployBlock", "cursor", "anchor", "counts", "pools", "swaps", "aggregates"];
+const AGG_KEYS = ["aggregatedThroughBlock", "volume1e18", "fees1e18", "swaps", "unpricedSwaps", "unpricedFeesByToken"];
 const POOL_KEYS = ["address", "token0", "token1", "fee", "tickSpacing", "createdBlock"];
 const SWAP_KEYS = ["block", "pool", "tx", "logIndex", "amount0", "amount1", "stable0", "stable1"];
+
+export function emptyAggregates() {
+  return {
+    aggregatedThroughBlock: DEPLOY - 1,
+    volume1e18: "0",
+    fees1e18: "0",
+    swaps: 0,
+    unpricedSwaps: 0,
+    unpricedFeesByToken: {}
+  };
+}
 
 export function emptyState() {
   return {
@@ -34,7 +45,8 @@ export function emptyState() {
     anchor: null,
     counts: { pools: 0, swaps: 0 },
     pools: [],
-    swaps: []
+    swaps: [],
+    aggregates: emptyAggregates()
   };
 }
 
@@ -88,6 +100,8 @@ export function validateState(state) {
   if (!state.counts || unexpected(state.counts, ["pools", "swaps"])) return "bad counts";
   if (state.counts.pools !== state.pools.length || state.counts.swaps !== state.swaps.length) return "count mismatch";
   if (!Array.isArray(state.pools) || !Array.isArray(state.swaps)) return "bad rows";
+  const aggregateReason = validateAggregates(state);
+  if (aggregateReason) return aggregateReason;
 
   const pools = new Map();
   const seenPool = new Set();
@@ -112,6 +126,7 @@ export function validateState(state) {
     const pool = pools.get(String(swap.pool).toLowerCase());
     if (!pool) return "swap pool is not in the checkpoint";
     if (!safeInt(swap.block, pool.createdBlock, state.cursor)) return "bad swap block";
+    if (state.aggregates && swap.block <= state.aggregates.aggregatedThroughBlock) return "swap inside the aggregate";
     if (!safeInt(swap.logIndex, 0, 1_000_000)) return "bad log index";
     if (typeof swap.tx !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(swap.tx)) return "bad swap transaction";
     const id = swap.tx.toLowerCase() + ":" + swap.logIndex;
@@ -129,6 +144,86 @@ export function validateState(state) {
     if (legs.stable0 !== stable0 || legs.stable1 !== stable1) return "stable leg does not match the swap amounts";
   }
   return "";
+}
+
+function validateAggregates(state) {
+  const agg = state.aggregates;
+  if (!agg || unexpected(agg, AGG_KEYS)) return "bad aggregate";
+  if (!safeInt(agg.aggregatedThroughBlock, DEPLOY - 1, state.cursor < DEPLOY ? DEPLOY - 1 : state.cursor)) return "bad aggregate block";
+  if (state.anchor && agg.aggregatedThroughBlock > state.anchor.number) return "aggregate overlaps the replay";
+  if (!state.anchor && agg.aggregatedThroughBlock !== DEPLOY - 1) return "bad aggregate block";
+  const volume = intString(agg.volume1e18, false);
+  const fees = intString(agg.fees1e18, false);
+  if (volume == null || fees == null) return "bad aggregate amount";
+  if (!safeInt(agg.swaps, 0, Number.MAX_SAFE_INTEGER) || !safeInt(agg.unpricedSwaps, 0, Number.MAX_SAFE_INTEGER)) return "bad aggregate count";
+  if (agg.unpricedSwaps > agg.swaps) return "bad aggregate count";
+  if (state.cursor < DEPLOY && (agg.swaps !== 0 || agg.unpricedSwaps !== 0 || volume !== 0n || fees !== 0n)) return "aggregate before deployment";
+  if (!agg.unpricedFeesByToken || typeof agg.unpricedFeesByToken !== "object" || Array.isArray(agg.unpricedFeesByToken)) return "bad aggregate fees";
+  for (const [addr, row] of Object.entries(agg.unpricedFeesByToken)) {
+    if (!address(addr)) return "bad aggregate fee token";
+    if (!row || typeof row !== "object" || Array.isArray(row)) return "bad aggregate fee token";
+    if (intString(row.amount, false) == null) return "bad aggregate fee amount";
+    if (!safeInt(row.decimals, 0, 36)) return "bad aggregate fee decimals";
+  }
+  return "";
+}
+
+// Roll swaps at or before `through` into the all-time aggregates exactly once.
+// `through` must not move backward and must not pass the anchor, so the overlap
+// that rewind() will replay is still stored as rows.
+export function foldAggregates(state, through, quote) {
+  const current = state.aggregates.aggregatedThroughBlock;
+  if (!Number.isSafeInteger(through) || through < current) throw new Error("aggregate cursor moved backward");
+  if (state.anchor && through > state.anchor.number) throw new Error("aggregate cursor overlaps the replay window");
+  let volume = BigInt(state.aggregates.volume1e18);
+  let fees = BigInt(state.aggregates.fees1e18);
+  let swaps = state.aggregates.swaps;
+  let unpricedSwaps = state.aggregates.unpricedSwaps;
+  const feeTokens = new Map();
+  for (const [addr, row] of Object.entries(state.aggregates.unpricedFeesByToken)) {
+    feeTokens.set(getAddress(addr), { amount: BigInt(row.amount), decimals: row.decimals });
+  }
+  const kept = [];
+  for (const swap of state.swaps) {
+    if (swap.block <= current) throw new Error("row is already inside the aggregate");
+    if (swap.block > through) {
+      kept.push(swap);
+      continue;
+    }
+    const quoted = quote(swap);
+    swaps += 1;
+    if (quoted.unpriced) {
+      unpricedSwaps += 1;
+      if (quoted.feeTokenAmount > 0n) {
+        const addr = getAddress(quoted.feeToken);
+        const prev = feeTokens.get(addr) || { amount: 0n, decimals: quoted.feeDecimals };
+        if (prev.decimals !== quoted.feeDecimals) throw new Error("Fee token decimals changed for " + addr);
+        prev.amount += quoted.feeTokenAmount;
+        feeTokens.set(addr, prev);
+      }
+    } else {
+      volume += quoted.volume1e18;
+      fees += quoted.feeUsd1e18;
+    }
+  }
+  const unpricedFeesByToken = {};
+  for (const addr of [...feeTokens.keys()].sort((a, b) => a.localeCompare(b))) {
+    const row = feeTokens.get(addr);
+    unpricedFeesByToken[addr] = { amount: row.amount.toString(), decimals: row.decimals };
+  }
+  return {
+    ...state,
+    swaps: kept,
+    aggregates: {
+      aggregatedThroughBlock: through,
+      volume1e18: volume.toString(),
+      fees1e18: fees.toString(),
+      swaps,
+      unpricedSwaps,
+      unpricedFeesByToken
+    },
+    counts: { pools: state.pools.length, swaps: kept.length }
+  };
 }
 
 function normalize(state) {
@@ -158,8 +253,25 @@ function normalize(state) {
     cursor: state.cursor,
     anchor: state.anchor ? { number: state.anchor.number, hash: state.anchor.hash.toLowerCase() } : null,
     counts: { pools: pools.length, swaps: swaps.length },
+    aggregates: normalizeAggregates(state.aggregates),
     pools,
     swaps
+  };
+}
+
+function normalizeAggregates(agg) {
+  const fees = {};
+  for (const addr of Object.keys(agg.unpricedFeesByToken).sort((a, b) => a.localeCompare(b))) {
+    const row = agg.unpricedFeesByToken[addr];
+    fees[getAddress(addr)] = { amount: BigInt(row.amount).toString(), decimals: row.decimals };
+  }
+  return {
+    aggregatedThroughBlock: agg.aggregatedThroughBlock,
+    volume1e18: BigInt(agg.volume1e18).toString(),
+    fees1e18: BigInt(agg.fees1e18).toString(),
+    swaps: agg.swaps,
+    unpricedSwaps: agg.unpricedSwaps,
+    unpricedFeesByToken: fees
   };
 }
 

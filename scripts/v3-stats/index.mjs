@@ -25,7 +25,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync } fr
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Interface, formatUnits, getAddress, id as topicId } from "ethers";
-import { DEPLOY as FACTORY_DEPLOY_BLOCK, OVERLAP, emptyState, loadCheckpoint, rewind, saveCheckpoint } from "./checkpoint.mjs";
+import { DEPLOY as FACTORY_DEPLOY_BLOCK, OVERLAP, emptyState, loadCheckpoint, rewind, saveCheckpoint, foldAggregates } from "./checkpoint.mjs";
 export { FACTORY_DEPLOY_BLOCK };
 import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken } from "./volume.mjs";
 
@@ -663,12 +663,9 @@ async function main() {
     Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 4_000_000),
     toBlock
   ));
-  // Keep a margin of blocks behind the 7d boundary. The next run replays OVERLAP
-  // blocks and the boundary can move backward by that much; those swaps must still be here.
-  const pruneBefore = Math.max(FACTORY_DEPLOY_BLOCK, fromBlock7d - 5000);
-  state.swaps = state.swaps.filter((swap) => swap.block >= pruneBefore && swap.block <= toBlock);
   state.cursor = toBlock;
   state.anchor = { number: anchor.number, hash: anchor.hash };
+  state.swaps = state.swaps.filter((swap) => swap.block <= toBlock);
   state.counts = { pools: state.pools.length, swaps: state.swaps.length };
 
   // 2. State snapshot at the confirmed block. The block tag is explicit, so this is not "latest".
@@ -688,6 +685,33 @@ async function main() {
       liquidity: BigInt(liquidity), b0: BigInt(b0), b1: BigInt(b1)
     });
   }
+  // Rows stay for the 7d window plus a margin. Older swaps roll into the
+  // all-time aggregates once. The line stays at or before the anchor, so the
+  // overlap rewind replays is never inside the aggregate.
+  const pruneBefore = Math.max(FACTORY_DEPLOY_BLOCK, fromBlock7d - 5000);
+  const through = Math.min(state.anchor.number, pruneBefore - 1);
+  const poolsByAddress = new Map(state.pools.map((pool) => [lc(pool.address), pool]));
+  const decimalsOf = new Map();
+  for (const row of states) {
+    decimalsOf.set(lc(row.token0), row.t0.decimals);
+    decimalsOf.set(lc(row.token1), row.t1.decimals);
+  }
+  const quoteStored = (swap) => {
+    const pool = poolsByAddress.get(lc(swap.pool));
+    if (!pool) throw new Error("Swap pool missing while folding aggregates: " + swap.pool);
+    return quoteSwap({
+      amount0: BigInt(swap.amount0),
+      amount1: BigInt(swap.amount1),
+      token0: pool.token0,
+      token1: pool.token1,
+      decimals0: decimalsOf.get(lc(pool.token0)),
+      decimals1: decimalsOf.get(lc(pool.token1)),
+      fee: pool.fee,
+      ethPrice: null
+    });
+  };
+  state = foldAggregates(state, through, quoteStored);
+  state.counts = { pools: state.pools.length, swaps: state.swaps.length };
   saveCheckpoint(STATE, state);
   markCommit();
   if (toBlock < target) {
@@ -888,14 +912,36 @@ async function main() {
   const fees7Published = totals.swaps7d > 0 && unpriced7 === totals.swaps7d ? null : round(totals.fees7dUsd, 4);
   const lp24Published = totals.swaps24h > 0 && unpriced24 === totals.swaps24h ? null : round(totals.lpFees24hUsd, 4);
   const lp7Published = totals.swaps7d > 0 && unpriced7 === totals.swaps7d ? null : round(totals.lpFees7dUsd, 4);
-  const unpricedFeeTokens = new Map();
-  for (const acc of weekAcc.values()) {
-    for (const [addr, row] of acc.feeTokens) {
-      const prev = unpricedFeeTokens.get(addr) || { amount: 0n, decimals: row.decimals };
-      prev.amount += row.amount;
-      unpricedFeeTokens.set(addr, prev);
+  let historyVolume = BigInt(state.aggregates.volume1e18);
+  let historyFees = BigInt(state.aggregates.fees1e18);
+  let historySwaps = state.aggregates.swaps;
+  let historyUnpriced = state.aggregates.unpricedSwaps;
+  const historyFeesByToken = new Map();
+  for (const [addr, row] of Object.entries(state.aggregates.unpricedFeesByToken)) {
+    historyFeesByToken.set(getAddress(addr), { amount: BigInt(row.amount), decimals: row.decimals });
+  }
+  for (const swap of state.swaps) {
+    if (swap.block > toBlock) continue;
+    const quoted = quoteStored(swap);
+    historySwaps += 1;
+    if (quoted.unpriced) {
+      historyUnpriced += 1;
+      recordUnpricedFee(historyFeesByToken, quoted);
+    } else {
+      historyVolume += quoted.volume1e18;
+      historyFees += quoted.feeUsd1e18;
     }
   }
+  const historyAllUnpriced = historySwaps > 0 && historyUnpriced === historySwaps;
+  const history = {
+    fromBlock: FACTORY_DEPLOY_BLOCK,
+    toBlock,
+    volumeUsd: historyAllUnpriced ? null : round(Number(formatUnits(historyVolume, 18)), 2),
+    feesUsd: historyAllUnpriced ? null : round(Number(formatUnits(historyFees, 18)), 4),
+    swaps: historySwaps,
+    unpricedSwaps: historyUnpriced,
+    unpricedFeesByToken: unpricedFeesByToken(historyFeesByToken)
+  };
   const anyPriced = totals.pricedPools > 0;
   const result = {
     schemaVersion: SCHEMA_VERSION,
@@ -917,9 +963,7 @@ async function main() {
       "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
       "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals."
     ],
-    history: {
-      unpricedFeesByToken: unpricedFeesByToken(unpricedFeeTokens)
-    },
+    history,
     totals: {
       tvlUsd: anyPriced ? round(totals.tvlUsd, 2) : null,
       volume24hUsd: volume24Published,
@@ -974,13 +1018,20 @@ async function main() {
     fees24hUsd: result.totals.fees24hUsd,
     fees7dUsd: result.totals.fees7dUsd,
     tvlUsd: result.totals.tvlUsd,
-    daily7d: result.totals.daily7d
+    daily7d: result.totals.daily7d,
+    history: result.history
   }));
 }
 
 function validate(r) {
   const finiteOrNull = (v) => v === null || (typeof v === "number" && Number.isFinite(v) && v >= 0);
   if (!(r.window.fromBlock <= r.window.toBlock)) throw new Error("Bad window");
+  if (!r.history || r.history.fromBlock !== FACTORY_DEPLOY_BLOCK || r.history.toBlock !== r.window.toBlock) throw new Error("Bad history window");
+  if (!Number.isInteger(r.history.swaps) || r.history.swaps < r.totals.swaps7d) throw new Error("History swaps below the 7d count");
+  if (!Number.isInteger(r.history.unpricedSwaps) || r.history.unpricedSwaps < 0 || r.history.unpricedSwaps > r.history.swaps) throw new Error("Bad history unpriced count");
+  if (!r.history.unpricedFeesByToken || typeof r.history.unpricedFeesByToken !== "object" || Array.isArray(r.history.unpricedFeesByToken)) throw new Error("Bad history fee map");
+  if (typeof r.history.volumeUsd === "number" && typeof r.totals.volume7dUsd === "number" && r.history.volumeUsd + 0.02 < r.totals.volume7dUsd) throw new Error("History volume below the 7d volume");
+  if (typeof r.history.feesUsd === "number" && typeof r.totals.fees7dUsd === "number" && r.history.feesUsd + 0.02 < r.totals.fees7dUsd) throw new Error("History fees below the 7d fees");
   if (!Object.entries(r.totals).every(([key, value]) => key === "daily7d" || finiteOrNull(value))) throw new Error("Bad totals");
   for (const p of r.pools) {
     if (![p.tvlUsd, p.volume24h.usd, p.fees24h.usd, p.fees24h.lpUsd, p.feeApr].every(finiteOrNull)) throw new Error("Bad numbers for pool " + p.address);

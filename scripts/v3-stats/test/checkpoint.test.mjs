@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { ETH, USDT } from "../volume.mjs";
+import { ETH, USDT, quoteSwap } from "../volume.mjs";
 import {
-  DEPLOY, OVERLAP, emptyState, loadCheckpoint, saveCheckpoint, rewind, validateState
+  DEPLOY, OVERLAP, emptyState, loadCheckpoint, saveCheckpoint, rewind, validateState, foldAggregates
 } from "../checkpoint.mjs";
 
 const POOL = "0x60fD05b76425779c134EF7e2A9A8695D957a102e";
@@ -132,6 +132,79 @@ test("rewind replaces the overlap once and does not double-count", () => {
   state.counts.swaps = state.swaps.length;
   assert.equal(validateState(state), "");
   assert.equal(state.swaps.length, 2);
+});
+
+function quoteOf(swap) {
+  return quoteSwap({
+    amount0: BigInt(swap.amount0),
+    amount1: BigInt(swap.amount1),
+    token0: ETH,
+    token1: USDT,
+    decimals0: 18,
+    decimals1: 18,
+    fee: 500,
+    ethPrice: 2100
+  });
+}
+
+test("pruned rows join the all-time aggregate once across two incremental folds", () => {
+  const cursor = DEPLOY + 5000;
+  let state = stateAt(cursor, [swap(DEPLOY + 100, 1), swap(DEPLOY + 200, 2), swap(DEPLOY + 300, 3)]);
+  state = foldAggregates(state, DEPLOY + 150, quoteOf);
+  assert.equal(state.aggregates.swaps, 1);
+  assert.equal(state.aggregates.unpricedSwaps, 0);
+  assert.equal(state.aggregates.volume1e18, (1900n * ONE).toString());
+  assert.equal(state.swaps.length, 2);
+  state = foldAggregates(state, DEPLOY + 250, quoteOf);
+  assert.equal(state.aggregates.swaps, 2);
+  assert.equal(state.aggregates.volume1e18, (3800n * ONE).toString());
+  assert.equal(state.aggregates.fees1e18, (3800n * ONE * 500n / 1000000n).toString());
+  assert.equal(state.swaps.length, 1);
+  assert.equal(state.swaps[0].logIndex, 3);
+  const again = foldAggregates(state, DEPLOY + 250, quoteOf);
+  assert.equal(again.aggregates.swaps, 2);
+  assert.equal(again.aggregates.volume1e18, state.aggregates.volume1e18);
+});
+
+test("the overlap replay does not double-count aggregated swaps", () => {
+  const cursor = DEPLOY + 1000;
+  const anchor = cursor - OVERLAP;
+  const old = swap(DEPLOY + 30, 1);
+  const overlap = swap(cursor, 2);
+  let state = foldAggregates(stateAt(cursor, [old, overlap]), anchor - 1, quoteOf);
+  assert.equal(state.aggregates.swaps, 1);
+  assert.equal(state.swaps.length, 1);
+  assert.equal(state.swaps[0].logIndex, 2);
+  const rewound = rewind(state).state;
+  assert.equal(rewound.aggregates.swaps, 1);
+  assert.equal(rewound.swaps.length, 0);
+  const again = foldAggregates(rewound, anchor - 1, quoteOf);
+  assert.equal(again.aggregates.swaps, 1);
+  assert.equal(again.aggregates.volume1e18, (1900n * ONE).toString());
+  again.swaps.push(overlap);
+  assert.equal(again.aggregates.swaps + again.swaps.length, 2);
+});
+
+test("a tampered aggregate forces a full rebuild", () => {
+  const dir = mkdtempSync(join(tmpdir(), "v3-aggregate-"));
+  const file = join(dir, "checkpoint.json");
+  try {
+    const cursor = DEPLOY + 1000;
+    const state = stateAt(cursor, [swap(DEPLOY + 20, 1)]);
+    saveCheckpoint(file, state);
+    const parsed = JSON.parse(readFileSync(file, "utf8"));
+    parsed.body.aggregates.volume1e18 = "1";
+    writeFileSync(file, JSON.stringify(parsed));
+    const rejected = loadCheckpoint(file);
+    assert.equal(rejected.rebuilt, true);
+    assert.equal(rejected.state.aggregates.swaps, 0);
+    assert.match(rejected.reason, /checksum|aggregate/);
+    const ahead = stateAt(cursor, [swap(DEPLOY + 20, 1)]);
+    ahead.aggregates = { ...ahead.aggregates, aggregatedThroughBlock: ahead.anchor.number + 1 };
+    assert.match(validateState(ahead), /aggregate/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("daily7d self-check still passes", () => {

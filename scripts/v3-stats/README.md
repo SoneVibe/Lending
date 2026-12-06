@@ -35,7 +35,7 @@ Do not commit a checkpoint produced on a laptop. The first checkpoint has to com
 - **Fee APR** = LP fees (24h) × 365 / TVL. Variable, not guaranteed.
 - **daily7d** is one row per UTC day in the 7-day window, oldest first: `{ day, volumeUsd, feesUsd, swaps, unpricedSwaps }`. Days with no swaps are zeros. The rows must sum to the 7-day totals or the file is not written.
 
-## Checkpoint format (version 2)
+## Checkpoint format (version 3)
 
 `checkpoint.json` is `{ checksum, body }`. `checksum` is the SHA-256 of the canonical JSON body. On load the indexer checks:
 
@@ -46,8 +46,11 @@ Do not commit a checkpoint produced on a laptop. The first checkpoint has to com
 - every swap block, pool address, and both amount strings
 - the stablecoin legs match those amounts (so an input-only row, with the stablecoin output dropped, is rejected)
 - the anchor block number is `cursor - 64` (or the block before deployment) and the anchor hash is 32 bytes
+- all-time aggregates: non-negative integer stable-unit strings for volume and fees, swap counts, `unpricedFeesByToken`, and `aggregatedThroughBlock` at or before the anchor so the overlap replay cannot add those swaps again
 
-Any mismatch discards the file and rebuilds from block 137120115. The public JSON is not replaced with a partial window. A version 1 checkpoint that stored only input amounts is not a seed.
+Any mismatch discards the file and rebuilds from block 137120115. The public JSON is not replaced with a partial window. A version 2 checkpoint, which has no all-time aggregates, is not a seed.
+
+`history` on the public file is the all-time total since factory deployment: `fromBlock` 137120115, `toBlock` the snapshot, `volumeUsd`, `feesUsd`, `swaps`, `unpricedSwaps`, and `unpricedFeesByToken`. Per-swap rows are only the 7-day window plus a margin. Older rows are folded into the checkpoint aggregates once.
 
 The anchor hash is confirmed by two endpoints. If the chain disagrees, that is also a full rebuild. The following run replays the 64 blocks after the anchor, so a shallow reorg does not double-count.
 

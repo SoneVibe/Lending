@@ -146,13 +146,15 @@ async function main() {
   const blank = () => ({ base: 0n, feeBase: 0n, eth: 0, priced: 0, unpriced: 0, count: 0, in0: 0n, in1: 0n, fee0: 0n, fee1: 0n });
   const day = blank();
   const week = blank();
+  const all = blank();
   const addresses = [...pools.values()].map((pool) => pool.address);
+  const logFrom = addresses.length ? Math.min(...[...pools.values()].map((pool) => pool.createdBlock)) : FACTORY_DEPLOY_BLOCK;
   for (let i = 0; i < addresses.length; i += 25) {
-    const logs = await getLogs({ address: addresses.slice(i, i + 25), topics: [TOPIC_SWAP] }, fromBlock7d, toBlock);
+    const logs = await getLogs({ address: addresses.slice(i, i + 25), topics: [TOPIC_SWAP] }, logFrom, toBlock);
     for (const log of logs) {
       const pool = pools.get(lc(log.address));
       const block = Number(BigInt(log.blockNumber));
-      if (!pool || block < pool.createdBlock || block < fromBlock7d) continue;
+      if (!pool || block < pool.createdBlock || block < FACTORY_DEPLOY_BLOCK) continue;
       const ev = poolIface.parseLog(log);
       const row = classify(BigInt(ev.args.amount0), BigInt(ev.args.amount1), pool, ethPrice);
       const apply = (acc) => {
@@ -164,7 +166,8 @@ async function main() {
         if (row.unpriced) acc.unpriced += 1;
         else { acc.priced += 1; acc.base += row.volume1e18; acc.feeBase += row.fee1e18; acc.eth += row.ethUsd; }
       };
-      apply(week);
+      apply(all);
+      if (block >= fromBlock7d) apply(week);
       if (block >= fromBlock) apply(day);
     }
   }
@@ -181,7 +184,15 @@ async function main() {
     volume24hUsd: volume(day),
     volume7dUsd: volume(week),
     fees24hUsd: fees(day),
-    fees7dUsd: fees(week)
+    fees7dUsd: fees(week),
+    history: {
+      fromBlock: FACTORY_DEPLOY_BLOCK,
+      toBlock,
+      swaps: all.count,
+      unpricedSwaps: all.unpriced,
+      volumeUsd: volume(all),
+      feesUsd: fees(all)
+    }
   };
   console.log("RECOUNT", JSON.stringify(result));
   const near = (a, b) => Math.abs(a - b) <= 0.01;
@@ -200,7 +211,13 @@ async function main() {
   if (dailyUnpriced !== result.unpriced7d) throw new Error("daily7d unpriced swaps do not add up");
   if (Math.abs(dailyVolume - published.totals.volume7dUsd) > 0.01) throw new Error("daily7d volume does not add up");
   if (Math.abs(dailyFees - published.totals.fees7dUsd) > 0.01) throw new Error("daily7d fees do not add up");
-  console.log("RECOUNT_OK", result.swaps7d, "swaps", result.volume7dUsd, "usd", result.fees7dUsd, "fees");
+  const history = published.history;
+  if (!history || history.fromBlock !== FACTORY_DEPLOY_BLOCK || history.toBlock !== toBlock) throw new Error("history window mismatch");
+  if (result.history.swaps !== history.swaps) throw new Error("history swaps " + result.history.swaps + " != " + history.swaps);
+  if (result.history.unpricedSwaps !== history.unpricedSwaps) throw new Error("history unpriced " + result.history.unpricedSwaps + " != " + history.unpricedSwaps);
+  if (!near(result.history.volumeUsd, history.volumeUsd)) throw new Error("history volume " + result.history.volumeUsd + " != " + history.volumeUsd);
+  if (!near(result.history.feesUsd, history.feesUsd)) throw new Error("history fees " + result.history.feesUsd + " != " + history.feesUsd);
+  console.log("RECOUNT_OK", result.swaps7d, "swaps", result.volume7dUsd, "usd", result.fees7dUsd, "fees", "history", history.swaps, history.volumeUsd, history.feesUsd);
 }
 
 main().catch((error) => {
