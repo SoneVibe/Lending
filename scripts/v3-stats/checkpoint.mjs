@@ -88,6 +88,7 @@ export function validateState(state) {
   if (address(state.factory) !== FACTORY) return "wrong factory";
   if (state.deployBlock !== DEPLOY) return "wrong deploy block";
   if (!safeInt(state.cursor, DEPLOY - 1, Number.MAX_SAFE_INTEGER)) return "bad cursor";
+  if (!Array.isArray(state.pools) || !Array.isArray(state.swaps)) return "bad rows";
   if (state.cursor < DEPLOY) {
     if (state.anchor !== null) return "anchor set before the factory deployment";
     if (state.pools.length || state.swaps.length) return "rows before the factory deployment";
@@ -99,7 +100,6 @@ export function validateState(state) {
   }
   if (!state.counts || unexpected(state.counts, ["pools", "swaps"])) return "bad counts";
   if (state.counts.pools !== state.pools.length || state.counts.swaps !== state.swaps.length) return "count mismatch";
-  if (!Array.isArray(state.pools) || !Array.isArray(state.swaps)) return "bad rows";
   const aggregateReason = validateAggregates(state);
   if (aggregateReason) return aggregateReason;
 
@@ -313,17 +313,22 @@ export function saveCheckpoint(file, state) {
 }
 
 // Drop the overlap (blocks after the anchor) so the next scan can replace it.
-// Pools created in that overlap are dropped with it and discovered again.
+// All-time aggregates stop at or before the anchor, so they are kept as-is.
+// An aggregate that reaches into the overlap cannot be unwound and is rejected.
 export function rewind(state) {
   if (!state.anchor) return { state: emptyState(), scanFrom: DEPLOY };
   const keep = state.anchor.number;
+  if (!state.aggregates || state.aggregates.aggregatedThroughBlock > keep) {
+    throw new Error("aggregate overlaps the replay window");
+  }
   const pools = state.pools.filter((pool) => pool.createdBlock <= keep);
-  const swaps = state.swaps.filter((swap) => swap.block <= keep);
+  const swaps = state.swaps.filter((swap) => swap.block <= keep && swap.block > state.aggregates.aggregatedThroughBlock);
   return {
     state: {
       ...state,
       pools,
       swaps,
+      aggregates: state.aggregates,
       counts: { pools: pools.length, swaps: swaps.length }
     },
     scanFrom: keep + 1

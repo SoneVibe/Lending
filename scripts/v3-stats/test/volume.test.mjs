@@ -120,7 +120,7 @@ test("an unpriced swap increments unpricedSwaps once and is left out of both USD
   assert.equal(zeroPrice.volumeUsd, null);
 });
 
-test("a one-sided swap still uses the stablecoin amount, which may be zero", () => {
+test("a stable leg of zero is unpriced, not priced at zero", () => {
   const zeroStable = quoteSwap({
     amount0: ONE,
     amount1: 0n,
@@ -131,10 +131,19 @@ test("a one-sided swap still uses the stablecoin amount, which may be zero", () 
     fee: 500,
     ethPrice: 2100
   });
-  assert.equal(zeroStable.volumeUsd, 0);
-  assert.equal(zeroStable.unpriced, false);
-  assert.equal(formatUnits(zeroStable.fee0, 18), "0.0005");
-  assert.notEqual(zeroStable.volumeUsd, 2100);
+  assert.equal(zeroStable.unpriced, true);
+  assert.equal(zeroStable.volumeUsd, null);
+  assert.equal(zeroStable.feeUsd, null);
+  assert.notEqual(zeroStable.volumeUsd, 0);
+  assert.notEqual(zeroStable.feeUsd, 0);
+  assert.equal(formatUnits(zeroStable.feeTokenAmount, 18), "0.0005");
+  const row = { swaps: 0, unpricedSwaps: 0, volumeUsd: 0, feesUsd: 0 };
+  row.swaps += 1;
+  if (zeroStable.unpriced) row.unpricedSwaps += 1;
+  else { row.volumeUsd += zeroStable.volumeUsd; row.feesUsd += zeroStable.feeUsd; }
+  assert.equal(row.unpricedSwaps, 1);
+  assert.equal(row.volumeUsd, 0);
+  assert.equal(row.feesUsd, 0);
 });
 
 test("stablecoin decimals are respected and a stablecoin input is counted once", () => {

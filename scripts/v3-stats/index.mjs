@@ -585,7 +585,14 @@ async function main() {
     console.log("Checkpoint cursor", state.cursor, "is ahead of block", target, "; full rebuild");
     state = emptyState();
   }
-  const rewound = state.anchor ? rewind(state) : { state, scanFrom: FACTORY_DEPLOY_BLOCK };
+  let rewound;
+  try {
+    rewound = state.anchor ? rewind(state) : { state, scanFrom: FACTORY_DEPLOY_BLOCK };
+  } catch (error) {
+    console.log((error && error.message ? error.message : error) + "; full rebuild from " + FACTORY_DEPLOY_BLOCK);
+    state = emptyState();
+    rewound = { state, scanFrom: FACTORY_DEPLOY_BLOCK };
+  }
   state = rewound.state;
   const scanFrom = rewound.scanFrom;
   const toBlock = Math.min(target, scanFrom - 1 + step);
