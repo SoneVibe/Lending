@@ -277,7 +277,26 @@
     return literal;
   }
 
-  /* Strict daily7d: 1..8 ascending UTC dates and finite non-negative numbers. */
+  function nonNegativeInt(value) {
+    var literal = nonNegative(value);
+    if (literal == null || !/^\d+$/.test(literal)) return null;
+    return literal;
+  }
+
+  function nextUtcDay(day) {
+    var year = Number(day.slice(0, 4));
+    var month = Number(day.slice(5, 7));
+    var date = Number(day.slice(8, 10));
+    var utc = new Date(Date.UTC(year, month - 1, date + 1));
+    var nextMonth = String(utc.getUTCMonth() + 1);
+    var nextDate = String(utc.getUTCDate());
+    if (nextMonth.length < 2) nextMonth = '0' + nextMonth;
+    if (nextDate.length < 2) nextDate = '0' + nextDate;
+    return utc.getUTCFullYear() + '-' + nextMonth + '-' + nextDate;
+  }
+
+  /* totals.daily7d from the stats file: day, volumeUsd, feesUsd, swaps, unpricedSwaps.
+     A missing or non-numeric field rejects the series. Nothing is filled in as zero. */
   function parseDaily(list) {
     if (!Array.isArray(list) || list.length < 1 || list.length > 8) return null;
     var rows = [];
@@ -285,13 +304,25 @@
     for (var i = 0; i < list.length; i++) {
       var row = list[i];
       if (!row || typeof row !== 'object' || Array.isArray(row) || !validDay(row.day)) return null;
-      if (previous && row.day <= previous) return null;
+      if (previous && row.day !== nextUtcDay(previous)) return null;
+      if (!Object.prototype.hasOwnProperty.call(row, 'volumeUsd') ||
+          !Object.prototype.hasOwnProperty.call(row, 'feesUsd') ||
+          !Object.prototype.hasOwnProperty.call(row, 'swaps') ||
+          !Object.prototype.hasOwnProperty.call(row, 'unpricedSwaps')) return null;
       var volumeUsd = nonNegative(row.volumeUsd);
       var feesUsd = nonNegative(row.feesUsd);
-      var swaps = nonNegative(row.swaps);
-      if (volumeUsd == null || feesUsd == null || swaps == null) return null;
+      var swaps = nonNegativeInt(row.swaps);
+      var unpricedSwaps = nonNegativeInt(row.unpricedSwaps);
+      if (volumeUsd == null || feesUsd == null || swaps == null || unpricedSwaps == null) return null;
+      if (BigInt(unpricedSwaps) > BigInt(swaps)) return null;
       previous = row.day;
-      rows.push({ day: row.day, volumeUsd: volumeUsd, feesUsd: feesUsd, swaps: swaps });
+      rows.push({
+        day: row.day,
+        volumeUsd: volumeUsd,
+        feesUsd: feesUsd,
+        swaps: swaps,
+        unpricedSwaps: unpricedSwaps
+      });
     }
     return rows;
   }
@@ -353,6 +384,10 @@
     if (firstPartial) notes.push('First day is a partial day.');
     if (lastToday) notes.push('Last day is today so far.');
     else if (lastPartial) notes.push('Last day is a partial day.');
+    var unpricedDays = rows.filter(function (row) { return row.unpricedSwaps !== '0'; });
+    if (unpricedDays.length) {
+      notes.push('Unpriced swaps have no USD price and are not included in the volume.');
+    }
     setChartNote(notes.join(' '));
 
     var amounts = rows.map(function (row) { return Number(row.volumeUsd); });
@@ -382,7 +417,7 @@
       var y = top + barArea - barHeight;
       var today = index === count - 1 && lastToday;
       var group = svgEl('g', { class: today ? 'sv-bar today' : 'sv-bar' });
-      var tip = row.day + ': ' + formatUsd(row.volumeUsd) + ' · ' + row.swaps + (row.swaps === '1' ? ' swap' : ' swaps');
+      var tip = row.day + ': ' + formatUsd(row.volumeUsd) + ' · ' + row.swaps + (row.swaps === '1' ? ' swap' : ' swaps') + ' · ' + row.unpricedSwaps + ' unpriced';
       if (index === 0 && firstPartial) tip += ' · partial day';
       if (index === count - 1 && lastToday) tip += ' · today so far';
       else if (index === count - 1 && lastPartial) tip += ' · partial day';
@@ -417,7 +452,7 @@
     if (stale) {
       var old = isStale(data.updatedAt);
       stale.hidden = !old;
-      if (old) stale.textContent = 'Data may be stale';
+      if (old) stale.textContent = 'Delayed, updating';
     }
     setStatus('');
     showBlock('svV3Totals', true);
