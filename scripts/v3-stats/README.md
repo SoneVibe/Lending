@@ -1,30 +1,78 @@
 # SoneVibe V3 stats
 
-Builds `docs/data/v3-stats.json` (TVL, 24h volume, 24h fees, fee APR) from BNB Chain only: no indexer, API or database.
-Run by `.github/workflows/v3-stats.yml` about every 15 minutes.
+Builds `docs/data/v3-stats.json` (TVL, 24h and 7d volume, fees, fee APR, and `totals.daily7d`) from BNB Chain. There is no third-party indexer. `.github/workflows/v3-stats.yml` runs it on the hourly schedule. The first run after a missing or rejected checkpoint scans from factory deployment block 137120115. Later runs rescan the last 64 blocks plus the blocks since the anchor.
+
+The public JSON is written only when that scan has reached the snapshot block. A partial backfill updates `scripts/v3-stats/checkpoint.json` and leaves the previous JSON in place.
 
 ## Run locally
 
 ```sh
 cd scripts/v3-stats
 npm ci
+npm test
 node index.mjs
 ```
 
+Do not commit a checkpoint produced on a laptop. The first checkpoint has to come from the GitHub Actions rebuild.
+
 | Env var | Default | Meaning |
 | --- | --- | --- |
-| `V3_STATS_RPCS` | public BNB Chain RPCs | Comma-separated RPC URLs, tried in order with retries. Set it as a repository secret to use private endpoints. The RPC must support `eth_getLogs` over a few thousand blocks. |
-| `V3_STATS_OUT` | `docs/data/v3-stats.json` | Output file. |
-| `V3_STATS_LOG_RANGE` | `5000` | Max blocks per `eth_getLogs` call (halved automatically on range errors). |
+| `V3_STATS_RPCS` | public BNB Chain RPCs | Comma-separated RPC URLs. Two or more are required, because each `eth_getLogs` chunk is kept only when two endpoints agree. Set it as a repository secret to use private endpoints. Do not put an API key in the repo. NodeReal is not used. |
+| `V3_STATS_OUT` | `docs/data/v3-stats.json` | Public output. Written atomically, and only for a complete snapshot. |
+| `V3_STATS_STATE` | `scripts/v3-stats/checkpoint.json` | Version 2 checkpoint. Not served by GitHub Pages. |
+| `V3_STATS_LOG_RANGE` | `5000` | Max blocks per `eth_getLogs` call. Halved on a real range error. |
+| `V3_STATS_TO_BLOCK` | head minus 3 | Pin the snapshot block. Must be at least the factory deployment block. |
+| `V3_STATS_BLOCK_HASH` | unset | When set, the confirmed hash of the snapshot block must match. |
+| `V3_STATS_STEP` | `5000000` | Max new blocks in one invocation. A run that stops short saves the checkpoint and does not publish. |
 
-## Data rules
+## Volume, fees, and the ETH/USDT price
 
-- **Pools**: `PoolCreated` logs of the factory `0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0`, starting at its deploy block 137120115. Later runs only scan new blocks.
-- **Snapshot**: every value is read at `head - 3` blocks.
-- **TVL**: the token balances held by each pool contract (this includes uncollected fees).
-- **USD prices**, using the same rules as the page: USDT/USDC/BUSD and the other listed stablecoins = $1. WBNB comes from the deepest SoneVibe V3 USDT/WBNB pool, or from the PancakeSwap V2 pair when that pool has no liquidity. Other tokens are priced through a pool against USDT or WBNB. A token with no price gets `null`, never a guess.
-- **24h volume**: the sum of swap input amounts from `Swap` logs, valued at the current on-chain price.
-- **Fees**: volume × fee tier. `lpUsd` subtracts the protocol share (`slot0.feeProtocol`).
-- **Fee APR** = LP fees (24h) × 365 / TVL. It is variable, not guaranteed. The page shows `—` when pool TVL is under $1,000 or there were no swaps, and `>999%` above 999%.
-- **Safety**: on any RPC or validation error the script exits with code 1 and keeps the last good file. The file is written atomically.
-- **Commits**: the workflow commits only when the pool set or a swap count changes, when a USD figure moves more than 1%, or about once an hour, so the page (which treats data older than 2 hours as stale) stays fresh.
+- **Volume** is the stablecoin side of each swap, counted once. Stablecoins are recognized by address (USDT, USDC, BUSD, FDUSD, USD1) and scaled by that token's decimals. Each stablecoin is treated as $1. This is a stablecoin amount, not a claim of literal USD, and it does not use a snapshot or spot price. Past stablecoin volume changes only when the swap set changes. If both tokens are stablecoins, only the input is counted.
+- **No stablecoin leg.** Volume and fee USD are omitted together. The swap is counted once in `daily7d[].unpricedSwaps`. The input-token fee is kept (`history.unpricedFeesByToken` maps the token address to that amount in the token's own units) and is not reported as zero USD.
+- **ETH/USDT spot** `0x60fD05b76425779c134EF7e2A9A8695D957a102e` is used for TVL only, and only when liquidity and `sqrtPriceX96` are non-zero and USDT per ETH is finite and positive. It is not manipulation-proof. It is not used for historical volume or fees. A different snapshot price changes TVL and does not change those figures.
+- **Fees.** The token amount is the input times the pool's `PoolCreated` fee tier, divided by 1,000,000. Fee USD is the stable-leg volume times that same tier, divided by 1,000,000. For 1 ETH in and 1900 USDT out at tier 500, volume is 1900, the fee token is 0.0005 ETH, and fee USD is 0.95. `lpUsd` subtracts the protocol share in `slot0.feeProtocol` at the snapshot.
+- **TVL** is the token balances held by each pool, valued with on-chain prices. WBNB comes from the SoneVibe V3 USDT/WBNB pool, or from PancakeSwap V2 when that pool has no liquidity.
+- **Fee APR** = LP fees (24h) × 365 / TVL. Variable, not guaranteed.
+- **daily7d** is one row per UTC day in the 7-day window, oldest first: `{ day, volumeUsd, feesUsd, swaps, unpricedSwaps }`. Days with no swaps are zeros. The rows must sum to the 7-day totals or the file is not written.
+
+## Checkpoint format (version 2)
+
+`checkpoint.json` is `{ checksum, body }`. `checksum` is the SHA-256 of the canonical JSON body. On load the indexer checks:
+
+- version 2, chain 56, factory, and deploy block 137120115
+- the checksum
+- `counts.pools` and `counts.swaps`
+- every pool address, fee, tick spacing, and created block
+- every swap block, pool address, and both amount strings
+- the stablecoin legs match those amounts (so an input-only row, with the stablecoin output dropped, is rejected)
+- the anchor block number is `cursor - 64` (or the block before deployment) and the anchor hash is 32 bytes
+
+Any mismatch discards the file and rebuilds from block 137120115. The public JSON is not replaced with a partial window. A version 1 checkpoint that stored only input amounts is not a seed.
+
+The anchor hash is confirmed by two endpoints. If the chain disagrees, that is also a full rebuild. The following run replays the 64 blocks after the anchor, so a shallow reorg does not double-count.
+
+## Manual rebuild
+
+Use this when the checkpoint is missing, rejected, or no longer matches the chain. Run it from GitHub Actions, not from a laptop commit. The workflow already does it: with no valid checkpoint, `node index.mjs` scans from block 137120115 and writes the JSON only after the snapshot block is reached.
+
+To reproduce one block, including the acceptance block 137675285:
+
+```sh
+cd scripts/v3-stats
+npm ci --ignore-scripts --no-audit --no-fund
+npm test
+work=$(mktemp -d)
+export V3_STATS_STATE="$work/checkpoint.json"
+export V3_STATS_OUT="$work/v3-stats.json"
+export V3_STATS_TO_BLOCK=137675285
+export V3_STATS_BLOCK_HASH=0x162bf26c8337a5dd6beb454abccff913e6a24c24cd2169657b10a04c16ab1316
+node index.mjs
+node index.mjs
+node recount.mjs "$V3_STATS_OUT"
+```
+
+The first command is the full rebuild. The second is the incremental run at the same block: it replays the 64-block overlap and must print the same totals. `recount.mjs` reads the logs again, does not open the checkpoint, and checks the counts, the USD figures, and that `daily7d` sums to the 7-day totals.
+
+At block 137675285 the swap counts are 3 pools, 1598 swaps in 7 days, and 312 swaps in 24 hours. $9,588.02 is the previous input-times-spot volume at that block. It is not the target under the stablecoin rule.
+
+If a run stops early (`V3_STATS_STEP`), it prints `BACKFILL` and does not touch the public file. Run it again with the same `V3_STATS_STATE` and no `--rebuild` flag is required: an invalid checkpoint rebuilds by itself. Leave `V3_STATS_TO_BLOCK` unset to follow the chain head.

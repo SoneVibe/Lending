@@ -1,0 +1,219 @@
+// Version 2 checkpoint for the V3 stats indexer.
+//
+// The body stores both swap deltas, so the stablecoin output is still there when
+// the stablecoin was not the input. A version 1 file that kept only input amounts
+// fails validation and the caller rebuilds from the factory deployment block.
+// The checksum covers the normalized body. It detects accidental damage, not a
+// malicious writer who can recompute it. The anchor (block number + hash) is
+// checked against the chain by the caller. Any failed check discards the file.
+
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from "node:fs";
+import { dirname } from "node:path";
+import { getAddress } from "ethers";
+import { stableLegs } from "./volume.mjs";
+
+export const VERSION = 2;
+export const CHAIN_ID = 56;
+export const FACTORY = "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0";
+export const DEPLOY = 137120115;
+export const OVERLAP = 64;
+
+const MAX_INT = (1n << 255n) - 1n;
+const BODY_KEYS = ["version", "chainId", "factory", "deployBlock", "cursor", "anchor", "counts", "pools", "swaps"];
+const POOL_KEYS = ["address", "token0", "token1", "fee", "tickSpacing", "createdBlock"];
+const SWAP_KEYS = ["block", "pool", "tx", "logIndex", "amount0", "amount1", "stable0", "stable1"];
+
+export function emptyState() {
+  return {
+    version: VERSION,
+    chainId: CHAIN_ID,
+    factory: FACTORY,
+    deployBlock: DEPLOY,
+    cursor: DEPLOY - 1,
+    anchor: null,
+    counts: { pools: 0, swaps: 0 },
+    pools: [],
+    swaps: []
+  };
+}
+
+function unexpected(obj, keys) {
+  if (!obj || typeof obj !== "object" || Array.isArray(obj)) return "not an object";
+  const extra = Object.keys(obj).filter((key) => !keys.includes(key));
+  return extra.length ? "unexpected field " + extra[0] : "";
+}
+
+function address(value) {
+  try { return getAddress(value); }
+  catch { return ""; }
+}
+
+function intString(value, signed) {
+  if (typeof value !== "string") return null;
+  const pattern = signed ? /^-?(0|[1-9]\d*)$/ : /^(0|[1-9]\d*)$/;
+  if (!pattern.test(value)) return null;
+  if (value === "-0") return null;
+  try {
+    const n = BigInt(value);
+    if (n > MAX_INT || n < -MAX_INT) return null;
+    return n;
+  } catch {
+    return null;
+  }
+}
+
+function safeInt(value, min, max) {
+  return Number.isSafeInteger(value) && value >= min && value <= max;
+}
+
+// Returns "" when the in-memory state is valid, otherwise a short reason.
+export function validateState(state) {
+  const extra = unexpected(state, BODY_KEYS);
+  if (extra) return extra;
+  if (state.version !== VERSION) return "unsupported checkpoint version";
+  if (state.chainId !== CHAIN_ID) return "wrong chain";
+  if (address(state.factory) !== FACTORY) return "wrong factory";
+  if (state.deployBlock !== DEPLOY) return "wrong deploy block";
+  if (!safeInt(state.cursor, DEPLOY - 1, Number.MAX_SAFE_INTEGER)) return "bad cursor";
+  if (state.cursor < DEPLOY) {
+    if (state.anchor !== null) return "anchor set before the factory deployment";
+    if (state.pools.length || state.swaps.length) return "rows before the factory deployment";
+  } else {
+    if (!state.anchor || unexpected(state.anchor, ["number", "hash"])) return "bad anchor";
+    const anchorBlock = Math.max(DEPLOY - 1, state.cursor - OVERLAP);
+    if (!safeInt(state.anchor.number, DEPLOY - 1, state.cursor) || state.anchor.number !== anchorBlock) return "bad anchor block";
+    if (typeof state.anchor.hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(state.anchor.hash)) return "bad anchor hash";
+  }
+  if (!state.counts || unexpected(state.counts, ["pools", "swaps"])) return "bad counts";
+  if (state.counts.pools !== state.pools.length || state.counts.swaps !== state.swaps.length) return "count mismatch";
+  if (!Array.isArray(state.pools) || !Array.isArray(state.swaps)) return "bad rows";
+
+  const pools = new Map();
+  const seenPool = new Set();
+  for (const pool of state.pools) {
+    if (unexpected(pool, POOL_KEYS)) return "bad pool field";
+    const poolAddress = address(pool.address);
+    const token0 = address(pool.token0);
+    const token1 = address(pool.token1);
+    if (!poolAddress || !token0 || !token1 || poolAddress === token0 || token0 === token1) return "bad pool address";
+    if (seenPool.has(poolAddress.toLowerCase())) return "duplicate pool";
+    seenPool.add(poolAddress.toLowerCase());
+    if (!safeInt(pool.fee, 1, 999999)) return "bad pool fee";
+    if (!safeInt(pool.tickSpacing, -8388607, 8388607) || pool.tickSpacing === 0) return "bad tick spacing";
+    if (!safeInt(pool.createdBlock, DEPLOY, state.cursor)) return "bad pool block";
+    if (state.anchor && pool.createdBlock > state.cursor) return "pool after cursor";
+    pools.set(poolAddress.toLowerCase(), { ...pool, address: poolAddress, token0, token1 });
+  }
+
+  const seenLog = new Set();
+  for (const swap of state.swaps) {
+    if (unexpected(swap, SWAP_KEYS)) return "bad swap field";
+    const pool = pools.get(String(swap.pool).toLowerCase());
+    if (!pool) return "swap pool is not in the checkpoint";
+    if (!safeInt(swap.block, pool.createdBlock, state.cursor)) return "bad swap block";
+    if (!safeInt(swap.logIndex, 0, 1_000_000)) return "bad log index";
+    if (typeof swap.tx !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(swap.tx)) return "bad swap transaction";
+    const id = swap.tx.toLowerCase() + ":" + swap.logIndex;
+    if (seenLog.has(id)) return "duplicate swap";
+    seenLog.add(id);
+    const amount0 = intString(swap.amount0, true);
+    const amount1 = intString(swap.amount1, true);
+    const stable0 = intString(swap.stable0, false);
+    const stable1 = intString(swap.stable1, false);
+    if (amount0 == null || amount1 == null) return "bad swap amount";
+    if (stable0 == null || stable1 == null) return "bad stable amount";
+    let legs;
+    try { legs = stableLegs(amount0, amount1, pool.token0, pool.token1); }
+    catch { return "bad swap amount"; }
+    if (legs.stable0 !== stable0 || legs.stable1 !== stable1) return "stable leg does not match the swap amounts";
+  }
+  return "";
+}
+
+function normalize(state) {
+  const pools = state.pools.map((pool) => ({
+    address: getAddress(pool.address),
+    token0: getAddress(pool.token0),
+    token1: getAddress(pool.token1),
+    fee: pool.fee,
+    tickSpacing: pool.tickSpacing,
+    createdBlock: pool.createdBlock
+  })).sort((a, b) => a.createdBlock - b.createdBlock || a.address.localeCompare(b.address));
+  const swaps = state.swaps.map((swap) => ({
+    block: swap.block,
+    pool: getAddress(swap.pool),
+    tx: swap.tx.toLowerCase(),
+    logIndex: swap.logIndex,
+    amount0: BigInt(swap.amount0).toString(),
+    amount1: BigInt(swap.amount1).toString(),
+    stable0: BigInt(swap.stable0).toString(),
+    stable1: BigInt(swap.stable1).toString()
+  })).sort((a, b) => a.block - b.block || a.logIndex - b.logIndex || a.tx.localeCompare(b.tx));
+  return {
+    version: VERSION,
+    chainId: CHAIN_ID,
+    factory: FACTORY,
+    deployBlock: DEPLOY,
+    cursor: state.cursor,
+    anchor: state.anchor ? { number: state.anchor.number, hash: state.anchor.hash.toLowerCase() } : null,
+    counts: { pools: pools.length, swaps: swaps.length },
+    pools,
+    swaps
+  };
+}
+
+function checksumOf(body) {
+  return createHash("sha256").update(JSON.stringify(body)).digest("hex");
+}
+
+export function loadCheckpoint(file) {
+  if (!existsSync(file)) return { state: emptyState(), rebuilt: true, reason: "no checkpoint" };
+  let parsed;
+  try { parsed = JSON.parse(readFileSync(file, "utf8")); }
+  catch { return { state: emptyState(), rebuilt: true, reason: "checkpoint is not JSON" }; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { state: emptyState(), rebuilt: true, reason: "checkpoint envelope is not an object" };
+  }
+  const extra = unexpected(parsed, ["checksum", "body"]);
+  if (extra) return { state: emptyState(), rebuilt: true, reason: extra };
+  if (typeof parsed.checksum !== "string" || !/^[0-9a-f]{64}$/.test(parsed.checksum)) {
+    return { state: emptyState(), rebuilt: true, reason: "bad checksum" };
+  }
+  const reason = validateState(parsed.body);
+  if (reason) return { state: emptyState(), rebuilt: true, reason };
+  const body = normalize(parsed.body);
+  if (checksumOf(body) !== parsed.checksum) {
+    return { state: emptyState(), rebuilt: true, reason: "checksum mismatch" };
+  }
+  return { state: body, rebuilt: false, reason: "" };
+}
+
+export function saveCheckpoint(file, state) {
+  const reason = validateState(state);
+  if (reason) throw new Error("Refusing to save an invalid checkpoint: " + reason);
+  const body = normalize(state);
+  const payload = JSON.stringify({ checksum: checksumOf(body), body }, null, 2) + "\n";
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = file + ".tmp";
+  writeFileSync(tmp, payload);
+  renameSync(tmp, file);
+}
+
+// Drop the overlap (blocks after the anchor) so the next scan can replace it.
+// Pools created in that overlap are dropped with it and discovered again.
+export function rewind(state) {
+  if (!state.anchor) return { state: emptyState(), scanFrom: DEPLOY };
+  const keep = state.anchor.number;
+  const pools = state.pools.filter((pool) => pool.createdBlock <= keep);
+  const swaps = state.swaps.filter((swap) => swap.block <= keep);
+  return {
+    state: {
+      ...state,
+      pools,
+      swaps,
+      counts: { pools: pools.length, swaps: swaps.length }
+    },
+    scanFrom: keep + 1
+  };
+}

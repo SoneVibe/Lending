@@ -1,40 +1,41 @@
 // SoneVibe V3 stats builder.
 //
 // Reads BNB Chain directly (no third-party indexer) and writes docs/data/v3-stats.json:
-// pools from factory PoolCreated logs, TVL from pool token balances, and 24h volume / fees
-// from pool Swap logs. totals.daily7d splits the 7d window into UTC days for the analytics chart.
-// An eth_getLogs chunk is kept only when two endpoints return the
-// same logs. Any error aborts the run before the output is written, so the last good
-// file is kept and nothing partial or invented is ever published.
+// pools from factory PoolCreated logs, TVL from pool token balances, and 24h / 7d volume
+// and fees from pool Swap logs. totals.daily7d splits the 7d window into UTC days.
+// Volume is the stablecoin side of each swap, counted once. Fees are the input amount
+// times the PoolCreated fee tier. A version 2 checkpoint stores both swap deltas so the
+// next run only rescans the overlap plus new blocks. An eth_getLogs chunk is kept only
+// when two endpoints return the same logs. Any error aborts before the output is written.
+// A checkpoint that fails validation is discarded and the run rebuilds from factory
+// deployment. The public file is written only when the scan has reached the snapshot
+// block, so a partial backfill never replaces it.
 //
 // Env:
 //   V3_STATS_RPCS        comma-separated BNB Chain RPC URLs (two or more; rotated for calls)
 //   V3_STATS_OUT         output path (default: ../../docs/data/v3-stats.json)
+//   V3_STATS_STATE       checkpoint path (default: ./checkpoint.json)
 //   V3_STATS_LOG_RANGE   max blocks per eth_getLogs call (default: 5000)
-//   GITHUB_OUTPUT        when set, "commit=true|false" is appended for the workflow
+//   V3_STATS_TO_BLOCK    snapshot block (default: head minus 3 confirmations)
+//   V3_STATS_BLOCK_HASH  required hash of that block, when set
+//   V3_STATS_STEP        max new blocks in one run (default: 5000000)
+//   GITHUB_OUTPUT        when set, "commit=true" is appended after a checkpoint is saved
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Interface, formatUnits, getAddress, id as topicId } from "ethers";
+import { DEPLOY as FACTORY_DEPLOY_BLOCK, OVERLAP, emptyState, loadCheckpoint, rewind, saveCheckpoint } from "./checkpoint.mjs";
+export { FACTORY_DEPLOY_BLOCK };
+import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken } from "./volume.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_VERSION = 1;
 const CHAIN_ID = 56;
-const FACTORY = "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0";
+export const FACTORY = "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0";
 // Block of the factory deployment tx 0x2f5d63de…7c89 (OwnerChanged + FeeAmountEnabled logs).
-const FACTORY_DEPLOY_BLOCK = 137120115;
 const WBNB = "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c";
-const USDT = "0x55d398326f99059fF775485246999027B3197955";
 const PCS_V2_FACTORY = "0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73";
-// Same list as docs/js/v3.js: stablecoins counted as $1, matched by address only.
-const STABLES = [
-  "0x55d398326f99059ff775485246999027b3197955", // USDT
-  "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", // USDC
-  "0xe9e7cea3dedca5984780bafc599bd69add087d56", // BUSD
-  "0xc5f0f7b66764f6ec8c8dff7ba683102295e16409", // FDUSD
-  "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d"  // USD1
-];
 const DEFAULT_RPCS = [
   "https://bsc.publicnode.com",
   "https://bsc-rpc.publicnode.com",
@@ -54,8 +55,16 @@ const REFRESH_SECONDS = 55 * 60;
 const RPCS = [...new Set((process.env.V3_STATS_RPCS || DEFAULT_RPCS.join(","))
   .split(",").map((s) => s.trim()).filter(Boolean))];
 const OUT = resolve(process.env.V3_STATS_OUT || resolve(HERE, "../../docs/data/v3-stats.json"));
+const STATE = resolve(process.env.V3_STATS_STATE || resolve(HERE, "checkpoint.json"));
 const MAX_RANGE = Math.max(50, Number(process.env.V3_STATS_LOG_RANGE) || 5000);
 const MAX_CHUNK_ATTEMPTS = 8;
+
+function integerEnv(name, fallback, min, max) {
+  if (process.env[name] == null || process.env[name] === "") return fallback;
+  const n = Number(process.env[name]);
+  if (!Number.isSafeInteger(n) || n < min || n > max) throw new Error("Invalid " + name);
+  return n;
+}
 
 const factoryIface = new Interface([
   "event PoolCreated(address indexed token0, address indexed token1, uint24 indexed fee, int24 tickSpacing, address pool)",
@@ -151,7 +160,7 @@ async function rpcAt(url, method, params, minHead) {
   return rpcOnce(url, method, params);
 }
 
-async function rpc(method, params, minHead) {
+export async function rpc(method, params, minHead) {
   let last;
   for (let attempt = 0; attempt < RPCS.length * 3; attempt++) {
     const url = RPCS[rpcIndex % RPCS.length];
@@ -240,11 +249,11 @@ function logPairs() {
 // Each chunk starts on the strongest pair. Range errors still halve the span (minimum
 // 50) and that cap is kept. Rate limits keep the same span, back off, and rotate.
 // An unconfirmed chunk throws.
-async function getLogs(filter, from, to) {
+export async function getLogs(filter, from, to, initialRange) {
   const out = [];
   const pairs = logPairs();
   const preferred = Math.max(1, pairs.filter((p) => p.penalty === 0).length || pairs.length);
-  let size = MAX_RANGE;
+  let size = initialRange || MAX_RANGE;
   let start = from;
   while (start <= to) {
     let chunkSize = size;
@@ -362,18 +371,67 @@ async function blockAt(n) {
   const hit = blockTimeCache.get(n);
   if (hit) return hit;
   const b = await rpc("eth_getBlockByNumber", ["0x" + n.toString(16), false], n);
-  if (!b) throw new Error("Block " + n + " not found");
-  const row = { number: n, timestamp: Number(BigInt(b.timestamp)) };
+  if (!b || !b.hash) throw new Error("Block " + n + " not found");
+  const row = { number: n, timestamp: Number(BigInt(b.timestamp)), hash: String(b.hash).toLowerCase(), confirmed: false };
+  if (!Number.isSafeInteger(row.timestamp)) throw new Error("Block " + n + " has a bad timestamp");
   blockTimeCache.set(n, row);
   return row;
 }
 
+// Snapshot and anchor headers are kept only when two endpoints return the same hash.
+export async function confirmedHeader(n) {
+  const hit = blockTimeCache.get(n);
+  if (hit && hit.confirmed) return hit;
+  const pairs = logPairs();
+  let last = "no attempt";
+  const attempts = Math.min(Math.max(pairs.length, 1), 4);
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const pair = pairs[attempt % pairs.length];
+    const urlA = RPCS[pair.i];
+    const urlB = RPCS[pair.j];
+    try {
+      const params = ["0x" + n.toString(16), false];
+      const [a, b] = await Promise.all([
+        rpcAt(urlA, "eth_getBlockByNumber", params, n),
+        rpcAt(urlB, "eth_getBlockByNumber", params, n)
+      ]);
+      if (!a || !b || !a.hash || !b.hash) {
+        last = "missing header";
+        continue;
+      }
+      if (String(a.hash).toLowerCase() !== String(b.hash).toLowerCase() || a.timestamp !== b.timestamp) {
+        last = "header mismatch " + endpointHost(urlA) + " vs " + endpointHost(urlB);
+        continue;
+      }
+      const row = {
+        number: n,
+        timestamp: Number(BigInt(a.timestamp)),
+        hash: String(a.hash).toLowerCase(),
+        confirmed: true
+      };
+      if (!Number.isSafeInteger(row.timestamp)) throw new Error("Block " + n + " has a bad timestamp");
+      blockTimeCache.set(n, row);
+      return row;
+    } catch (error) {
+      last = error && error.message ? error.message : String(error);
+    }
+  }
+  throw new Error("Block " + n + " header not confirmed: " + last);
+}
+
 // First block with timestamp >= ts, searched between lo and hi.
-async function firstBlockAfter(ts, lo, hi) {
+// The chosen block and its predecessor are confirmed by two endpoints.
+export async function firstBlockAfter(ts, lo, hi) {
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
     if ((await blockAt(mid)).timestamp >= ts) hi = mid;
     else lo = mid + 1;
+  }
+  const chosen = await confirmedHeader(lo);
+  if (chosen.timestamp < ts) throw new Error("Window boundary " + lo + " is before " + ts);
+  if (lo > FACTORY_DEPLOY_BLOCK) {
+    const prev = await confirmedHeader(lo - 1);
+    if (prev.timestamp >= ts) throw new Error("Window boundary " + lo + " is not the first block at or after " + ts);
   }
   return lo;
 }
@@ -467,37 +525,93 @@ async function tokenMeta(address, blockTag) {
   return meta;
 }
 
-// token1 per token0 as a float, from slot0.sqrtPriceX96.
-function spotPrice(sqrtPriceX96, d0, d1) {
-  const s = Number(sqrtPriceX96) / 2 ** 96;
-  return s * s * 10 ** (d0 - d1);
-}
-
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+function markCommit() {
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "commit=true\n");
+}
+
+function blankAcc() {
+  return { in0: 0n, in1: 0n, base: 0n, feeBase: 0n, lpBase: 0n, priced: 0, unpriced: 0, feeTokens: new Map(), count: 0 };
+}
+
+function addQuote(acc, quote, feeProtocol) {
+  acc.in0 += quote.in0;
+  acc.in1 += quote.in1;
+  acc.count += 1;
+  if (quote.unpriced) {
+    acc.unpriced += 1;
+    recordUnpricedFee(acc.feeTokens, quote);
+    return;
+  }
+  acc.priced += 1;
+  acc.base += quote.volume1e18;
+  acc.feeBase += quote.feeUsd1e18;
+  const feeToken = quote.feeTokenAmount;
+  const fp = quote.inputSide === 0 ? feeProtocol % 16 : feeProtocol >> 4;
+  const lpToken = fp && feeToken > 0n ? feeToken - feeToken / BigInt(fp) : feeToken;
+  acc.lpBase += feeToken === 0n ? 0n : quote.feeUsd1e18 * lpToken / feeToken;
+}
+
+function pricedUsd(base, pricedCount) {
+  if (pricedCount === 0) return 0;
+  const n = Number(formatUnits(base, 18));
+  if (!Number.isFinite(n) || n < 0) throw new Error("Bad USD total");
+  return n;
+}
+
 async function main() {
+  if (STATE === OUT) throw new Error("Checkpoint and public output must be different files");
   const chainId = Number(BigInt(await rpc("eth_chainId", [])));
   if (chainId !== CHAIN_ID) throw new Error("Wrong chain: " + chainId);
   const head = Number(BigInt(await rpc("eth_blockNumber", [])));
-  const toBlock = head - CONFIRMATIONS;
-  const tag = "0x" + toBlock.toString(16);
-  const end = await blockAt(toBlock);
-  console.log("Snapshot block", toBlock, new Date(end.timestamp * 1000).toISOString());
+  const safeHead = head - CONFIRMATIONS;
+  if (safeHead < FACTORY_DEPLOY_BLOCK) throw new Error("Chain head is before the factory deployment");
+  const target = integerEnv("V3_STATS_TO_BLOCK", safeHead, FACTORY_DEPLOY_BLOCK, head);
+  const step = integerEnv("V3_STATS_STEP", 5_000_000, OVERLAP + 1, 10_000_000);
 
-  // 1. Pools: previous list + incremental PoolCreated scan.
-  const prev = readPrevious();
-  const known = new Map();
-  let scanFrom = FACTORY_DEPLOY_BLOCK;
-  if (prev) {
-    prev.pools.forEach((p) => known.set(lc(p.address), {
-      address: p.address, token0: p.token0.address, token1: p.token1.address, fee: p.fee,
-      tickSpacing: p.tickSpacing, createdBlock: p.createdBlock
-    }));
-    scanFrom = prev.discovery.scannedToBlock + 1;
+  let loaded = loadCheckpoint(STATE);
+  if (loaded.rebuilt) console.log("Full rebuild from block", FACTORY_DEPLOY_BLOCK, "(" + loaded.reason + ")");
+  let state = loaded.state;
+  if (state.anchor) {
+    const header = await confirmedHeader(state.anchor.number);
+    if (header.hash !== state.anchor.hash.toLowerCase()) {
+      console.log("Anchor mismatch at block", state.anchor.number, "; full rebuild from", FACTORY_DEPLOY_BLOCK);
+      state = emptyState();
+    }
   }
-  const factoryLogs = scanFrom <= toBlock
-    ? await getLogs({ address: FACTORY, topics: [[TOPIC_POOL_CREATED, TOPIC_FEE_ENABLED]] }, scanFrom, toBlock)
+  if (state.cursor > target) {
+    console.log("Checkpoint cursor", state.cursor, "is ahead of block", target, "; full rebuild");
+    state = emptyState();
+  }
+  const rewound = state.anchor ? rewind(state) : { state, scanFrom: FACTORY_DEPLOY_BLOCK };
+  state = rewound.state;
+  const scanFrom = rewound.scanFrom;
+  const toBlock = Math.min(target, scanFrom - 1 + step);
+  const end = await confirmedHeader(toBlock);
+  if (process.env.V3_STATS_BLOCK_HASH && end.hash !== process.env.V3_STATS_BLOCK_HASH.toLowerCase()) {
+    throw new Error("Block " + toBlock + " hash " + end.hash + " != " + process.env.V3_STATS_BLOCK_HASH);
+  }
+  console.log("Snapshot block", toBlock, end.hash, new Date(end.timestamp * 1000).toISOString());
+
+  // 1. Pools already in the checkpoint. A cold start can take pool addresses from the
+  // previous public file so the factory scan is only the new blocks. Swap amounts are
+  // never copied from that file; they come from logs or from the version 2 checkpoint.
+  const prevPools = readPrevious();
+  const known = new Map(state.pools.map((p) => [lc(p.address), p]));
+  let factoryFrom = scanFrom;
+  if (!state.pools.length && prevPools && Number.isInteger(prevPools.discovery.scannedToBlock)) {
+    for (const p of prevPools.pools) {
+      known.set(lc(p.address), {
+        address: getAddress(p.address), token0: getAddress(p.token0.address), token1: getAddress(p.token1.address),
+        fee: p.fee, tickSpacing: p.tickSpacing, createdBlock: p.createdBlock
+      });
+    }
+    factoryFrom = Math.max(scanFrom, prevPools.discovery.scannedToBlock + 1);
+  }
+  const factoryLogs = factoryFrom <= toBlock
+    ? await getLogs({ address: FACTORY, topics: [[TOPIC_POOL_CREATED, TOPIC_FEE_ENABLED]] }, factoryFrom, toBlock, 20000)
     : [];
   for (const log of factoryLogs) {
     if (log.topics[0] !== TOPIC_POOL_CREATED) continue;
@@ -507,13 +621,60 @@ async function main() {
       fee: Number(ev.args.fee), tickSpacing: Number(ev.args.tickSpacing), createdBlock: Number(BigInt(log.blockNumber))
     });
   }
-  const pools = [...known.values()].sort((a, b) => a.createdBlock - b.createdBlock);
-  if (prev && prev.pools.length > pools.length) throw new Error("Pool list shrank; refusing to write.");
-  console.log("Pools:", pools.length, "(scanned", scanFrom, "→", toBlock + ")");
+  state.pools = [...known.values()].sort((a, b) => a.createdBlock - b.createdBlock || a.address.localeCompare(b.address));
+  console.log("Pools:", state.pools.length, "(factory", factoryFrom, "→", toBlock + ", swaps from", scanFrom + ")");
 
-  // 2. State snapshot at toBlock (read first: public nodes only keep recent state).
+  const seen = new Set(state.swaps.map((swap) => swap.tx.toLowerCase() + ":" + swap.logIndex));
+  if (state.pools.length && scanFrom <= toBlock) {
+    for (let i = 0; i < state.pools.length; i += 25) {
+      const group = state.pools.slice(i, i + 25);
+      const from = Math.max(scanFrom, Math.min(...group.map((p) => p.createdBlock)));
+      const logs = await getLogs({ address: group.map((p) => p.address), topics: [TOPIC_SWAP] }, from, toBlock);
+      for (const log of logs) {
+        const pool = known.get(lc(log.address));
+        const block = Number(BigInt(log.blockNumber));
+        if (!pool || block < pool.createdBlock || block < scanFrom || block > toBlock) continue;
+        const ev = poolIface.parseLog(log);
+        const amount0 = BigInt(ev.args.amount0);
+        const amount1 = BigInt(ev.args.amount1);
+        if (amount0 === 0n || amount1 === 0n) {
+          console.log("one-sided swap", block, pool.address, amount0.toString(), amount1.toString());
+        }
+        const legs = stableLegs(amount0, amount1, pool.token0, pool.token1);
+        const tx = String(log.transactionHash).toLowerCase();
+        const logIndex = Number(BigInt(log.logIndex));
+        const id = tx + ":" + logIndex;
+        if (seen.has(id)) throw new Error("Duplicate swap " + id);
+        seen.add(id);
+        state.swaps.push({
+          block, pool: pool.address, tx, logIndex,
+          amount0: amount0.toString(), amount1: amount1.toString(),
+          stable0: legs.stable0.toString(), stable1: legs.stable1.toString()
+        });
+      }
+    }
+  }
+
+  const anchorNumber = Math.max(FACTORY_DEPLOY_BLOCK - 1, toBlock - OVERLAP);
+  const anchor = await confirmedHeader(anchorNumber);
+  if ((await confirmedHeader(toBlock)).hash !== end.hash) throw new Error("Snapshot block changed during the scan");
+  const fromBlock7d = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(
+    end.timestamp - WINDOW_7D_SECONDS,
+    Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 4_000_000),
+    toBlock
+  ));
+  // Keep a margin of blocks behind the 7d boundary. The next run replays OVERLAP
+  // blocks and the boundary can move backward by that much; those swaps must still be here.
+  const pruneBefore = Math.max(FACTORY_DEPLOY_BLOCK, fromBlock7d - 5000);
+  state.swaps = state.swaps.filter((swap) => swap.block >= pruneBefore && swap.block <= toBlock);
+  state.cursor = toBlock;
+  state.anchor = { number: anchor.number, hash: anchor.hash };
+  state.counts = { pools: state.pools.length, swaps: state.swaps.length };
+
+  // 2. State snapshot at the confirmed block. The block tag is explicit, so this is not "latest".
+  const tag = "0x" + toBlock.toString(16);
   const states = [];
-  for (const p of pools) {
+  for (const p of state.pools) {
     const [onFactory] = await call(factoryIface, FACTORY, "getPool", [p.token0, p.token1, p.fee], tag);
     if (lc(onFactory) !== lc(p.address)) throw new Error("factory.getPool mismatch for " + p.address);
     const [t0, t1] = [await tokenMeta(p.token0, tag), await tokenMeta(p.token1, tag)];
@@ -527,11 +688,30 @@ async function main() {
       liquidity: BigInt(liquidity), b0: BigInt(b0), b1: BigInt(b1)
     });
   }
+  saveCheckpoint(STATE, state);
+  markCommit();
+  if (toBlock < target) {
+    console.log("BACKFILL", toBlock, "of", target, "; public snapshot unchanged");
+    return;
+  }
 
   // 3. USD prices, same rules as the page: stables = $1, WBNB from the SoneVibe V3
   // USDT/WBNB pool (PancakeSwap V2 reserves if it has no liquidity), others via a pool vs USDT/WBNB.
   const prices = new Map();
   STABLES.forEach((a) => prices.set(a, { usd: 1, source: "stablecoin" }));
+  // ETH for TVL comes only from the ETH/USDT pool, and only when that spot is usable.
+  // A missing price stays unset. It is not filled from this pool's spot or from WBNB.
+  const ethPool = states.find((s) => lc(s.address) === lc(ETH_USDT_POOL));
+  const ethPrice = ethUsdtPrice(ethPool ? {
+    address: ethPool.address,
+    token0: ethPool.token0,
+    token1: ethPool.token1,
+    liquidity: ethPool.liquidity,
+    sqrtPriceX96: ethPool.sqrtPriceX96,
+    decimals0: ethPool.t0.decimals,
+    decimals1: ethPool.t1.decimals
+  } : null);
+  if (ethPrice != null) prices.set(lc(ETH), { usd: ethPrice, source: "SoneVibe V3 pool " + ETH_USDT_POOL });
   const ref = states
     .filter((s) => [lc(s.token0), lc(s.token1)].sort().join() === [lc(USDT), lc(WBNB)].sort().join() && s.liquidity > 0n && s.sqrtPriceX96 > 0n)
     .sort((a, b) => (b.liquidity > a.liquidity ? 1 : -1))[0];
@@ -553,7 +733,7 @@ async function main() {
       const is1 = lc(s.token1) === base;
       if (!is0 && !is1) continue;
       const other = lc(is0 ? s.token1 : s.token0);
-      if (prices.has(other)) continue;
+      if (other === lc(ETH) || prices.has(other)) continue;
       const p = spotPrice(s.sqrtPriceX96, s.t0.decimals, s.t1.decimals); // token1 per token0
       const basePerOther = is0 ? 1 / p : p;
       const usd = basePerOther * prices.get(base).usd;
@@ -564,151 +744,121 @@ async function main() {
     let p0 = prices.has(lc(s.token0)) ? prices.get(lc(s.token0)).usd : null;
     let p1 = prices.has(lc(s.token1)) ? prices.get(lc(s.token1)).usd : null;
     const spot = s.sqrtPriceX96 > 0n ? spotPrice(s.sqrtPriceX96, s.t0.decimals, s.t1.decimals) : null;
-    if (p0 == null && p1 != null && spot) p0 = spot * p1;
-    if (p1 == null && p0 != null && spot) p1 = p0 / spot;
+    if (p0 == null && p1 != null && spot && lc(s.token0) !== lc(ETH)) p0 = spot * p1;
+    if (p1 == null && p0 != null && spot && lc(s.token1) !== lc(ETH)) p1 = p0 / spot;
     return side === 0 ? p0 : p1;
   };
 
-  // 4. 24h Swap logs for every pool.
+  // 4. Windows over the swaps stored in the checkpoint. Both deltas are kept, so the
+  // stablecoin output is available when it was not the input. Nothing here re-reads logs.
   const fromBlock = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(end.timestamp - WINDOW_SECONDS, Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 400000), toBlock));
-  const start = await blockAt(fromBlock);
-  const swaps = new Map(pools.map((p) => [lc(p.address), []]));
-  for (let i = 0; i < pools.length; i += 25) {
-    const addresses = pools.slice(i, i + 25).map((p) => p.address);
-    const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock, toBlock);
-    for (const log of logs) {
-      const ev = poolIface.parseLog(log);
-      swaps.get(lc(log.address)).push({
-        amount0: BigInt(ev.args.amount0),
-        amount1: BigInt(ev.args.amount1),
-        blockNumber: Number(BigInt(log.blockNumber))
-      });
+  if (fromBlock7d > fromBlock) throw new Error("7d window starts after the 24h window");
+  const start = await confirmedHeader(fromBlock);
+  const start7d = await confirmedHeader(fromBlock7d);
+  const dailyDays = await dailyWindow(start7d.timestamp, end.timestamp, fromBlock7d, toBlock);
+  const dailyOut = dailyDays.map((d) => ({ day: d.day, volumeUsd: 0, feesUsd: 0, swaps: 0, unpricedSwaps: 0 }));
+  const byState = new Map(states.map((s) => [lc(s.address), s]));
+  const dayAcc = new Map(states.map((s) => [lc(s.address), blankAcc()]));
+  const weekAcc = new Map(states.map((s) => [lc(s.address), blankAcc()]));
+  const dailyAcc = dailyDays.map(() => new Map());
+  for (const sw of state.swaps) {
+    if (sw.block < fromBlock7d || sw.block > toBlock) continue;
+    const s = byState.get(lc(sw.pool));
+    if (!s) throw new Error("Swap for a pool that is not in the snapshot: " + sw.pool);
+    const quote = quoteSwap({
+      amount0: BigInt(sw.amount0), amount1: BigInt(sw.amount1),
+      token0: s.token0, token1: s.token1,
+      decimals0: s.t0.decimals, decimals1: s.t1.decimals,
+      fee: s.fee, ethPrice
+    });
+    if (quote.stable0.toString() !== sw.stable0 || quote.stable1.toString() !== sw.stable1) {
+      throw new Error("Stored stable leg does not match swap " + sw.tx + ":" + sw.logIndex);
     }
+    addQuote(weekAcc.get(lc(s.address)), quote, s.feeProtocol);
+    const dayIndex = dayIndexForBlock(dailyDays, sw.block);
+    let part = dailyAcc[dayIndex].get(lc(s.address));
+    if (!part) dailyAcc[dayIndex].set(lc(s.address), part = blankAcc());
+    addQuote(part, quote, s.feeProtocol);
+    if (sw.block >= fromBlock) addQuote(dayAcc.get(lc(s.address)), quote, s.feeProtocol);
   }
 
-  // 4b. Last 7 days of Swap logs. The 24h window above is left as-is; this adds
-  // the earlier part of the 7-day span (or from factory deployment, if later).
-  // Fees below are input amount × the pool's fee tier, same rule as the 24h fees.
-  const fromBlock7d = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(
-    end.timestamp - WINDOW_7D_SECONDS,
-    Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 4000000),
-    toBlock
-  ));
-  if (fromBlock7d > fromBlock) throw new Error("7d window starts after the 24h window");
-  const start7d = await blockAt(fromBlock7d);
-  // Day boundaries from the blocks we already search. One binary search per midnight,
-  // cached in blockAt, so a swap is not an extra eth_getBlockByNumber.
-  const dailyDays = await dailyWindow(start7d.timestamp, end.timestamp, fromBlock7d, toBlock);
-  const dailyPools = dailyDays.map(() => new Map());
-  const dailyOut = dailyDays.map((d) => ({ day: d.day, volumeUsd: 0, feesUsd: 0, swaps: 0, unpricedSwaps: 0 }));
-  const addDailySwap = (addr, blockNumber, amount0, amount1) => {
-    if (!Number.isInteger(blockNumber)) throw new Error("Swap missing block number");
-    const row = dailyPools[dayIndexForBlock(dailyDays, blockNumber)];
-    let acc = row.get(addr);
-    if (!acc) {
-      acc = { in0: 0n, in1: 0n, count: 0 };
-      row.set(addr, acc);
-    }
-    if (amount0 > 0n) acc.in0 += amount0;
-    if (amount1 > 0n) acc.in1 += amount1;
-    acc.count += 1;
-  };
-  const week = new Map(pools.map((p) => [lc(p.address), { in0: 0n, in1: 0n, count: 0 }]));
-  for (const [addr, list] of swaps) {
-    const acc = week.get(addr);
-    acc.count += list.length;
-    for (const sw of list) {
-      if (sw.amount0 > 0n) acc.in0 += sw.amount0;
-      if (sw.amount1 > 0n) acc.in1 += sw.amount1;
-      addDailySwap(addr, sw.blockNumber, sw.amount0, sw.amount1);
-    }
+  function volumeFigure(acc) {
+    if (acc.count === 0) return 0;
+    if (acc.priced === 0) return null;
+    return pricedUsd(acc.base, acc.priced);
   }
-  if (fromBlock7d < fromBlock) {
-    for (let i = 0; i < pools.length; i += 25) {
-      const addresses = pools.slice(i, i + 25).map((p) => p.address);
-      const logs = await getLogs({ address: addresses, topics: [TOPIC_SWAP] }, fromBlock7d, fromBlock - 1);
-      for (const log of logs) {
-        const ev = poolIface.parseLog(log);
-        const acc = week.get(lc(log.address));
-        if (!acc) continue;
-        const amount0 = BigInt(ev.args.amount0);
-        const amount1 = BigInt(ev.args.amount1);
-        if (amount0 > 0n) acc.in0 += amount0;
-        if (amount1 > 0n) acc.in1 += amount1;
-        acc.count += 1;
-        addDailySwap(lc(log.address), Number(BigInt(log.blockNumber)), amount0, amount1);
-      }
-    }
+
+  function feeFigure(acc, base) {
+    if (acc.count === 0) return 0;
+    if (acc.priced === 0) return null;
+    return pricedUsd(base, acc.priced);
   }
 
   // 5. Per-pool and protocol numbers.
+  // Volume and fee USD share the stable leg. Fee USD is that volume times the
+  // PoolCreated tier / 1_000_000. An unpriced swap increments unpricedSwaps once
+  // and adds to neither figure. Its input-token fee is kept in the token amounts.
   const outPools = [];
   const totals = { tvlUsd: 0, volume24hUsd: 0, fees24hUsd: 0, lpFees24hUsd: 0, swaps24h: 0, pools: states.length, pricedPools: 0 };
   totals.volume7dUsd = 0;
   totals.fees7dUsd = 0;
   totals.lpFees7dUsd = 0;
   totals.swaps7d = 0;
+  let unpriced24 = 0;
+  let unpriced7 = 0;
   for (const s of states) {
-    const list = swaps.get(lc(s.address));
-    let in0 = 0n, in1 = 0n;
-    for (const sw of list) {
-      if (sw.amount0 > 0n) in0 += sw.amount0;
-      if (sw.amount1 > 0n) in1 += sw.amount1;
-    }
-    // Fees are charged on the input token. feeProtocol: low 4 bits token0, high 4 bits token1 (1/N share).
+    const day = dayAcc.get(lc(s.address));
+    const w = weekAcc.get(lc(s.address));
+    const in0 = day.in0;
+    const in1 = day.in1;
     const fee0 = in0 * BigInt(s.fee) / 1000000n;
     const fee1 = in1 * BigInt(s.fee) / 1000000n;
-    const fp0 = s.feeProtocol % 16;
-    const fp1 = s.feeProtocol >> 4;
-    const lp0 = fp0 ? fee0 - fee0 / BigInt(fp0) : fee0;
-    const lp1 = fp1 ? fee1 - fee1 / BigInt(fp1) : fee1;
     const p0 = priceOf(s, 0);
     const p1 = priceOf(s, 1);
     const priced = p0 != null && p1 != null;
     const usd = (a0, a1) => (priced ? toFloat(a0, s.t0.decimals) * p0 + toFloat(a1, s.t1.decimals) * p1 : null);
     const tvlUsd = usd(s.b0, s.b1);
-    const volume24hUsd = usd(in0, in1);
-    const fees24hUsd = usd(fee0, fee1);
-    const lpFees24hUsd = usd(lp0, lp1);
-    const feeApr = priced && tvlUsd > 0 ? lpFees24hUsd * 365 / tvlUsd * 100 : null;
-    const w = week.get(lc(s.address));
+    const volume24hUsd = volumeFigure(day);
+    const fees24hUsd = feeFigure(day, day.feeBase);
+    const lpFees24hUsd = feeFigure(day, day.lpBase);
+    const feeApr = tvlUsd > 0 && typeof lpFees24hUsd === "number" ? lpFees24hUsd * 365 / tvlUsd * 100 : null;
     const fee0w = w.in0 * BigInt(s.fee) / 1000000n;
     const fee1w = w.in1 * BigInt(s.fee) / 1000000n;
-    const lp0w = fp0 ? fee0w - fee0w / BigInt(fp0) : fee0w;
-    const lp1w = fp1 ? fee1w - fee1w / BigInt(fp1) : fee1w;
-    const volume7dUsd = usd(w.in0, w.in1);
-    const fees7dUsd = usd(fee0w, fee1w);
-    const lpFees7dUsd = usd(lp0w, lp1w);
+    const volume7dUsd = volumeFigure(w);
+    const fees7dUsd = feeFigure(w, w.feeBase);
+    const lpFees7dUsd = feeFigure(w, w.lpBase);
     if (priced) {
       totals.pricedPools++;
       totals.tvlUsd += tvlUsd;
-      totals.volume24hUsd += volume24hUsd;
+    }
+    if (typeof fees24hUsd === "number" && day.priced > 0) {
       totals.fees24hUsd += fees24hUsd;
       totals.lpFees24hUsd += lpFees24hUsd;
-      totals.volume7dUsd += volume7dUsd;
+    }
+    if (typeof fees7dUsd === "number" && w.priced > 0) {
       totals.fees7dUsd += fees7dUsd;
       totals.lpFees7dUsd += lpFees7dUsd;
     }
-    totals.swaps24h += list.length;
+    if (typeof volume24hUsd === "number" && day.priced > 0) totals.volume24hUsd += volume24hUsd;
+    if (typeof volume7dUsd === "number" && w.priced > 0) totals.volume7dUsd += volume7dUsd;
+    unpriced24 += day.unpriced;
+    unpriced7 += w.unpriced;
+    totals.swaps24h += day.count;
     totals.swaps7d += w.count;
-    for (let day = 0; day < dailyOut.length; day++) {
-      const part = dailyPools[day].get(lc(s.address));
+    for (let i = 0; i < dailyOut.length; i++) {
+      const part = dailyAcc[i].get(lc(s.address));
       if (!part) continue;
-      dailyOut[day].swaps += part.count;
-      if (!priced) {
-        dailyOut[day].unpricedSwaps += part.count;
-        continue;
+      dailyOut[i].swaps += part.count;
+      dailyOut[i].unpricedSwaps += part.unpriced;
+      if (part.priced > 0) {
+        const dayVolume = pricedUsd(part.base, part.priced);
+        const dayFees = pricedUsd(part.feeBase, part.priced);
+        if (!Number.isFinite(dayVolume) || dayVolume < 0 || !Number.isFinite(dayFees) || dayFees < 0) {
+          throw new Error("Bad daily USD for pool " + s.address);
+        }
+        dailyOut[i].volumeUsd += dayVolume;
+        dailyOut[i].feesUsd += dayFees;
       }
-      // Same fee rule as the 7d total: input amount × the pool's fee tier.
-      const fee0d = part.in0 * BigInt(s.fee) / 1000000n;
-      const fee1d = part.in1 * BigInt(s.fee) / 1000000n;
-      const dayVolume = usd(part.in0, part.in1);
-      const dayFees = usd(fee0d, fee1d);
-      if (typeof dayVolume !== "number" || typeof dayFees !== "number" || !Number.isFinite(dayVolume) || !Number.isFinite(dayFees) || dayVolume < 0 || dayFees < 0) {
-        throw new Error("Bad daily USD for pool " + s.address);
-      }
-      dailyOut[day].volumeUsd += dayVolume;
-      dailyOut[day].feesUsd += dayFees;
     }
     outPools.push({
       address: s.address,
@@ -723,7 +873,7 @@ async function main() {
       feeProtocol: s.feeProtocol,
       balances: { token0: formatUnits(s.b0, s.t0.decimals), token1: formatUnits(s.b1, s.t1.decimals) },
       tvlUsd: round(tvlUsd, 2),
-      swaps24h: list.length,
+      swaps24h: day.count,
       volume24h: { token0: formatUnits(in0, s.t0.decimals), token1: formatUnits(in1, s.t1.decimals), usd: round(volume24hUsd, 2) },
       fees24h: { token0: formatUnits(fee0, s.t0.decimals), token1: formatUnits(fee1, s.t1.decimals), usd: round(fees24hUsd, 4), lpUsd: round(lpFees24hUsd, 4) },
       feeApr: round(feeApr, 4),
@@ -731,6 +881,20 @@ async function main() {
       volume7d: { token0: formatUnits(w.in0, s.t0.decimals), token1: formatUnits(w.in1, s.t1.decimals), usd: round(volume7dUsd, 2) },
       fees7d: { token0: formatUnits(fee0w, s.t0.decimals), token1: formatUnits(fee1w, s.t1.decimals), usd: round(fees7dUsd, 4), lpUsd: round(lpFees7dUsd, 4) }
     });
+  }
+  const volume24Published = totals.swaps24h > 0 && unpriced24 === totals.swaps24h ? null : round(totals.volume24hUsd, 2);
+  const volume7Published = totals.swaps7d > 0 && unpriced7 === totals.swaps7d ? null : round(totals.volume7dUsd, 2);
+  const fees24Published = totals.swaps24h > 0 && unpriced24 === totals.swaps24h ? null : round(totals.fees24hUsd, 4);
+  const fees7Published = totals.swaps7d > 0 && unpriced7 === totals.swaps7d ? null : round(totals.fees7dUsd, 4);
+  const lp24Published = totals.swaps24h > 0 && unpriced24 === totals.swaps24h ? null : round(totals.lpFees24hUsd, 4);
+  const lp7Published = totals.swaps7d > 0 && unpriced7 === totals.swaps7d ? null : round(totals.lpFees7dUsd, 4);
+  const unpricedFeeTokens = new Map();
+  for (const acc of weekAcc.values()) {
+    for (const [addr, row] of acc.feeTokens) {
+      const prev = unpricedFeeTokens.get(addr) || { amount: 0n, decimals: row.decimals };
+      prev.amount += row.amount;
+      unpricedFeeTokens.set(addr, prev);
+    }
   }
   const anyPriced = totals.pricedPools > 0;
   const result = {
@@ -744,27 +908,30 @@ async function main() {
     discovery: { deployBlock: FACTORY_DEPLOY_BLOCK, scannedToBlock: toBlock },
     prices: Object.fromEntries([...prices.entries()].map(([a, v]) => [getAddress(a), { usd: round(v.usd, 8), source: v.source }])),
     notes: [
-      "TVL = token balances held by each pool contract, valued with on-chain prices.",
-      "Volume = sum of swap input amounts in the window, valued at the current on-chain price.",
-      "Fees = volume x fee tier; lpUsd excludes the protocol share (slot0.feeProtocol).",
+      "TVL = token balances held by each pool contract, valued with on-chain prices. ETH uses pool 0x60fD05b76425779c134EF7e2A9A8695D957a102e only when its liquidity and sqrtPriceX96 are non-zero and the USDT-per-ETH spot is finite and positive. That spot is not manipulation-proof. When it is not usable, ETH balances stay unpriced.",
+      "Volume = the stablecoin side of each swap, counted once, at $1 of that stablecoin (by address and decimals). It does not use a snapshot or spot price.",
+      "Fee USD = that stable-leg volume × the pool fee tier from PoolCreated / 1000000. The fee token amount is the input × the same tier. lpUsd excludes the protocol share (slot0.feeProtocol) at the snapshot.",
+      "A swap with no stablecoin leg is counted once in unpricedSwaps. Its volumeUsd and feesUsd are omitted, not reported as zero. history.unpricedFeesByToken keeps those fees in each input token's own units.",
+      "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
+      "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
       "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
-      "Totals include only pools whose tokens have an on-chain USD price.",
-      "7d volume = sum of swap input amounts over the last 7 days (from factory deployment if that is later), valued at the current on-chain price.",
-      "7d fees = each swap's input amount × that pool's fee tier. lpUsd excludes the protocol share (slot0.feeProtocol) read at the snapshot block.",
-      "daily7d = each UTC day in the 7d window, oldest first. Days with no swaps are zeros. volumeUsd and feesUsd include priced pools only; swaps counts every swap. Sums match the 7d totals."
+      "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals."
     ],
+    history: {
+      unpricedFeesByToken: unpricedFeesByToken(unpricedFeeTokens)
+    },
     totals: {
       tvlUsd: anyPriced ? round(totals.tvlUsd, 2) : null,
-      volume24hUsd: anyPriced ? round(totals.volume24hUsd, 2) : null,
-      fees24hUsd: anyPriced ? round(totals.fees24hUsd, 4) : null,
-      lpFees24hUsd: anyPriced ? round(totals.lpFees24hUsd, 4) : null,
-      feeApr: anyPriced && totals.tvlUsd > 0 ? round(totals.lpFees24hUsd * 365 / totals.tvlUsd * 100, 4) : null,
+      volume24hUsd: volume24Published,
+      fees24hUsd: fees24Published,
+      lpFees24hUsd: lp24Published,
+      feeApr: anyPriced && totals.tvlUsd > 0 && typeof lp24Published === "number" ? round(lp24Published * 365 / totals.tvlUsd * 100, 4) : null,
       swaps24h: totals.swaps24h,
       pools: totals.pools,
       pricedPools: totals.pricedPools,
-      volume7dUsd: anyPriced ? round(totals.volume7dUsd, 2) : null,
-      fees7dUsd: anyPriced ? round(totals.fees7dUsd, 4) : null,
-      lpFees7dUsd: anyPriced ? round(totals.lpFees7dUsd, 4) : null,
+      volume7dUsd: volume7Published,
+      fees7dUsd: fees7Published,
+      lpFees7dUsd: lp7Published,
       swaps7d: totals.swaps7d,
       // 4 decimal places keeps the sum of the days within $0.01 of the rounded 7d totals.
       daily7d: dailyOut.map((row) => ({
@@ -777,23 +944,38 @@ async function main() {
     },
     pools: outPools
   };
+  const prev = readPrevious();
+  if (prev && prev.pools.length > result.pools.length) throw new Error("Pool list shrank; refusing to write.");
+  if (prev && Number.isInteger(prev.discovery.scannedToBlock) && toBlock < prev.discovery.scannedToBlock) {
+    throw new Error("Refusing to replace a newer snapshot");
+  }
   validate(result);
 
-  // Reached only after pool discovery, prices, both swap windows and validate().
+  // Reached only after the scan, the state snapshot and validate(). The checkpoint
+  // is already saved. This write is the public file, and only for a complete window.
   const material = isMaterial(prev, result);
-  // Without material changes, still refresh about hourly so the page never shows the file as stale (> 2h).
-  const refreshDue = !prev || end.timestamp - Number(prev.updatedAt) >= REFRESH_SECONDS;
-  const commit = material || refreshDue;
   mkdirSync(dirname(OUT), { recursive: true });
   const tmp = OUT + ".tmp";
   writeFileSync(tmp, JSON.stringify(result, null, 2) + "\n");
   renameSync(tmp, OUT);
-  console.log("Wrote", OUT, "| pools", result.pools.length, "| swaps24h", totals.swaps24h,
-    "| TVL $" + result.totals.tvlUsd, "| vol24h $" + result.totals.volume24hUsd, "| material", material, "| commit", commit);
+  console.log("PUBLISHED", OUT, "| pools", result.pools.length, "| swaps24h", totals.swaps24h,
+    "| TVL $" + result.totals.tvlUsd, "| vol24h $" + result.totals.volume24hUsd, "| material", material);
   console.log("7d window", fromBlock7d, "→", toBlock, "| swaps7d", totals.swaps7d,
     "| vol7d $" + result.totals.volume7dUsd, "| fees7d $" + result.totals.fees7dUsd);
   console.log("daily7d", result.totals.daily7d.map((row) => row.day + " $" + row.volumeUsd + " /" + row.swaps).join(" | "));
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, "commit=" + commit + "\n");
+  console.log("ACCEPTANCE", JSON.stringify({
+    block: toBlock,
+    hash: end.hash,
+    pools: result.pools.length,
+    swaps24h: result.totals.swaps24h,
+    swaps7d: result.totals.swaps7d,
+    volume24hUsd: result.totals.volume24hUsd,
+    volume7dUsd: result.totals.volume7dUsd,
+    fees24hUsd: result.totals.fees24hUsd,
+    fees7dUsd: result.totals.fees7dUsd,
+    tvlUsd: result.totals.tvlUsd,
+    daily7d: result.totals.daily7d
+  }));
 }
 
 function validate(r) {
@@ -913,13 +1095,18 @@ function selfCheckDaily7d() {
   if (!rejected) throw new Error("daily7d self-check did not reject a missing day");
 }
 
-selfCheckDaily7d();
-if (process.argv.includes("--self-check")) {
-  console.log("daily7d self-check ok");
-  process.exit(0);
+const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isDirectRun) {
+  selfCheckDaily7d();
+  if (process.argv.includes("--self-check")) {
+    console.log("daily7d self-check ok");
+    process.exit(0);
+  }
+  const started = Date.now();
+  main().then(() => {
+    console.log("elapsed_s", ((Date.now() - started) / 1000).toFixed(1));
+  }).catch((error) => {
+    console.error("v3-stats failed, output not written:", error && error.stack ? error.stack : error);
+    process.exit(1);
+  });
 }
-
-main().catch((error) => {
-  console.error("v3-stats failed, output not written:", error && error.stack ? error.stack : error);
-  process.exit(1);
-});
