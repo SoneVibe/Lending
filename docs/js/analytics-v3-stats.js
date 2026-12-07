@@ -194,7 +194,8 @@
   }
 
   /* Display rounding only. Null and non-numeric values stay n/a, never $0.
-     Amounts of at least $1 use 2 decimal places. Smaller amounts keep up to 4. */
+     Amounts of at least $1 use 2 decimal places. Smaller amounts keep up to 4.
+     A strictly positive amount that rounds to zero is shown as <$0.0001. */
   function formatUsd(value) {
     var literal = numericLiteral(value);
     if (literal == null) return 'n/a';
@@ -212,7 +213,10 @@
     var rb = rounded.split('.');
     var whole = rb[0];
     var frac = rb.length > 1 ? rb[1] : '';
-    if (whole === '0' && (frac === '' || /^0+$/.test(frac))) negative = false;
+    if (whole === '0' && (frac === '' || /^0+$/.test(frac))) {
+      if (!negative && cmpPlain(plain, '0') > 0) return '<$0.0001';
+      negative = false;
+    }
     var text = groupInteger(whole);
     if (frac !== '') text += '.' + frac;
     return (negative ? '-$' : '$') + text;
@@ -222,6 +226,7 @@
     var literal = numericLiteral(value);
     if (literal == null) return 'n/a';
     var usd = formatUsd(literal);
+    if (usd.slice(0, 2) === '<$') return '<' + usd.slice(2) + '%';
     if (usd.charAt(0) === '-') return '-' + usd.slice(2) + '%';
     if (usd.charAt(0) === '$') return usd.slice(1) + '%';
     return usd + '%';
