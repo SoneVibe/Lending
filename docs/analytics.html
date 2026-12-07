@@ -175,6 +175,7 @@
     #svV3Stats { min-width: 0; }
     #svV3Stats .sv-how { margin: 4px 0 16px; }
     #svV3Stale { margin: 0 0 12px; font-weight: 600; }
+    #svV3History, #svV3HistSoon { margin-top: 22px; }
     #svV3Stats .sv-table { min-width: 0; }
     #svV3Stats .sv-v3-val { font-variant-numeric: tabular-nums; }
     #svV3Stats .sv-v3-apr,
@@ -386,6 +387,28 @@
             <div class="val" id="svV3PoolCount">—</div>
           </div>
         </div>
+        <div id="svV3History" hidden>
+          <div class="sv-panel-head">
+            <h2 id="svV3HistTitle">All-time (since V3 launch)</h2>
+          </div>
+          <div class="sv-hero" aria-labelledby="svV3HistTitle">
+            <div class="sv-card">
+              <div class="lbl">Total volume (USD)</div>
+              <div class="val" id="svV3HistVol"></div>
+            </div>
+            <div class="sv-card">
+              <div class="lbl">Total fees (USD)</div>
+              <div class="val" id="svV3HistFees"></div>
+            </div>
+            <div class="sv-card">
+              <div class="lbl">Total swaps</div>
+              <div class="val" id="svV3HistSwaps"></div>
+            </div>
+          </div>
+          <p class="sv-how" id="svV3HistBlocks"></p>
+          <p class="sv-how" id="svV3HistUnpriced" hidden></p>
+        </div>
+        <p class="sv-how" id="svV3HistSoon" hidden>All-time totals coming soon</p>
         <p class="sv-how" id="svV3AprNote"><span class="sv-strong">Fee APR (variable, not guaranteed).</span> Based on the last 24h of fees and current TVL. TVL is small, so this figure can swing a lot.</p>
         <div class="table-container" id="svV3TableWrap">
           <table class="sv-table" id="svV3PoolsTable">

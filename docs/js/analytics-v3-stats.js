@@ -442,6 +442,93 @@
     host.appendChild(svg);
   }
 
+  /* history: all-time totals since V3 launch. Same strictness as parseDaily.
+     A plain object, positive integer blocks (fromBlock <= toBlock), non-negative
+     integer swap counts (unpricedSwaps <= swaps), and volumeUsd/feesUsd each
+     null or a finite number >= 0. Anything else stays off the page. Null USD
+     is "Not priced", never $0. unpricedFeesByToken is not shown. */
+  function positiveInt(value) {
+    var literal = nonNegativeInt(value);
+    if (literal == null || literal === '0') return null;
+    return literal;
+  }
+
+  function pricedUsd(value) {
+    if (value === null) return null;
+    var literal = nonNegative(value);
+    return literal == null ? undefined : literal;
+  }
+
+  function parseHistory(history) {
+    if (!history || typeof history !== 'object' || Array.isArray(history)) return null;
+    if (!Object.prototype.hasOwnProperty.call(history, 'fromBlock') ||
+        !Object.prototype.hasOwnProperty.call(history, 'toBlock') ||
+        !Object.prototype.hasOwnProperty.call(history, 'volumeUsd') ||
+        !Object.prototype.hasOwnProperty.call(history, 'feesUsd') ||
+        !Object.prototype.hasOwnProperty.call(history, 'swaps') ||
+        !Object.prototype.hasOwnProperty.call(history, 'unpricedSwaps')) return null;
+    var fromBlock = positiveInt(history.fromBlock);
+    var toBlock = positiveInt(history.toBlock);
+    var swaps = nonNegativeInt(history.swaps);
+    var unpricedSwaps = nonNegativeInt(history.unpricedSwaps);
+    if (fromBlock == null || toBlock == null || swaps == null || unpricedSwaps == null) return null;
+    if (BigInt(fromBlock) > BigInt(toBlock)) return null;
+    if (BigInt(unpricedSwaps) > BigInt(swaps)) return null;
+    var volumeUsd = pricedUsd(history.volumeUsd);
+    var feesUsd = pricedUsd(history.feesUsd);
+    if (volumeUsd === undefined || feesUsd === undefined) return null;
+    return {
+      fromBlock: fromBlock,
+      toBlock: toBlock,
+      volumeUsd: volumeUsd,
+      feesUsd: feesUsd,
+      swaps: swaps,
+      unpricedSwaps: unpricedSwaps
+    };
+  }
+
+  function unpricedSwapsNote(count) {
+    if (count === '1') return '1 swap could not be priced in USD and is excluded from USD totals.';
+    return count + ' swaps could not be priced in USD and are excluded from USD totals.';
+  }
+
+  function hideHistoryValues() {
+    setText('svV3HistVol', '');
+    setText('svV3HistFees', '');
+    setText('svV3HistSwaps', '');
+    setText('svV3HistBlocks', '');
+    setText('svV3HistUnpriced', '');
+    showBlock('svV3HistUnpriced', false);
+    showBlock('svV3History', false);
+  }
+
+  function renderHistory(data) {
+    try {
+      var parsed = data && typeof data === 'object' ? parseHistory(data.history) : null;
+      if (!parsed) {
+        hideHistoryValues();
+        showBlock('svV3HistSoon', true);
+        return;
+      }
+      setText('svV3HistVol', parsed.volumeUsd == null ? 'Not priced' : formatUsd(parsed.volumeUsd));
+      setText('svV3HistFees', parsed.feesUsd == null ? 'Not priced' : formatUsd(parsed.feesUsd));
+      setText('svV3HistSwaps', formatCount(parsed.swaps));
+      setText('svV3HistBlocks', 'Blocks ' + parsed.fromBlock + ' to ' + parsed.toBlock);
+      if (parsed.unpricedSwaps === '0') {
+        setText('svV3HistUnpriced', '');
+        showBlock('svV3HistUnpriced', false);
+      } else {
+        setText('svV3HistUnpriced', unpricedSwapsNote(parsed.unpricedSwaps));
+        showBlock('svV3HistUnpriced', true);
+      }
+      showBlock('svV3HistSoon', false);
+      showBlock('svV3History', true);
+    } catch (error) {
+      hideHistoryValues();
+      showBlock('svV3HistSoon', true);
+    }
+  }
+
   function render(data) {
     var totals = data.totals && typeof data.totals === 'object' && !Array.isArray(data.totals) ? data.totals : {};
     TOTAL_FIELDS.forEach(function (spec) {
@@ -460,6 +547,7 @@
     showBlock('svV3TableWrap', true);
     renderPools(data.pools);
     renderDaily(data);
+    renderHistory(data);
   }
 
   function showUnavailable() {
@@ -473,6 +561,8 @@
     setText('svV3ChartTotal', 'n/a');
     chartMessage('V3 stats unavailable');
     setChartNote('');
+    hideHistoryValues();
+    showBlock('svV3HistSoon', false);
   }
 
   function setVersion(version, push) {
