@@ -6,6 +6,7 @@
 
   var STALE_AFTER_SEC = 2 * 60 * 60;
   var STATS_URL = 'data/v3-stats.json';
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var APR_LABEL = 'Fee APR (variable, not guaranteed)';
   var NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
@@ -85,21 +86,150 @@
     return JSON.parse(out);
   }
 
-  function formatCount(value) {
-    var literal = numericLiteral(value);
-    return literal == null ? 'n/a' : literal;
+  function zeros(n) {
+    if (n <= 0) return '';
+    return new Array(n + 1).join('0');
   }
 
+  function stripLeadingZerosInt(s) {
+    var t = String(s).replace(/^0+(?=\d)/, '');
+    return t || '0';
+  }
+
+  function groupInteger(intStr) {
+    var s = String(intStr);
+    var out = '';
+    var i = 0;
+    var len = s.length;
+    while (i < len) {
+      if (i > 0 && (len - i) % 3 === 0) out += ',';
+      out += s.charAt(i);
+      i += 1;
+    }
+    return out;
+  }
+
+  /* Expand a numeric literal to plain digits. Exponent only; the coefficient stays text. */
+  function toPlainDecimal(unsigned) {
+    var match = /^((?:0|[1-9]\d*)(?:\.\d+)?)(?:[eE]([+-]?\d+))?$/.exec(unsigned);
+    if (!match) return null;
+    var exp = match[2] == null ? 0 : Number(match[2]);
+    if (!Number.isFinite(exp) || Math.abs(exp) > 80) return null;
+    var bits = match[1].split('.');
+    var whole = bits[0];
+    var frac = bits[1] || '';
+    var digits = whole + frac;
+    var point = whole.length + exp;
+    var plain;
+    if (point <= 0) plain = '0.' + zeros(-point) + digits;
+    else if (point >= digits.length) plain = digits + zeros(point - digits.length);
+    else plain = digits.slice(0, point) + '.' + digits.slice(point);
+    var parts = plain.split('.');
+    parts[0] = stripLeadingZerosInt(parts[0]);
+    return parts.length > 1 ? parts[0] + '.' + parts[1] : parts[0];
+  }
+
+  function cmpPlain(a, b) {
+    var as = String(a).split('.');
+    var bs = String(b).split('.');
+    var ai = stripLeadingZerosInt(as[0] || '0');
+    var bi = stripLeadingZerosInt(bs[0] || '0');
+    if (ai.length !== bi.length) return ai.length > bi.length ? 1 : -1;
+    if (ai !== bi) return ai > bi ? 1 : -1;
+    var af = as[1] || '';
+    var bf = bs[1] || '';
+    var len = af.length > bf.length ? af.length : bf.length;
+    while (af.length < len) af += '0';
+    while (bf.length < len) bf += '0';
+    if (af === bf) return 0;
+    return af > bf ? 1 : -1;
+  }
+
+  function roundPlain(plain, places) {
+    var bits = String(plain).split('.');
+    var whole = stripLeadingZerosInt(bits[0] || '0');
+    var frac = bits[1] || '';
+    if (frac.length < places) {
+      return places === 0 ? whole : whole + '.' + frac + zeros(places - frac.length);
+    }
+    var keep = frac.slice(0, places);
+    var next = frac.charAt(places) || '0';
+    if (next >= '5') {
+      var digits = (whole + keep).split('');
+      var i = digits.length - 1;
+      while (i >= 0 && digits[i] === '9') {
+        digits[i] = '0';
+        i -= 1;
+      }
+      if (i < 0) digits.unshift('1');
+      else digits[i] = String.fromCharCode(digits[i].charCodeAt(0) + 1);
+      var joined = digits.join('');
+      if (places === 0) return stripLeadingZerosInt(joined);
+      whole = stripLeadingZerosInt(joined.slice(0, joined.length - places));
+      keep = joined.slice(joined.length - places);
+    }
+    if (places === 0) return whole;
+    return whole + '.' + keep;
+  }
+
+  function trimFrac(plain, minPlaces) {
+    var bits = String(plain).split('.');
+    if (bits.length < 2) return bits[0];
+    var frac = bits[1];
+    while (frac.length > minPlaces && frac.charAt(frac.length - 1) === '0') frac = frac.slice(0, -1);
+    return frac.length ? bits[0] + '.' + frac : bits[0];
+  }
+
+  function formatCount(value) {
+    var literal = numericLiteral(value);
+    if (literal == null) return 'n/a';
+    var negative = literal.charAt(0) === '-';
+    var body = negative ? literal.slice(1) : literal;
+    if (/[eE]/.test(body)) return literal;
+    var bits = body.split('.');
+    var whole = stripLeadingZerosInt(bits[0]);
+    var out = groupInteger(whole);
+    if (bits.length > 1) out += '.' + bits[1];
+    return (negative ? '-' : '') + out;
+  }
+
+  /* Display rounding only. Null and non-numeric values stay n/a, never $0.
+     Amounts of at least $1 use 2 decimal places. Smaller amounts keep up to 4.
+     A strictly positive amount that rounds to zero is shown as <$0.0001. */
   function formatUsd(value) {
     var literal = numericLiteral(value);
     if (literal == null) return 'n/a';
-    if (literal.charAt(0) === '-') return '-$' + literal.slice(1);
-    return '$' + literal;
+    var negative = literal.charAt(0) === '-';
+    var body = negative ? literal.slice(1) : literal;
+    var plain = toPlainDecimal(body);
+    if (plain == null) return (negative ? '-$' : '$') + body;
+    var atLeastOne = cmpPlain(plain, '1') >= 0;
+    var rounded = roundPlain(plain, atLeastOne ? 2 : 4);
+    if (!atLeastOne && cmpPlain(rounded, '1') >= 0) {
+      rounded = roundPlain(plain, 2);
+      atLeastOne = true;
+    }
+    if (!atLeastOne) rounded = trimFrac(rounded, 2);
+    var rb = rounded.split('.');
+    var whole = rb[0];
+    var frac = rb.length > 1 ? rb[1] : '';
+    if (whole === '0' && (frac === '' || /^0+$/.test(frac))) {
+      if (!negative && cmpPlain(plain, '0') > 0) return '<$0.0001';
+      negative = false;
+    }
+    var text = groupInteger(whole);
+    if (frac !== '') text += '.' + frac;
+    return (negative ? '-$' : '$') + text;
   }
 
   function formatApr(value) {
     var literal = numericLiteral(value);
-    return literal == null ? 'n/a' : literal + '%';
+    if (literal == null) return 'n/a';
+    var usd = formatUsd(literal);
+    if (usd.slice(0, 2) === '<$') return '<' + usd.slice(2) + '%';
+    if (usd.charAt(0) === '-') return '-' + usd.slice(2) + '%';
+    if (usd.charAt(0) === '$') return usd.slice(1) + '%';
+    return usd + '%';
   }
 
   /* fee tier percent = fee / 10000, shifted as text so the result is not rounded. */
@@ -142,8 +272,15 @@
 
   function updatedText(iso) {
     if (typeof iso !== 'string' || iso.length === 0) return 'Updated n/a';
-    var utc = /(?:Z|[+]00:00)$/.test(iso) ? ' UTC' : '';
-    return 'Updated ' + iso + utc;
+    var match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.exec(iso);
+    var month = match ? Number(match[2]) : 0;
+    var day = match ? Number(match[3]) : 0;
+    if (!match || month < 1 || month > 12 || day < 1 || day > 31) {
+      var utc = /(?:Z|[+]00:00)$/.test(iso) ? ' UTC' : '';
+      return 'Updated ' + iso + utc;
+    }
+    var zone = (match[6] === 'Z' || match[6] === '+00:00') ? ' UTC' : ' ' + match[6];
+    return 'Updated ' + MONTHS[month - 1] + ' ' + String(day) + ', ' + match[1] + ', ' + match[4] + ':' + match[5] + zone;
   }
 
   function isStale(updatedAt, nowMs) {
@@ -157,7 +294,9 @@
 
   function setText(id, value) {
     var node = document.getElementById(id);
-    if (node) node.textContent = value;
+    if (!node) return;
+    node.textContent = value;
+    node.classList.toggle('is-muted', value === 'n/a' || value === 'Not priced');
   }
 
   function showBlock(id, visible) {
@@ -179,13 +318,15 @@
   function valueSpan(value) {
     var span = document.createElement('span');
     span.className = 'sv-v3-val';
+    if (value === 'n/a' || value === 'Not priced') span.classList.add('is-muted');
     span.textContent = value;
     return span;
   }
 
-  function cell(label, value) {
+  function cell(label, value, kind) {
     var td = document.createElement('td');
     td.setAttribute('data-label', label);
+    if (kind) td.className = kind;
     td.appendChild(valueSpan(value));
     return td;
   }
@@ -193,6 +334,7 @@
   function aprCell(value) {
     var td = document.createElement('td');
     td.setAttribute('data-label', APR_LABEL);
+    td.className = 'sv-v3-num sv-v3-apr';
     td.appendChild(valueSpan(value));
     var label = document.createElement('span');
     label.className = 'sr-only';
@@ -204,13 +346,13 @@
   function poolRow(pool) {
     var source = pool && typeof pool === 'object' ? pool : {};
     var tr = document.createElement('tr');
-    tr.appendChild(cell('Pair', pairText(source)));
-    tr.appendChild(cell('Fee tier', feeTierText(source.fee)));
-    tr.appendChild(cell('TVL', formatUsd(source.tvlUsd)));
-    tr.appendChild(cell('Volume 24h', volumeUsdText(source.volume24h)));
-    tr.appendChild(cell('Volume 7d', volumeUsdText(source.volume7d)));
-    tr.appendChild(cell('Swaps 24h', formatCount(source.swaps24h)));
-    tr.appendChild(cell('Swaps 7d', formatCount(source.swaps7d)));
+    tr.appendChild(cell('Pair', pairText(source), 'sv-v3-pair'));
+    tr.appendChild(cell('Fee tier', feeTierText(source.fee), 'sv-v3-fee'));
+    tr.appendChild(cell('TVL', formatUsd(source.tvlUsd), 'sv-v3-num'));
+    tr.appendChild(cell('Volume 24h', volumeUsdText(source.volume24h), 'sv-v3-num'));
+    tr.appendChild(cell('Volume 7d', volumeUsdText(source.volume7d), 'sv-v3-num'));
+    tr.appendChild(cell('Swaps 24h', formatCount(source.swaps24h), 'sv-v3-num'));
+    tr.appendChild(cell('Swaps 7d', formatCount(source.swaps7d), 'sv-v3-num'));
     tr.appendChild(aprCell(formatApr(source.feeApr)));
     return tr;
   }
@@ -238,7 +380,6 @@
     });
   }
 
-  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var SVG_NS = 'http://www.w3.org/2000/svg';
   var DAY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -394,52 +535,90 @@
     var max = 0;
     amounts.forEach(function (value) { if (value > max) max = value; });
     var count = rows.length;
-    var width = 700;
-    var barArea = 150;
-    var top = 32;
-    var gap = 14;
-    var barWidth = (width - gap * (count - 1)) / count;
+    var width = 720;
+    var gap = 16;
+    var padL = 8;
+    var padR = 8;
+    var top = 20;
+    var barArea = 124;
+    var baseline = top + barArea;
+    var plot = width - padL - padR;
+    var barWidth = (plot - gap * (count - 1)) / count;
     var svg = svgEl('svg', {
-      viewBox: '0 0 ' + width + ' ' + (top + barArea + 32),
+      viewBox: '0 0 ' + width + ' ' + (baseline + 24),
       role: 'img',
       'aria-label': 'Daily volume in USD, last 7 days'
     });
-    var defs = svgEl('defs');
-    var gradient = svgEl('linearGradient', { id: 'svV3Bar', x1: '0', y1: '0', x2: '0', y2: '1' });
-    gradient.appendChild(svgEl('stop', { offset: '0%', 'stop-color': '#00e0ff' }));
-    gradient.appendChild(svgEl('stop', { offset: '100%', 'stop-color': '#a855f7', 'stop-opacity': '0.6' }));
-    defs.appendChild(gradient);
-    svg.appendChild(defs);
+    svg.appendChild(svgEl('line', {
+      x1: String(padL),
+      x2: String(width - padR),
+      y1: String(baseline + 0.5),
+      y2: String(baseline + 0.5),
+      stroke: 'rgba(255,255,255,0.16)',
+      'stroke-width': '1'
+    }));
+    var list = document.createElement('ul');
+    list.className = 'sv-v3-daylist';
     rows.forEach(function (row, index) {
       var amount = amounts[index];
-      var barHeight = max > 0 ? Math.max(3, (amount / max) * barArea) : 3;
-      var x = index * (barWidth + gap);
-      var y = top + barArea - barHeight;
+      var usable = barArea - 8;
+      var barHeight = max > 0 ? Math.max(8, (amount / max) * usable) : 8;
+      var x = padL + index * (barWidth + gap);
+      var y = baseline - barHeight;
       var today = index === count - 1 && lastToday;
-      var group = svgEl('g', { class: today ? 'sv-bar today' : 'sv-bar' });
-      var tip = row.day + ': ' + formatUsd(row.volumeUsd) + ' · ' + row.swaps + (row.swaps === '1' ? ' swap' : ' swaps') + ' · ' + row.unpricedSwaps + ' unpriced';
+      var cls = today ? 'sv-bar today' : 'sv-bar';
+      var group = svgEl('g', { class: cls });
+      var swapWord = row.swaps === '1' ? ' swap' : ' swaps';
+      var tip = row.day + ': ' + formatUsd(row.volumeUsd) + ' · ' + formatCount(row.swaps) + swapWord + ' · ' + formatCount(row.unpricedSwaps) + ' unpriced';
       if (index === 0 && firstPartial) tip += ' · partial day';
       if (index === count - 1 && lastToday) tip += ' · today so far';
       else if (index === count - 1 && lastPartial) tip += ' · partial day';
       var title = svgEl('title');
       title.textContent = tip;
-      var value = svgEl('text', { class: 'sv-bar-val', x: String(x + barWidth / 2), y: String(y - 9), 'text-anchor': 'middle' });
+      var value = svgEl('text', {
+        class: 'sv-bar-val',
+        x: String(x + barWidth / 2),
+        y: String(Math.max(12, y - 7)),
+        'text-anchor': 'middle'
+      });
       value.textContent = formatUsd(row.volumeUsd);
       var rect = svgEl('rect', {
-        x: String(x), y: String(y), width: String(barWidth), height: String(barHeight), rx: '6', fill: 'url(#svV3Bar)'
+        x: String(x),
+        y: String(y),
+        width: String(barWidth),
+        height: String(barHeight),
+        rx: '2',
+        fill: today ? '#d7dee8' : '#7d8ba0'
       });
-      var label = svgEl('text', { x: String(x + barWidth / 2), y: String(top + barArea + 24), 'text-anchor': 'middle' });
-      label.textContent = today ? 'Today' : shortDay(row.day);
+      var dayName = today ? 'Today' : shortDay(row.day);
+      var label = svgEl('text', {
+        class: 'sv-bar-day',
+        x: String(x + barWidth / 2),
+        y: String(baseline + 16),
+        'text-anchor': 'middle'
+      });
+      label.textContent = dayName;
       group.appendChild(title);
-      group.appendChild(value);
       group.appendChild(rect);
+      group.appendChild(value);
       group.appendChild(label);
       svg.appendChild(group);
+
+      var item = document.createElement('li');
+      var name = document.createElement('span');
+      name.textContent = dayName;
+      var amountText = document.createElement('span');
+      amountText.className = 'sv-v3-val';
+      amountText.textContent = formatUsd(row.volumeUsd);
+      item.appendChild(name);
+      item.appendChild(amountText);
+      list.appendChild(item);
     });
     var host = document.getElementById('svV3Chart');
     if (!host) return;
     clearChildren(host);
     host.appendChild(svg);
+    host.appendChild(list);
   }
 
   /* history: all-time totals since V3 launch. Same strictness as parseDaily.
@@ -489,7 +668,7 @@
 
   function unpricedSwapsNote(count) {
     if (count === '1') return '1 swap could not be priced in USD and is excluded from USD totals.';
-    return count + ' swaps could not be priced in USD and are excluded from USD totals.';
+    return formatCount(count) + ' swaps could not be priced in USD and are excluded from USD totals.';
   }
 
   function hideHistoryValues() {
@@ -513,7 +692,7 @@
       setText('svV3HistVol', parsed.volumeUsd == null ? 'Not priced' : formatUsd(parsed.volumeUsd));
       setText('svV3HistFees', parsed.feesUsd == null ? 'Not priced' : formatUsd(parsed.feesUsd));
       setText('svV3HistSwaps', formatCount(parsed.swaps));
-      setText('svV3HistBlocks', 'Blocks ' + parsed.fromBlock + ' to ' + parsed.toBlock);
+      setText('svV3HistBlocks', 'Blocks ' + formatCount(parsed.fromBlock) + ' to ' + formatCount(parsed.toBlock));
       if (parsed.unpricedSwaps === '0') {
         setText('svV3HistUnpriced', '');
         showBlock('svV3HistUnpriced', false);

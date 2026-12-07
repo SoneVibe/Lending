@@ -64,10 +64,6 @@
     #svChart text { fill: var(--text-muted); font-size: 18px; font-family: var(--font-main); }
     #svChart text.sv-bar-val { fill: #fff; font-size: 21px; font-weight: 600; }
     #svChart .sv-bar.today text.sv-bar-val { fill: var(--success); }
-    #svV3Chart svg { width: 100%; height: auto; max-height: 260px; display: block; }
-    #svV3Chart text { fill: var(--text-muted); font-size: 18px; font-family: var(--font-main); }
-    #svV3Chart text.sv-bar-val { fill: #fff; font-size: 21px; font-weight: 600; }
-    #svV3Chart .sv-bar.today text.sv-bar-val { fill: var(--success); }
     .sv-chart-total { font-size: .9rem; } .sv-chart-total b { color: #fff; margin-left: 4px; }
     .sv-bar rect { transition: opacity .2s; } .sv-bar:hover rect { opacity: .75; }
     .sv-how { font-size: .85rem; color: var(--text-muted); line-height: 1.6; }
@@ -172,24 +168,337 @@
     .pl-version button:focus-visible { outline: 2px solid #00e0ff; outline-offset: 2px; }
     #plV2Panel, #svV3Panel { display: flex; flex-direction: column; gap: 30px; min-width: 0; }
     #plV2Panel[hidden], #svV3Panel[hidden] { display: none !important; }
-    #svV3Stats { min-width: 0; }
-    #svV3Stats .sv-how { margin: 4px 0 16px; }
-    #svV3Stale { margin: 0 0 12px; font-weight: 600; }
-    #svV3History, #svV3HistSoon { margin-top: 22px; }
-    #svV3Stats .sv-table { min-width: 0; }
-    #svV3Stats .sv-v3-val { font-variant-numeric: tabular-nums; }
-    #svV3Stats .sv-v3-apr,
-    #svV3Stats td[data-label="Fee APR (variable, not guaranteed)"]::before {
-      text-transform: none;
-      letter-spacing: 0;
-    }
     @media (max-width: 600px) {
       .pl-version button { flex-direction: column; gap: 0; }
     }
+
+    /* V3 analytics only. Selectors stay under #svV3Panel so V2 is unchanged. */
+    #svV3Panel { min-width: 0; max-width: 100%; }
+    #svV3Panel [hidden] { display: none !important; }
+    #svV3Panel > .glass-panel {
+      border-radius: 16px;
+      min-width: 0;
+      max-width: 100%;
+      overflow-x: clip;
+    }
+    #svV3Panel .sv-v3-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px 20px;
+      flex-wrap: wrap;
+      margin: 0 0 16px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+    }
+    #svV3Panel .sv-v3-head h2 {
+      margin: 0;
+      font-size: 1.125rem;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.3;
+      color: #f4f7fb;
+    }
+    #svV3Panel .sv-v3-chain { color: #8fa2b7; font-weight: 500; }
+    #svV3Panel .sv-v3-meta { margin-left: auto; text-align: right; }
+    #svV3Panel .sv-v3-updated {
+      margin: 0;
+      color: #8fa2b7;
+      font-size: 0.8125rem;
+      line-height: 1.4;
+      font-variant-numeric: tabular-nums;
+    }
+    #svV3Panel .sv-v3-stale {
+      display: inline-flex;
+      align-items: center;
+      margin: 6px 0 0;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(214,177,94,0.4);
+      background: rgba(214,177,94,0.08);
+      color: #e2c98a;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    #svV3Panel .sv-v3-status {
+      margin: 0 0 12px;
+      color: #e7c7c7;
+      font-size: 0.875rem;
+    }
+    #svV3Panel .sv-v3-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      min-width: 0;
+    }
+    #svV3Panel .sv-v3-card,
+    #svV3Panel .sv-v3-stat {
+      min-width: 0;
+      padding: 12px 14px 11px;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      background: rgba(255,255,255,0.025);
+    }
+    #svV3Panel .sv-v3-label {
+      color: #8fa2b7;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      line-height: 1.3;
+      text-transform: uppercase;
+    }
+    #svV3Panel .sv-v3-value {
+      margin-top: 6px;
+      color: #f4f7fb;
+      font-size: 1.35rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    #svV3Panel .sv-v3-value.is-muted,
+    #svV3Panel .is-muted {
+      color: #8fa2b7;
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+    #svV3Panel .sv-v3-history {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+    }
+    #svV3Panel .sv-v3-history h3,
+    #svV3Panel .sv-v3-chart-head h3 {
+      margin: 0;
+      color: #f4f7fb;
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    #svV3Panel .sv-v3-history-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    #svV3Panel .sv-v3-history .sv-v3-value { font-size: 1.15rem; }
+    #svV3Panel .sv-v3-note {
+      margin: 10px 0 0;
+      color: #8fa2b7;
+      font-size: 0.8125rem;
+      line-height: 1.5;
+    }
+    #svV3Panel .sv-v3-soon,
+    #svV3Panel #svV3Chart .sv-empty-sm {
+      margin: 0;
+      padding: 28px 12px;
+      text-align: center;
+      color: #8fa2b7;
+      font-size: 0.875rem;
+      line-height: 1.45;
+      border: 1px dashed rgba(255,255,255,0.14);
+      border-radius: 10px;
+      background: rgba(255,255,255,0.02);
+    }
+    #svV3Panel .sv-v3-soon { margin-top: 16px; }
+    #svV3Panel .sv-v3-chartblock {
+      margin-top: 18px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(255,255,255,0.08);
+      min-width: 0;
+    }
+    #svV3Panel .sv-v3-chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px 16px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    #svV3Panel .sv-v3-chart-total {
+      margin: 0;
+      color: #8fa2b7;
+      font-size: 0.8125rem;
+      font-variant-numeric: tabular-nums;
+    }
+    #svV3Panel .sv-v3-chart-total b {
+      margin-left: 6px;
+      color: #f4f7fb;
+      font-weight: 600;
+    }
+    #svV3Panel #svV3Chart { min-width: 0; max-width: 100%; }
+    #svV3Panel #svV3Chart svg {
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+      display: block;
+    }
+    #svV3Panel #svV3Chart text {
+      fill: #8fa2b7;
+      font-family: var(--font-main);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+    #svV3Panel #svV3Chart text.sv-bar-val {
+      fill: #e8edf4;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    #svV3Panel #svV3Chart .sv-bar.today text.sv-bar-val { fill: #ffffff; }
+    #svV3Panel #svV3Chart .sv-bar rect { transition: fill .15s ease; }
+    #svV3Panel #svV3Chart .sv-bar:hover rect { opacity: 1; fill: #c5d0dc; }
+    #svV3Panel .sv-v3-daylist {
+      display: none;
+      list-style: none;
+      margin: 4px 0 0;
+      padding: 0;
+    }
+    #svV3Panel .sv-v3-daylist li {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      padding: 7px 0;
+      border-top: 1px solid rgba(255,255,255,0.06);
+      font-size: 0.8125rem;
+      font-variant-numeric: tabular-nums;
+    }
+    #svV3Panel .sv-v3-daylist li span:first-child { color: #8fa2b7; }
+    #svV3Panel .sv-v3-daylist li span:last-child { color: #f4f7fb; font-weight: 600; }
+    #svV3Panel .sv-v3-aprnote {
+      margin: 18px 0 12px;
+      color: #b7c3d1;
+      font-size: 0.8125rem;
+      line-height: 1.55;
+    }
+    #svV3Panel .sv-v3-aprnote strong { color: #f4f7fb; font-weight: 600; }
+    #svV3Panel .table-container {
+      overflow-x: auto;
+      overflow-y: hidden;
+      max-width: 100%;
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 10px;
+      background: rgba(0,0,0,0.18);
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255,255,255,0.28) transparent;
+    }
+    #svV3Panel .table-container::-webkit-scrollbar { height: 8px; }
+    #svV3Panel .table-container::-webkit-scrollbar-thumb {
+      background: rgba(255,255,255,0.28);
+      border-radius: 999px;
+    }
+    #svV3Panel .table-container::-webkit-scrollbar-track { background: transparent; }
+    #svV3Panel #svV3PoolsTable {
+      display: table;
+      width: 100%;
+      min-width: 820px;
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+      line-height: 1.35;
+    }
+    #svV3Panel #svV3PoolsTable thead { display: table-header-group; }
+    #svV3Panel #svV3PoolsTable tbody { display: table-row-group; }
+    #svV3Panel #svV3PoolsTable tr {
+      display: table-row;
+      border: 0;
+      border-radius: 0;
+      margin: 0;
+      padding: 0;
+      background: transparent;
+    }
+    #svV3Panel #svV3PoolsTable th,
+    #svV3Panel #svV3PoolsTable td {
+      display: table-cell;
+      padding: 10px 12px;
+      white-space: nowrap;
+      vertical-align: middle;
+      font-variant-numeric: tabular-nums;
+    }
+    #svV3Panel #svV3PoolsTable th {
+      text-align: left;
+      color: #8fa2b7;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      background: rgba(255,255,255,0.03);
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    #svV3Panel #svV3PoolsTable td {
+      text-align: left;
+      color: #e7edf4;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      background: transparent;
+    }
+    #svV3Panel #svV3PoolsTable th.sv-v3-num,
+    #svV3Panel #svV3PoolsTable td.sv-v3-num { text-align: right; }
+    #svV3Panel #svV3PoolsTable th.sv-v3-apr {
+      text-transform: none;
+      letter-spacing: 0;
+      white-space: normal;
+      min-width: 8.5rem;
+      line-height: 1.35;
+    }
+    #svV3Panel .sv-v3-apr-note {
+      display: block;
+      margin-top: 2px;
+      color: #8fa2b7;
+      font-size: 0.6875rem;
+      font-weight: 500;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    #svV3Panel #svV3PoolsTable td.sv-v3-pair { color: #fff; font-weight: 600; }
+    #svV3Panel #svV3PoolsTable td.sv-v3-fee .sv-v3-val {
+      display: inline-block;
+      min-width: 3.25em;
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.1);
+      background: rgba(255,255,255,0.03);
+      color: #d5dde8;
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-align: center;
+    }
+    #svV3Panel #svV3PoolsTable tbody tr:last-child td { border-bottom: 0; }
+    #svV3Panel #svV3PoolsTable tbody tr:hover td { background: rgba(255,255,255,0.035); }
+    #svV3Panel #svV3PoolsTable td::before { content: none; display: none; }
+    #svV3Panel #svV3PoolsTable td.sv-empty {
+      display: table-cell !important;
+      text-align: center;
+      color: #8fa2b7;
+      padding: 28px 12px;
+    }
+    #svV3Panel #svV3PoolsTable td.sv-empty::before { display: none; }
+    @media (max-width: 1100px) {
+      #svV3Panel #svV3Chart text.sv-bar-val { display: none; }
+      #svV3Panel .sv-v3-daylist { display: block; }
+    }
     @media (max-width: 760px) {
-      #svV3Stats .sv-table td { align-items: flex-start; }
-      #svV3Stats .sv-table td::before { white-space: normal; flex: 1 1 auto; min-width: 0; max-width: 62%; margin-right: 12px; }
-      #svV3Stats .sv-v3-val { flex: 0 0 auto; margin-left: auto; text-align: right; }
+      #svV3Panel > .glass-panel { padding: 16px; }
+      #svV3Panel .sv-v3-meta { margin-left: 0; text-align: left; }
+      #svV3Panel .sv-v3-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #svV3Panel .sv-v3-card { padding: 10px 12px; }
+      #svV3Panel .sv-v3-card .sv-v3-value { font-size: 1rem; }
+      #svV3Panel #svV3Chart text { display: none; }
+      #svV3Panel .sv-v3-history-grid { grid-template-columns: 1fr; gap: 0; }
+      #svV3Panel .sv-v3-stat {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        padding: 9px 0;
+        border: 0;
+        border-radius: 0;
+        border-top: 1px solid rgba(255,255,255,0.06);
+        background: transparent;
+      }
+      #svV3Panel .sv-v3-stat:first-child { border-top: 0; }
+      #svV3Panel .sv-v3-stat .sv-v3-value { margin-top: 0; font-size: 0.95rem; }
     }
   </style>
 </head>
@@ -337,91 +646,91 @@
       </div>
 
       <div id="svV3Panel" role="tabpanel" aria-labelledby="plV3">
-      <section class="glass-panel" id="svV3ChartPanel">
-        <div class="sv-panel-head">
-          <h2>Daily volume · last 7 days</h2>
-          <div class="sv-chart-total"><span class="sv-muted">7d total</span> <b id="svV3ChartTotal">—</b></div>
-        </div>
-        <div id="svV3Chart"><div class="sv-empty-sm">Loading chart…</div></div>
-        <p class="sv-how" id="svV3ChartNote" hidden></p>
-      </section>
-
       <section class="glass-panel" id="svV3Stats" aria-labelledby="svV3Title">
-        <div class="sv-panel-head">
-          <h2 id="svV3Title">SoneVibe DEX V3 (BNB Chain)</h2>
-          <div class="sv-muted" id="svV3Updated"></div>
+        <header class="sv-v3-head">
+          <h2 id="svV3Title">SoneVibe DEX V3 <span class="sv-v3-chain">(BNB Chain)</span></h2>
+          <div class="sv-v3-meta">
+            <p id="svV3Updated" class="sv-v3-updated"></p>
+            <p id="svV3Stale" class="sv-v3-stale" hidden>Delayed, updating</p>
+          </div>
+        </header>
+        <p id="svV3Status" class="sv-v3-status" hidden></p>
+        <div id="svV3Totals" class="sv-v3-metrics" aria-label="SoneVibe DEX V3 totals">
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Total value locked</div>
+            <div class="sv-v3-value" id="svV3Tvl">—</div>
+          </div>
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Volume 24h</div>
+            <div class="sv-v3-value" id="svV3Vol24">—</div>
+          </div>
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Fees 24h</div>
+            <div class="sv-v3-value" id="svV3Fees24">—</div>
+          </div>
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Swaps 24h</div>
+            <div class="sv-v3-value" id="svV3Swaps24">—</div>
+          </div>
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Volume 7d</div>
+            <div class="sv-v3-value" id="svV3Vol7d">—</div>
+          </div>
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Fees 7d</div>
+            <div class="sv-v3-value" id="svV3Fees7d">—</div>
+          </div>
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Swaps 7d</div>
+            <div class="sv-v3-value" id="svV3Swaps7d">—</div>
+          </div>
+          <div class="sv-v3-card">
+            <div class="sv-v3-label">Pools</div>
+            <div class="sv-v3-value" id="svV3PoolCount">—</div>
+          </div>
         </div>
-        <p class="sv-warn" id="svV3Stale" hidden>Delayed, updating</p>
-        <p class="sv-how" id="svV3Status" hidden></p>
-        <div class="sv-hero" id="svV3Totals" aria-label="SoneVibe DEX V3 totals">
-          <div class="sv-card">
-            <div class="lbl">Total value locked</div>
-            <div class="val" id="svV3Tvl">—</div>
+        <div id="svV3History" class="sv-v3-history" hidden>
+          <h3 id="svV3HistTitle">All-time (since V3 launch)</h3>
+          <div class="sv-v3-history-grid" aria-labelledby="svV3HistTitle">
+            <div class="sv-v3-stat">
+              <div class="sv-v3-label">Total volume (USD)</div>
+              <div class="sv-v3-value" id="svV3HistVol"></div>
+            </div>
+            <div class="sv-v3-stat">
+              <div class="sv-v3-label">Total fees (USD)</div>
+              <div class="sv-v3-value" id="svV3HistFees"></div>
+            </div>
+            <div class="sv-v3-stat">
+              <div class="sv-v3-label">Total swaps</div>
+              <div class="sv-v3-value" id="svV3HistSwaps"></div>
+            </div>
           </div>
-          <div class="sv-card">
-            <div class="lbl">Volume 24h</div>
-            <div class="val" id="svV3Vol24">—</div>
-          </div>
-          <div class="sv-card">
-            <div class="lbl">Fees 24h</div>
-            <div class="val" id="svV3Fees24">—</div>
-          </div>
-          <div class="sv-card">
-            <div class="lbl">Swaps 24h</div>
-            <div class="val" id="svV3Swaps24">—</div>
-          </div>
-          <div class="sv-card">
-            <div class="lbl">Volume 7d</div>
-            <div class="val" id="svV3Vol7d">—</div>
-          </div>
-          <div class="sv-card">
-            <div class="lbl">Fees 7d</div>
-            <div class="val" id="svV3Fees7d">—</div>
-          </div>
-          <div class="sv-card">
-            <div class="lbl">Swaps 7d</div>
-            <div class="val" id="svV3Swaps7d">—</div>
-          </div>
-          <div class="sv-card">
-            <div class="lbl">Pools</div>
-            <div class="val" id="svV3PoolCount">—</div>
-          </div>
+          <p id="svV3HistBlocks" class="sv-v3-note"></p>
+          <p id="svV3HistUnpriced" class="sv-v3-note" hidden></p>
         </div>
-        <div id="svV3History" hidden>
-          <div class="sv-panel-head">
-            <h2 id="svV3HistTitle">All-time (since V3 launch)</h2>
+        <p id="svV3HistSoon" class="sv-v3-soon" hidden>All-time totals coming soon</p>
+        <div id="svV3ChartPanel" class="sv-v3-chartblock">
+          <div class="sv-v3-chart-head">
+            <h3>Daily volume · last 7 days</h3>
+            <p class="sv-v3-chart-total"><span>7d total</span> <b id="svV3ChartTotal">—</b></p>
           </div>
-          <div class="sv-hero" aria-labelledby="svV3HistTitle">
-            <div class="sv-card">
-              <div class="lbl">Total volume (USD)</div>
-              <div class="val" id="svV3HistVol"></div>
-            </div>
-            <div class="sv-card">
-              <div class="lbl">Total fees (USD)</div>
-              <div class="val" id="svV3HistFees"></div>
-            </div>
-            <div class="sv-card">
-              <div class="lbl">Total swaps</div>
-              <div class="val" id="svV3HistSwaps"></div>
-            </div>
-          </div>
-          <p class="sv-how" id="svV3HistBlocks"></p>
-          <p class="sv-how" id="svV3HistUnpriced" hidden></p>
+          <div id="svV3Chart"><div class="sv-empty-sm">Loading chart…</div></div>
+          <p id="svV3ChartNote" class="sv-v3-note" hidden></p>
         </div>
-        <p class="sv-how" id="svV3HistSoon" hidden>All-time totals coming soon</p>
-        <p class="sv-how" id="svV3AprNote"><span class="sv-strong">Fee APR (variable, not guaranteed).</span> Based on the last 24h of fees and current TVL. TVL is small, so this figure can swing a lot.</p>
+        <p id="svV3AprNote" class="sv-v3-aprnote"><strong>Fee APR (variable, not guaranteed).</strong> Based on the last 24h of fees and current TVL. TVL is small, so this figure can swing a lot.</p>
         <div class="table-container" id="svV3TableWrap">
           <table class="sv-table" id="svV3PoolsTable">
+            <caption class="sr-only">SoneVibe DEX V3 pools</caption>
             <thead>
               <tr>
                 <th scope="col">Pair</th>
                 <th scope="col">Fee tier</th>
-                <th scope="col">TVL</th>
-                <th scope="col">Volume 24h</th>
-                <th scope="col">Volume 7d</th>
-                <th scope="col">Swaps 24h</th>
-                <th scope="col">Swaps 7d</th>
-                <th scope="col" class="sv-v3-apr">Fee APR (variable, not guaranteed)</th>
+                <th scope="col" class="sv-v3-num">TVL</th>
+                <th scope="col" class="sv-v3-num">Volume 24h</th>
+                <th scope="col" class="sv-v3-num">Volume 7d</th>
+                <th scope="col" class="sv-v3-num">Swaps 24h</th>
+                <th scope="col" class="sv-v3-num">Swaps 7d</th>
+                <th scope="col" class="sv-v3-num sv-v3-apr">Fee APR <span class="sv-v3-apr-note">(variable, not guaranteed)</span></th>
               </tr>
             </thead>
             <tbody id="svV3PoolsBody"></tbody>
