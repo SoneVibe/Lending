@@ -6,6 +6,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "node index.mjs",
+    "test": "node --test test/*.test.mjs",
     "verify-deployment": "node verify-deployment.mjs"
   },
   "dependencies": {

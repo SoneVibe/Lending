@@ -37,7 +37,13 @@ jobs:
         working-directory: scripts/v3-stats
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: Test indexer
+        working-directory: scripts/v3-stats
+        run: npm test
+
       # Fails the job (and keeps the last good file) on any RPC or validation error.
+      # A cold start rebuilds from the factory block. The public JSON is written only
+      # after that scan reaches the snapshot, so a partial backfill is not published.
       - name: Build stats
         id: stats
         working-directory: scripts/v3-stats
@@ -48,13 +54,13 @@ jobs:
       - name: Commit
         if: steps.stats.outputs.commit == 'true'
         run: |
-          if git diff --quiet -- docs/data/v3-stats.json; then
+          git add -- docs/data/v3-stats.json scripts/v3-stats/checkpoint.json
+          if git diff --cached --quiet; then
             echo "No change."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/data/v3-stats.json
           git commit -m "chore(v3-stats): update on-chain stats"
           git pull --rebase origin main
           git push origin HEAD:main
