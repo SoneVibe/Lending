@@ -163,7 +163,7 @@
   }
 
   function poolName(p) {
-    return `${p.token0.symbol} / ${p.token1.symbol} · ${(p.fee / 10000).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
+    return `${p.token0.symbol} / ${p.token1.symbol} · ${p.fee / 10000}%`;
   }
 
   function renderForm() {

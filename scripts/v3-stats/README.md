@@ -4,6 +4,23 @@ Builds `docs/data/v3-stats.json` (TVL, 24h and 7d volume, fees, fee APR, and `to
 
 The public JSON is written only when that scan has reached the snapshot block. A partial backfill updates `scripts/v3-stats/checkpoint.json` and leaves the previous JSON in place.
 
+## Base (8453)
+
+Run `V3_STATS_NETWORK=base node index.mjs` from this directory. Base has its own
+hourly/manual `v3-stats-base.yml` workflow, `V3_STATS_BASE_RPCS` repository secret
+(optional), `checkpoint-base.json`, and `docs/data/v3-stats-base.json`. Without
+the selector the existing BNB job and paths are unchanged. For an independent
+recount, run `V3_STATS_NETWORK=base node recount.mjs ../../docs/data/v3-stats-base.json`.
+
+The Base scanner starts at factory block `0x4113a3a`. Confirmed `PoolCreated`
+and `FeeAmountEnabled` logs discover new pools and tiers without a token/pool
+allowlist. The snapshot includes the confirmed block hash, enabled tiers and
+their tick spacing. USDC is identified by its native Base address; swaps and
+balances use each ERC-20's own decimals (USDC 6, WETH 18). Volume counts the
+USDC side once, and USD fees use the actual pool tier. WETH and other tokens
+are valued for TVL from active pools anchored to USDC, never a BNB price. When
+no pools exist TVL and swap totals are zero and fee APR is null.
+
 ## Run locally
 
 ```sh

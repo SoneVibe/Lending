@@ -4,7 +4,7 @@
 (function () {
   const SITE_LINKS = [
     ['index.html', 'Home'], ['swap.html', 'Swap'], ['pools.html', 'Pools'], ['v3.html', 'DEX V3'],
-    ['analytics.html', 'Analytics'], ['docs.html', 'Docs'],
+    ['v3-base.html', 'DEX V3 · Base'], ['analytics.html', 'Analytics'], ['docs.html', 'Docs'],
   ];
   const SITE_MORE = [];
   const here = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
@@ -12,6 +12,15 @@
   function initSidebar() {
     const sidebar = document.querySelector('nav.sidebar');
     if (!sidebar) return;
+
+    const v3 = sidebar.querySelector('a[href="v3.html"]');
+    if (v3 && !sidebar.querySelector('a[href="v3-base.html"]')) {
+      const base = document.createElement('a');
+      base.className = 'nav-link';
+      base.href = 'v3-base.html';
+      base.textContent = 'DEX V3 · Base';
+      v3.after(base);
+    }
 
     const more = sidebar.querySelector('details.nav-more');
     if (more && more.querySelector('.nav-link.active')) more.open = true;
