@@ -26,7 +26,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Interface, formatUnits, getAddress, id as topicId } from "ethers";
 import { CHAIN_ID, FACTORY, DEPLOY as FACTORY_DEPLOY_BLOCK, OVERLAP, emptyState, loadCheckpoint, rewind, saveCheckpoint, foldAggregates } from "./checkpoint.mjs";
-import { IS_BASE, BASE_USDC, BASE_WETH } from "./network.mjs";
+import { IS_BASE, BASE_STABLES, BASE_WETH } from "./network.mjs";
 export { FACTORY, FACTORY_DEPLOY_BLOCK };
 import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken } from "./volume.mjs";
 
@@ -783,7 +783,7 @@ async function main() {
     prices.set(lc(WBNB), { usd: wbnbUsd, source: "PancakeSwap V2 pair " + getAddress(pair) });
   }
   if (!IS_BASE && !(prices.get(lc(WBNB)).usd > 0)) throw new Error("Invalid WBNB price");
-  for (const base of (IS_BASE ? [BASE_USDC, BASE_WETH] : [USDT, WBNB]).map(lc)) {
+  for (const base of (IS_BASE ? [...BASE_STABLES, BASE_WETH] : [USDT, WBNB]).map(lc)) {
     if (!prices.has(base)) continue;
     for (const s of states.filter((x) => x.liquidity > 0n && x.sqrtPriceX96 > 0n).sort((a, b) => (b.liquidity > a.liquidity ? 1 : -1))) {
       const is0 = lc(s.token0) === base;
@@ -987,7 +987,7 @@ async function main() {
     discovery: { deployBlock: FACTORY_DEPLOY_BLOCK, scannedToBlock: toBlock, ...(IS_BASE ? { blockHash: end.hash, feeTiers: [...state.feeTiers].sort((a,b) => a.fee-b.fee) } : {}) },
     prices: Object.fromEntries([...prices.entries()].map(([a, v]) => [getAddress(a), { usd: round(v.usd, 8), source: v.source }])),
     notes: [
-      IS_BASE ? "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to native USDC at $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL." : "TVL = token balances held by each pool contract, valued with on-chain prices. ETH uses pool 0x60fD05b76425779c134EF7e2A9A8695D957a102e only when its liquidity and sqrtPriceX96 are non-zero and the USDT-per-ETH spot is finite and positive. That spot is not manipulation-proof. When it is not usable, ETH balances stay unpriced.",
+      IS_BASE ? "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to native USDC or bridged USDT at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL." : "TVL = token balances held by each pool contract, valued with on-chain prices. ETH uses pool 0x60fD05b76425779c134EF7e2A9A8695D957a102e only when its liquidity and sqrtPriceX96 are non-zero and the USDT-per-ETH spot is finite and positive. That spot is not manipulation-proof. When it is not usable, ETH balances stay unpriced.",
       "Volume = the stablecoin side of each swap, counted once, at $1 of that stablecoin (by address and decimals). It does not use a snapshot or spot price.",
       "Fee USD = that stable-leg volume × the pool fee tier from PoolCreated / 1000000. The fee token amount is the input × the same tier. lpUsd excludes the protocol share (slot0.feeProtocol) at the snapshot.",
       "A swap with no stablecoin leg is counted once in unpricedSwaps. Its volumeUsd and feesUsd are omitted, not reported as zero. history.unpricedFeesByToken keeps those fees in each input token's own units.",

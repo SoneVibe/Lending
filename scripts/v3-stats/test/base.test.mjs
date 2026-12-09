@@ -18,11 +18,11 @@ test("24h boundary is timestamp-based even with 432,000 Base blocks in a day", (
   assert.equal(Number(run.stdout.trim()), 432000);
 });
 
-test("Base full scan and overlap replay discover custom tiers, price mixed decimals and never double count", t => {
+for (const stable of ["USDC", "USDT"]) test(`Base full scan and overlap replay price WETH/${stable} with mixed decimals and never double count`, t => {
   const dir = mkdtempSync(join(tmpdir(), "base-stats-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const out = join(dir, "base.json");
-  const env = { ...process.env, V3_STATS_NETWORK: "base", V3_STATS_RPCS: "https://first.test,https://second.test",
+  const env = { ...process.env, TEST_BASE_USDT: stable === "USDT" ? "1" : "0", V3_STATS_NETWORK: "base", V3_STATS_RPCS: "https://first.test,https://second.test",
     V3_STATS_OUT: out, V3_STATS_STATE: join(dir, "state.json"), V3_STATS_TO_BLOCK: String(0x4113a3a+20), V3_STATS_BLOCK_HASH: "", GITHUB_OUTPUT: "" };
   for (let i = 0; i < 2; i++) {
     const run = spawnSync(process.execPath, ["--import", "./test/fixtures/base-rpc.mjs", "index.mjs"], {cwd, env, encoding:"utf8"});
@@ -31,6 +31,7 @@ test("Base full scan and overlap replay discover custom tiers, price mixed decim
     assert.equal(chainId, 8453);
     assert.deepEqual(discovery.feeTiers, [{ fee:2500, tickSpacing:50, block:0x4113a3b }]);
     assert.equal(pools.length, 1);
+    assert.equal(pools[0].token1.symbol, stable);
     assert.equal(pools[0].token0.usd, 100);
     assert.deepEqual(pools[0].balances, {token0:"2.0",token1:"200.0"});
     assert.equal(totals.tvlUsd, 400);

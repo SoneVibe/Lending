@@ -1,6 +1,7 @@
 // Preloaded only into the integration test's child process. No network calls.
 import { Interface, zeroPadValue, toBeHex } from "ethers";
-import { BASE_USDC, BASE_WETH, DEPLOY, FACTORY } from "../../network.mjs";
+import { BASE_USDC as USDC, BASE_USDT, BASE_WETH, DEPLOY, FACTORY } from "../../network.mjs";
+const fixtureStable = process.env.TEST_BASE_USDT === "1" ? BASE_USDT : USDC;
 
 const pool = "0x1111111111111111111111111111111111111111";
 const hash = n => zeroPadValue(toBeHex(n), 32);
@@ -22,7 +23,7 @@ function event(address, n, name, args) {
 }
 const logs = [
   event(FACTORY, DEPLOY+1, "FeeAmountEnabled", [2500, 50]),
-  event(FACTORY, DEPLOY+2, "PoolCreated", [BASE_WETH, BASE_USDC, 2500, 50, pool]),
+  event(FACTORY, DEPLOY+2, "PoolCreated", [BASE_WETH, fixtureStable, 2500, 50, pool]),
   event(pool, DEPLOY+3, "Swap", [pool, pool, 10n**18n, -100_000_000n, sqrtPrice, 1234, 0]),
   event(pool, DEPLOY+4, "Swap", [pool, pool, -(10n**18n), 100_000_000n, sqrtPrice, 1234, 0])
 ];
@@ -43,9 +44,9 @@ function handle(method, params) {
     if (to === FACTORY && name === "getPool" && args[2] === 2500n) result = [pool];
     if (to === pool && name === "liquidity") result = [1234];
     if (to === pool && name === "slot0") result = [sqrtPrice,0,0,1,1,0,true];
-    if (weth || to === BASE_USDC) {
+    if (weth || to === fixtureStable) {
       if (name === "decimals") result = [weth ? 18 : 6];
-      if (name === "symbol") result = [weth ? "WETH" : "USDC"];
+      if (name === "symbol") result = [weth ? "WETH" : (fixtureStable === BASE_USDT ? "USDT" : "USDC")];
       if (name === "balanceOf" && args[0] === pool) result = [weth ? 2n*10n**18n : 200_000_000n];
     }
     if (result) return iface.encodeFunctionResult(name, result);

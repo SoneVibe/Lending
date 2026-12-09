@@ -14,7 +14,7 @@ import { stableLegs } from "./volume.mjs";
 import { CHAIN_ID, FACTORY, DEPLOY, IS_BASE } from "./network.mjs";
 export { CHAIN_ID, FACTORY, DEPLOY };
 
-export const VERSION = 3;
+export const VERSION = IS_BASE ? 4 : 3; // Rebuild Base history when adding the bridged USDT valuation rule.
 export const OVERLAP = 64;
 
 const MAX_INT = (1n << 255n) - 1n;
