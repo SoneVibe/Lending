@@ -1,13 +1,19 @@
 /* Read-only SoneVibe DEX V3 totals for the analytics page.
-   Loads the same-origin file data/v3-stats.json and writes values with textContent.
+   Loads the selected chain's same-origin snapshot and writes values with textContent.
    No wallet, no RPC, no other hosts. */
 (function () {
   'use strict';
 
   var STALE_AFTER_SEC = 2 * 60 * 60;
-  var STATS_URL = 'data/v3-stats.json';
+  var CHAINS = {
+    'v3-bnb': { tab: 'plV3', chainId: '56', factory: '0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0', label: 'BNB Chain', file: 'data/v3-stats.json', dex: 'v3.html', scan: 'https://bscscan.com' },
+    'v3-base': { tab: 'plV3Base', chainId: '8453', factory: '0xce4a761e8673928e40f9c573777590b7d7e2212d', label: 'Base', file: 'data/v3-stats-base.json', dex: 'v3-base.html', scan: 'https://basescan.org' }
+  };
+  var activeTab;
+  var pending;
+  var TAB_ALIASES = { base: 'v3-base', 'v3-base': 'v3-base', '3-base': 'v3-base', v2: 'v2', '2': 'v2', v3: 'v3-bnb', bnb: 'v3-bnb', 'v3-bnb': 'v3-bnb' };
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  var APR_LABEL = 'Fee APR (variable, not guaranteed)';
+  var APR_LABEL = 'LP fee APR (variable, not guaranteed)';
   var NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
 
   var TOTAL_FIELDS = [
@@ -343,10 +349,19 @@
     return td;
   }
 
-  function poolRow(pool) {
+  var ADDRESS_RE = /^0x[0-9a-f]{40}$/i;
+
+  function poolRow(pool, chain) {
     var source = pool && typeof pool === 'object' ? pool : {};
     var tr = document.createElement('tr');
-    tr.appendChild(cell('Pair', pairText(source), 'sv-v3-pair'));
+    var pair = cell('Pair', pairText(source), 'sv-v3-pair');
+    if (ADDRESS_RE.test(source.address)) {
+      var link = document.createElement('a');
+      link.href = chain.scan + '/address/' + source.address;
+      link.appendChild(pair.firstChild);
+      pair.appendChild(link);
+    }
+    tr.appendChild(pair);
     tr.appendChild(cell('Fee tier', feeTierText(source.fee), 'sv-v3-fee'));
     tr.appendChild(cell('TVL', formatUsd(source.tvlUsd), 'sv-v3-num'));
     tr.appendChild(cell('Volume 24h', volumeUsdText(source.volume24h), 'sv-v3-num'));
@@ -357,26 +372,26 @@
     return tr;
   }
 
-  function emptyRow() {
+  function emptyRow(chain) {
     var tr = document.createElement('tr');
     var td = document.createElement('td');
     td.colSpan = 8;
     td.className = 'sv-empty';
-    td.textContent = 'n/a';
+    td.textContent = 'No pools in the ' + chain.label + ' snapshot.';
     tr.appendChild(td);
     return tr;
   }
 
-  function renderPools(pools) {
+  function renderPools(pools, chain) {
     var body = document.getElementById('svV3PoolsBody');
     if (!body) return;
     clearChildren(body);
-    if (!Array.isArray(pools)) {
-      body.appendChild(emptyRow());
+    if (!pools.length) {
+      body.appendChild(emptyRow(chain));
       return;
     }
     pools.forEach(function (pool) {
-      body.appendChild(poolRow(pool));
+      body.appendChild(poolRow(pool, chain));
     });
   }
 
@@ -513,14 +528,13 @@
     var fromSec = secondsOf(window7d.fromTimestamp);
     var toSec = secondsOf(window7d.toTimestamp);
     if (toSec == null) toSec = secondsOf(data.updatedAt);
-    var snapshotDay = utcDayFromSeconds(secondsOf(data.updatedAt));
     var first = rows[0];
     var last = rows[rows.length - 1];
     var firstMidnight = Date.parse(first.day + 'T00:00:00.000Z');
     var lastNextMidnight = Date.parse(last.day + 'T00:00:00.000Z') + 86400000;
     var firstPartial = fromSec != null && Number.isFinite(firstMidnight) && fromSec * 1000 > firstMidnight;
     var lastPartial = toSec != null && Number.isFinite(lastNextMidnight) && toSec * 1000 < lastNextMidnight;
-    var lastToday = snapshotDay != null && last.day === snapshotDay;
+    var lastToday = last.day === utcDayFromSeconds(Date.now() / 1000);
     var notes = [];
     if (firstPartial) notes.push('First day is a partial day.');
     if (lastToday) notes.push('Last day is today so far.');
@@ -562,7 +576,7 @@
     rows.forEach(function (row, index) {
       var amount = amounts[index];
       var usable = barArea - 8;
-      var barHeight = max > 0 ? Math.max(8, (amount / max) * usable) : 8;
+      var barHeight = amount > 0 ? Math.max(1, (amount / max) * usable) : 0;
       var x = padL + index * (barWidth + gap);
       var y = baseline - barHeight;
       var today = index === count - 1 && lastToday;
@@ -708,7 +722,7 @@
     }
   }
 
-  function render(data) {
+  function render(data, chain) {
     var totals = data.totals && typeof data.totals === 'object' && !Array.isArray(data.totals) ? data.totals : {};
     TOTAL_FIELDS.forEach(function (spec) {
       setText(spec[0], spec[2](totals[spec[1]]));
@@ -722,102 +736,133 @@
     }
     setStatus('');
     showBlock('svV3Totals', true);
+    showBlock('svV3ChartPanel', true);
     showBlock('svV3AprNote', true);
     showBlock('svV3TableWrap', true);
-    renderPools(data.pools);
+    renderPools(data.pools, chain);
     renderDaily(data);
     renderHistory(data);
   }
 
-  function showUnavailable() {
-    setStatus('V3 stats unavailable');
+  function clearSnapshot(message) {
+    setStatus(message);
     setText('svV3Updated', '');
     var stale = document.getElementById('svV3Stale');
     if (stale) stale.hidden = true;
     showBlock('svV3Totals', false);
     showBlock('svV3AprNote', false);
     showBlock('svV3TableWrap', false);
-    setText('svV3ChartTotal', 'n/a');
-    chartMessage('V3 stats unavailable');
+    TOTAL_FIELDS.forEach(function (field) { setText(field[0], '—'); });
+    clearChildren(document.getElementById('svV3PoolsBody'));
+    showBlock('svV3ChartPanel', false);
+    setText('svV3ChartTotal', '—');
+    clearChildren(document.getElementById('svV3Chart'));
     setChartNote('');
     hideHistoryValues();
     showBlock('svV3HistSoon', false);
   }
 
+  function tabFromUrl() {
+    var url = new URL(window.location.href);
+    var hash = url.hash.slice(1).toLowerCase();
+    var version = (url.searchParams.get('v') || '').toLowerCase();
+    if (Object.hasOwn(TAB_ALIASES, hash)) return TAB_ALIASES[hash];
+    return Object.hasOwn(TAB_ALIASES, version) ? TAB_ALIASES[version] : 'v3-bnb';
+  }
+
   function setVersion(version, push) {
-    var isV3 = version === 3;
-    var v2Panel = document.getElementById('plV2Panel');
-    var v3Panel = document.getElementById('svV3Panel');
-    if (v2Panel) v2Panel.hidden = isV3;
-    if (v3Panel) v3Panel.hidden = !isV3;
-    ['plV2', 'plV3'].forEach(function (id) {
+    if (version === activeTab) return;
+    activeTab = version;
+    if (pending) pending.abort();
+    var chain = CHAINS[version];
+    var selected = chain ? chain.tab : 'plV2';
+    document.body.dataset.analyticsTab = version;
+    showBlock('plV2Panel', !chain);
+    showBlock('svV3Panel', !!chain);
+    ['plV2', 'plV3', 'plV3Base'].forEach(function (id) {
       var button = document.getElementById(id);
-      if (!button) return;
-      var on = (id === 'plV3') === isV3;
+      var on = id === selected;
       button.classList.toggle('active', on);
       button.setAttribute('aria-selected', on ? 'true' : 'false');
       button.tabIndex = on ? 0 : -1;
     });
-    if (!isV3) {
-      var chart = document.getElementById('svChart');
-      if (chart) void chart.offsetWidth;
-    }
-    if (push && window.history && window.history.replaceState) {
+    if (push) {
       var url = new URL(window.location.href);
-      if (isV3) url.searchParams.delete('v');
-      else url.searchParams.set('v', '2');
-      window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+      if (version === 'v2') url.searchParams.set('v', '2');
+      else if (version === 'v3-base') url.searchParams.set('v', 'base');
+      else url.searchParams.delete('v');
+      // Keep existing anchors (e.g. #svV3History); only replace a tab fragment.
+      if (!url.hash || Object.hasOwn(TAB_ALIASES, url.hash.slice(1).toLowerCase())) url.hash = version;
+      window.history.pushState(null, '', url);
+    }
+    if (chain) {
+      document.getElementById('svV3Panel').setAttribute('aria-labelledby', selected);
+      setText('svV3Chain', '(' + chain.label + ')');
+      setText('svV3Dex', 'Open ' + chain.label + ' DEX');
+      document.getElementById('svV3Dex').href = chain.dex;
+      load(chain);
+    } else {
+      document.getElementById('svV3Stats').removeAttribute('aria-busy');
+      document.dispatchEvent(new Event('analytics:v2'));
     }
   }
 
   function initTabs() {
-    var v2 = document.getElementById('plV2');
-    var v3 = document.getElementById('plV3');
     var list = document.getElementById('plVersion');
-    if (!v2 || !v3 || !list) return;
-    v2.addEventListener('click', function () { setVersion(2, true); });
-    v3.addEventListener('click', function () { setVersion(3, true); });
-    list.addEventListener('keydown', function (event) {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      event.preventDefault();
-      var next = document.activeElement === v2 ? v3 : v2;
-      next.focus();
-      next.click();
+    var versions = ['v2', 'v3-bnb', 'v3-base'];
+    var buttons = versions.map(function (version) { return document.getElementById(CHAINS[version] ? CHAINS[version].tab : 'plV2'); });
+    buttons.forEach(function (button, index) {
+      button.addEventListener('click', function () { setVersion(versions[index], true); });
     });
-    var initial = 3;
-    try {
-      if (new URLSearchParams(window.location.search).get('v') === '2') initial = 2;
-    } catch (error) {
-      initial = 3;
-    }
-    setVersion(initial, false);
+    list.addEventListener('keydown', function (event) {
+      var i = buttons.indexOf(event.target);
+      if (i === -1) return;
+      if (event.key === 'Home') i = 0;
+      else if (event.key === 'End') i = buttons.length - 1;
+      else if (event.key === 'ArrowRight') i = (i + 1) % buttons.length;
+      else if (event.key === 'ArrowLeft') i = (i + buttons.length - 1) % buttons.length;
+      else return;
+      event.preventDefault();
+      buttons[i].focus();
+      buttons[i].click();
+    });
+    function sync() { setVersion(tabFromUrl(), false); }
+    window.addEventListener('hashchange', sync);
+    window.addEventListener('popstate', sync);
+    document.getElementById('svV3Refresh').addEventListener('click', function () {
+      if (CHAINS[activeTab]) load(CHAINS[activeTab]);
+    });
+    sync();
   }
 
-  function load() {
+  async function load(chain) {
     var root = document.getElementById('svV3Stats');
-    if (!root) return;
+    if (pending) pending.abort();
+    var request = new AbortController();
+    pending = request;
+    clearSnapshot('Loading ' + chain.label + ' stats…');
     root.setAttribute('aria-busy', 'true');
-    fetch(STATS_URL, { cache: 'no-cache' })
-      .then(function (res) {
-        if (!res.ok) throw new Error('status');
-        return res.text();
-      })
-      .then(function (text) {
-        var data = parseExact(text);
-        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('shape');
-        render(data);
-      })
-      .catch(function () {
-        showUnavailable();
-      })
-      .then(function () {
+    try {
+      var response = await fetch(chain.file, { cache: 'no-cache', signal: request.signal });
+      if (!response.ok) throw new Error('status');
+      var text = await response.text();
+      if (request.signal.aborted) return;
+      var data = parseExact(text);
+      if (!data || data.schemaVersion !== '1' || data.chainId !== chain.chainId || String(data.factory).toLowerCase() !== chain.factory || !data.totals || typeof data.totals !== 'object' ||
+          Array.isArray(data.totals) || !Array.isArray(data.pools)) throw new Error('snapshot');
+      render(data, chain);
+    } catch (error) {
+      if (!request.signal.aborted) clearSnapshot(chain.label + ' V3 stats unavailable. Try refreshing.');
+    } finally {
+      if (pending === request) {
+        pending = null;
         root.removeAttribute('aria-busy');
-      });
+      }
+    }
   }
 
   function boot() {
     initTabs();
-    if (document.getElementById('svV3Stats')) load();
   }
 
   if (typeof document === 'undefined') return;

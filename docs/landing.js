@@ -1,7 +1,7 @@
 /**
  * landing.js v3 — SoneVibe home page.
  * BNB Chain is the main network; Arbitrum One also runs the DEX.
- * Every number is read from public RPC endpoints in the visitor's browser.
+ * Stats combine live RPC reads and same-origin V3 snapshots.
  * Reuses config.js (loadNetworks), networks.json and token-list.json.
  */
 (() => {
@@ -84,7 +84,7 @@
   const hex = (n) => '0x' + n.toString(16);
 
   function fmtUsd(n) {
-    if (!isFinite(n)) return '—';
+    if (!Number.isFinite(n)) return '—';
     if (n === 0) return '$0';
     if (n < 0.01) return '<$0.01';
     if (n >= 1e4) return '$' + new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(n);
@@ -96,7 +96,7 @@
     if (n >= 1) return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
     return n.toLocaleString('en-US', { maximumSignificantDigits: 4 });
   }
-  const fmtInt = (n) => (isFinite(n) ? Math.round(n).toLocaleString('en-US') : '—');
+  const fmtInt = (n) => (Number.isFinite(n) ? Math.round(n).toLocaleString('en-US') : '—');
   const fmtPct = (n) => (!isFinite(n) ? '—' : n * 100 >= 10000 ? '>10,000%' : (n * 100).toFixed(2) + '%');
   const fmtTime = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
@@ -207,7 +207,7 @@
   }
 
   // ---------- state ----------
-  const state = { nets: {}, results: {}, pending: new Set(), failed: new Set(), tokenList: {}, v3Stats: null, booted: false };
+  const state = { nets: {}, results: {}, pending: new Set(), failed: new Set(), tokenList: {}, v3Stats: {}, booted: false };
 
   function saveCache() {
     try {
@@ -305,34 +305,40 @@
     return { tvl, pools: list };
   }
 
-  // 24h volume, fees and APR come from data/v3-stats.json, built from BNB Chain logs by the
-  // v3-stats workflow. Same checks as the V3 page (v3.js): wrong schema, chain or factory = unusable,
-  // and figures older than 2 hours are hidden rather than shown as current.
+  // Bind each snapshot to its deployment before using any totals or pool breakdowns.
   const V3_STATS_MAX_AGE = 2 * 3600e3;
   const V3_LOW_LIQ_TVL = 1000;
   const V3_LOW_LIQ_SWAPS = 10;
   const finiteOrNull = (x) => x == null || (typeof x === 'number' && Number.isFinite(x));
-  async function loadV3Stats() {
+  const V3_SOURCES = [
+    { chainId: 56, factory: V3.factory, name: 'BNB V3', url: 'data/v3-stats.json' },
+    { chainId: 8453, factory: '0xCe4a761e8673928E40F9C573777590b7d7e2212D', name: 'Base V3', url: 'data/v3-stats-base.json' },
+  ];
+  async function loadV3Stats({ chainId, factory, url }) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), CFG.READ_TIMEOUT);
     try {
-      const res = await fetch('data/v3-stats.json', { cache: 'no-cache' });
+      const res = await fetch(url, { cache: 'no-cache', signal: ctl.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const j = await res.json();
       const at = Number(j && j.updatedAt) * 1000;
       const t = j && j.totals;
-      const ok = j && j.schemaVersion === 1 && j.chainId === 56 && String(j.factory || '').toLowerCase() === V3.factory.toLowerCase()
+      const ok = j && j.schemaVersion === 1 && j.chainId === chainId && String(j.factory || '').toLowerCase() === factory.toLowerCase()
         && Number.isFinite(at) && at > 0 && at <= Date.now() + 600e3
         && t && ['tvlUsd', 'volume24hUsd', 'fees24hUsd', 'lpFees24hUsd', 'feeApr'].every((k) => finiteOrNull(t[k]))
         && Array.isArray(j.pools) && j.pools.every((p) => p && isAddr(p.address) && finiteOrNull(p.tvlUsd) && finiteOrNull(p.feeApr)
           && p.volume24h && finiteOrNull(p.volume24h.usd) && p.fees24h && finiteOrNull(p.fees24h.usd) && Number.isInteger(p.swaps24h));
-      state.v3Stats = ok
+      state.v3Stats[chainId] = ok
         ? { status: 'ok', updatedAt: at, totals: t, pools: Object.fromEntries(j.pools.map((p) => [p.address.toLowerCase(), p])) }
         : { status: 'invalid' };
     } catch (e) {
-      state.v3Stats = { status: 'missing' };
+      state.v3Stats[chainId] = { status: 'missing' };
+    } finally {
+      clearTimeout(timer);
     }
     render();
   }
-  const v3StatsFresh = () => !!(state.v3Stats && state.v3Stats.status === 'ok' && Date.now() - state.v3Stats.updatedAt <= V3_STATS_MAX_AGE);
+  const v3StatsFresh = (s) => s?.status === 'ok' && Date.now() - s.updatedAt <= V3_STATS_MAX_AGE;
   // Real fee APR = LP fees 24h × 365 ÷ TVL, shown whenever it can be computed (fresh stats, TVL > 0).
   const v3AprOk = (e) => !!e && typeof e.feeApr === 'number' && Number.isFinite(e.feeApr) && typeof e.tvlUsd === 'number' && e.tvlUsd > 0;
   function v3AprText(e) {
@@ -521,27 +527,47 @@
     el.querySelector('.s').textContent = sub || '';
   }
 
-  // 7d figures come only from data/v3-stats.json (SoneVibe DEX V3 pools on BNB Chain).
-  // They are not the V2 + Arbitrum total used by Volume 24h / Swaps 24h. Older than 2 hours, or
-  // missing fields, stay as a dash. A real zero is shown as $0 / 0.
-  function renderWeekStats() {
-    const cover = 'SoneVibe DEX V3 pools on BNB Chain';
-    if (!state.v3Stats) {
-      setStat('stVol7d', null, cover);
-      setStat('stSwaps7d', null, cover);
-      return;
+  // Recompute each headline from its own sources. A retry replaces one snapshot;
+  // neither a failed V2 log read nor a null V3 USD value masks a known swap count.
+  function renderHeadlines() {
+    const v2 = (field, history = false) => ORDER.map((id) => {
+      const r = state.results[id];
+      const ready = r && (!history || r.logsOk || r.pairCount === 0);
+      return {
+        name: `${chainOf(id).name}${field === 'tvl' && id === FLAGSHIP ? '' : ' V2'}`,
+        value: ready ? r[field] : null,
+        note: (!r && (!state.booted || state.pending.has(id))) || (history && r?.logsPending) ? 'loading' : 'unavailable',
+        active: r?.activePools,
+        detail: field === 'tvl' && id === FLAGSHIP && r
+          ? r.v3Tvl != null ? ` (V3 ${fmtUsd(r.v3Tvl)})` : ' (V3 unavailable)' : '',
+      };
+    });
+    const v3 = (field, sources = V3_SOURCES) => sources.map(({ chainId, name }) => {
+      const s = state.v3Stats[chainId];
+      const fresh = v3StatsFresh(s);
+      return { name, value: fresh ? s.totals[field] : null,
+        active: fresh && field === 'swaps24h' ? Object.values(s.pools).filter((p) => p.swaps24h > 0).length : undefined,
+        note: !s ? 'loading' : !fresh && s.status === 'ok' ? 'out of date' : 'unavailable' };
+    });
+    function total(id, format, sources) {
+      const known = (s) => Number.isFinite(s.value) && s.value >= 0 && (format !== fmtInt || Number.isSafeInteger(s.value));
+      const parts = sources.filter(known);
+      const value = parts.length ? format(parts.reduce((sum, s) => sum + s.value, 0))
+        : sources.some((s) => s.note === 'loading') ? null : '—';
+      const labels = sources.map((s) => `${s.name} ${known(s) ? format(s.value) + (s.detail || '') : s.note}`);
+      if (id === 'stSwaps' && parts.length && parts.every((s) => Number.isInteger(s.active))) {
+        const active = parts.reduce((n, s) => n + s.active, 0);
+        labels.push(`${fmtInt(active)} active pool${active === 1 ? '' : 's'}`);
+      }
+      setStat(id, value, labels.join(' · '));
     }
-    if (!v3StatsFresh()) {
-      const why = state.v3Stats.status === 'ok' ? 'out of date (older than 2 hours)' : 'unavailable';
-      setStat('stVol7d', '—', `${cover} · ${why}`);
-      setStat('stSwaps7d', '—', `${cover} · ${why}`);
-      return;
-    }
-    const t = state.v3Stats.totals || {};
-    const volOk = typeof t.volume7dUsd === 'number';
-    const swapsOk = Number.isInteger(t.swaps7d);
-    setStat('stVol7d', volOk ? fmtUsd(t.volume7dUsd) : '—', volOk ? cover : `${cover} · no 7d volume in the stats file`);
-    setStat('stSwaps7d', swapsOk ? fmtInt(t.swaps7d) : '—', swapsOk ? cover : `${cover} · no 7d swap count in the stats file`);
+    // BNB V3 TVL is already in its live chain result; only Base adds snapshot TVL.
+    total('stTvl', fmtUsd, [...v2('tvl'), ...v3('tvlUsd', [V3_SOURCES[1]])]);
+    total('stPairs', fmtInt, [...v2('pairCount'), ...v3('pools')]);
+    total('stVol', fmtUsd, [...v2('vol24h', true), ...v3('volume24hUsd')]);
+    total('stSwaps', fmtInt, [...v2('txs', true), ...v3('swaps24h')]);
+    total('stVol7d', fmtUsd, v3('volume7dUsd'));
+    total('stSwaps7d', fmtInt, v3('swaps7d'));
   }
 
   function render() {
@@ -549,53 +575,7 @@
     const res = ids.map((id) => state.results[id]).filter(Boolean);
     const busy = state.pending.size > 0;
     const flag = state.results[FLAGSHIP];
-
-    // Totals wait for the main network: a headline figure never shows a sum that is missing it
-    // without saying so.
-    const flagLoading = !flag && (state.pending.has(FLAGSHIP) || !state.booted);
-    const down = state.booted ? ids.filter((id) => !state.results[id] && !state.pending.has(id)).map((id) => chainOf(id).name) : [];
-    const downNote = down.length ? ` · ${down.join(', ')} unavailable` : '';
-    const stats = ['stTvl', 'stVol', 'stSwaps', 'stPairs'];
-
-    if (flagLoading) {
-      stats.forEach((s) => setStat(s, null));
-    } else if (!res.length) {
-      stats.forEach((s) => setStat(s, '—', 'Networks unavailable right now'));
-    } else {
-      const tvl = res.reduce((a, r) => a + r.tvl, 0);
-      setStat('stTvl', fmtUsd(tvl), res.filter((r) => r.tvl >= 0.01).map((r) => `${chainOf(r.chainId).name} ${fmtUsd(r.tvl)}${r.v3Tvl >= 0.01 ? ` (V3 ${fmtUsd(r.v3Tvl)})` : ''}`).join(' · ') + downNote);
-      const withPairs = res.filter((r) => r.pairCount).length;
-      setStat('stPairs', fmtInt(res.reduce((a, r) => a + r.pairCount, 0)), `On ${withPairs} network${withPairs === 1 ? '' : 's'}${downNote}`);
-
-      const ok = res.filter((r) => r.logsOk);
-      const noHistory = [...res.filter((r) => r.logsTried && !r.logsOk && !r.logsPending).map((r) => chainOf(r.chainId).name), ...down];
-      const historyNote = noHistory.length ? ` · ${noHistory.join(', ')} unavailable` : '';
-      if (flag && flag.logsOk) {
-        // V3 24h figures are added only from a fresh, valid stats file; otherwise V2 is shown alone and says so.
-        const v3t = v3StatsFresh() ? state.v3Stats.totals : null;
-        const v3Vol = v3t && typeof v3t.volume24hUsd === 'number' ? v3t.volume24hUsd : null;
-        const v3Swaps = v3t && Number.isInteger(v3t.swaps24h) ? v3t.swaps24h : null;
-        const v3Active = v3Swaps == null ? 0 : Object.values(state.v3Stats.pools).filter((p) => p.swaps24h > 0).length;
-        const v3Missing = !state.v3Stats ? '' : v3Vol == null || v3Swaps == null
-          ? ` · V3 not included (${state.v3Stats.status === 'ok' ? 'stats out of date' : 'stats unavailable'})` : '';
-        const v2Vol = ok.reduce((a, r) => a + r.vol24h, 0);
-        const v2Parts = ok.map((r) => `${chainOf(r.chainId).name} V2 ${fmtUsd(r.vol24h)}`);
-        if (v3Vol != null && v3Swaps != null) v2Parts.push(`V3 ${fmtUsd(v3Vol)}`);
-        setStat('stVol', fmtUsd(v2Vol + (v3Swaps != null && v3Vol != null ? v3Vol : 0)), v2Parts.join(' · ') + v3Missing + historyNote);
-        const v2Swaps = ok.reduce((a, r) => a + r.txs, 0);
-        const v3Add = v3Vol != null && v3Swaps != null ? v3Swaps : 0;
-        const swaps = v2Swaps + v3Add;
-        const active = ok.reduce((a, r) => a + (r.activePools || 0), 0) + (v3Add ? v3Active : 0);
-        const split = v3Vol != null && v3Swaps != null ? ` · V2 ${fmtInt(v2Swaps)} · V3 ${fmtInt(v3Swaps)}` : '';
-        setStat('stSwaps', fmtInt(swaps), (swaps ? `In ${active} pool${active === 1 ? '' : 's'}${split}` : 'No swaps in the last 24 hours') + v3Missing + historyNote);
-      } else if (flag && flag.logsPending) {
-        setStat('stVol', null); setStat('stSwaps', null);
-      } else {
-        const why = `${chainOf(FLAGSHIP).name} swap history unavailable right now`;
-        setStat('stVol', '—', why); setStat('stSwaps', '—', why);
-      }
-    }
-    renderWeekStats();
+    renderHeadlines();
 
     if (flag && flag.latest && $('liveBlock')) $('liveBlock').textContent = `Block ${flag.latest.toLocaleString('en-US')}`;
     renderHeroPool(flag, busy);
@@ -608,7 +588,7 @@
       const newest = Math.max(0, ...res.map((r) => r.ts || 0));
       if (busy) status.textContent = res.length ? `Updating… last read ${fmtTime(newest)}` : 'Reading the chain…';
       else if (!state.booted) status.textContent = 'Reading the chain…';
-      else if (!res.length) status.textContent = 'Live data is unavailable right now. Reload in a minute.';
+      else if (!res.length) status.textContent = 'Live RPC reads unavailable.';
       else if (state.failed.size) {
         const names = [...state.failed].map((id) => chainOf(id).name).join(', ');
         const stale = [...state.failed].some((id) => state.results[id]);
@@ -670,7 +650,7 @@
       const cell = (k, v) => `<div><dt>${k}</dt><dd class="${v === null ? 'lp-mini-skel' : ''}">${v === null ? '&nbsp;' : v}</dd></div>`;
       const val = (v) => (r ? v : down ? '—' : null);
       const complete = ids.every((x) => state.results[x]);
-      const share = r && complete && total > 0 ? `${((r.tvl / total) * 100).toFixed(1)}% of liquidity` : '';
+      const share = r && complete && total > 0 ? `${((r.tvl / total) * 100).toFixed(1)}% of BNB + Arbitrum liquidity` : '';
       return `
         <article class="lp-chain${id === FLAGSHIP ? ' flagship' : ''}" style="--c:${c.color}">
           <div class="lp-chain-head">
@@ -731,8 +711,8 @@
     if (pools === null || (!flag && state.booted && !state.pending.has(FLAGSHIP))) { section.hidden = true; return; }
     section.hidden = false;
     const loading = pools === undefined;
-    const st = state.v3Stats;
-    const fresh = v3StatsFresh();
+    const st = state.v3Stats[V3.chainId];
+    const fresh = v3StatsFresh(st);
     const t = fresh ? st.totals : null;
     const priced = loading ? 0 : pools.filter((p) => p.tvl != null).length;
     const count = loading ? 0 : pools.length;
@@ -839,8 +819,7 @@
     const nets = Object.values(state.nets);
     nets.forEach((n) => state.pending.add(n.chainId));
     render();
-    if (state.nets[V3.chainId]) loadV3Stats();
-    await Promise.all(nets.map(async (net) => {
+    await Promise.all([...V3_SOURCES.map(loadV3Stats), ...nets.map(async (net) => {
       try {
         await scanChain(net);
         state.failed.delete(net.chainId);
@@ -852,7 +831,7 @@
         state.booted = true;
         render();
       }
-    }));
+    })]);
     state.booted = true;
     running = false;
     render();
@@ -874,7 +853,6 @@
       console.error('[landing] networks.json could not be loaded', e);
       state.booted = true;
       render();
-      return;
     }
     await refresh();
     setInterval(() => { if (!document.hidden) refresh(); }, CFG.REFRESH_MS);

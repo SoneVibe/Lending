@@ -9,7 +9,7 @@
    "sameAs":["https://x.com/Sonevibe","https://x.com/Real_Dennis_S_F","https://t.me/SoneVibe","https://github.com/SoneVibe/Lending"]}
   </script>
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="description" content="SoneVibe is a DeFi app whose main chain is BNB Chain. Swap and provide liquidity there, in full-range V2 pools or concentrated liquidity on SoneVibe DEX V3. Arbitrum One also runs the DEX. Every number is read live from the blockchain.">
+  <meta name="description" content="SoneVibe is a DeFi app whose main chain is BNB Chain. Swap and provide liquidity there, in full-range V2 pools or concentrated liquidity on SoneVibe DEX V3. Home stats combine live contract reads with on-chain V3 snapshots.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="SoneVibe — Swap and earn. Home on BNB Chain.">
   <meta property="og:description" content="DEX on BNB Chain. Arbitrum One also runs the DEX. Live on-chain stats, open contracts.">
@@ -351,7 +351,7 @@
       <div class="lp-hero-copy">
         <div class="lp-live"><img src="icons/bnb.png" alt="" width="20" height="20"> Live on BNB Chain <i aria-hidden="true"></i><span id="liveBlock"></span></div>
         <h1>Swap and earn.<br><em>Built on BNB Chain.</em></h1>
-        <p>SoneVibe is a decentralized exchange on BNB Chain. Trade at a <b>flat 0.25% fee</b>, or provide liquidity and receive <b>5/6 of every swap fee</b>. Every figure on this page is read live from the blockchain.</p>
+        <p>SoneVibe is a decentralized exchange on BNB Chain. Trade at a <b>flat 0.25% fee</b>, or provide liquidity and receive <b>5/6 of every swap fee</b>. Stats combine live contract reads with V3 snapshots from BNB Chain and Base.</p>
         <div class="lp-cta">
           <a href="swap.html" class="lp-btn primary">Start trading</a>
           <a href="pools.html" class="lp-btn ghost">Add liquidity</a>
@@ -377,12 +377,12 @@
         <div class="lp-stat loading" id="stTvl"><div class="k">Total liquidity</div><div class="v">—</div><div class="s"></div></div>
         <div class="lp-stat loading" id="stVol"><div class="k">Volume 24h</div><div class="v">—</div><div class="s"></div></div>
         <div class="lp-stat loading" id="stSwaps"><div class="k">Swaps 24h</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="stPairs"><div class="k">Trading pairs</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="stVol7d"><div class="k">Volume (7d)</div><div class="v">—</div><div class="s">SoneVibe DEX V3 pools on BNB Chain</div></div>
-        <div class="lp-stat loading" id="stSwaps7d"><div class="k">Swaps (7d)</div><div class="v">—</div><div class="s">SoneVibe DEX V3 pools on BNB Chain</div></div>
+        <div class="lp-stat loading" id="stPairs"><div class="k">Trading pools</div><div class="v">—</div><div class="s"></div></div>
+        <div class="lp-stat loading" id="stVol7d"><div class="k">V3 volume (7d)</div><div class="v">—</div><div class="s">BNB Chain and Base</div></div>
+        <div class="lp-stat loading" id="stSwaps7d"><div class="k">V3 swaps (7d)</div><div class="v">—</div><div class="s">BNB Chain and Base</div></div>
       </div>
       <div class="lp-verified">
-        <span>Read from each network's contracts in your browser · <span id="liveUpdated">Reading the chain…</span></span>
+        <span>Live contract reads and V3 snapshots · USD figures exclude unpriced activity · <span id="liveUpdated">Reading the chain…</span></span>
         <a href="analytics.html">Full analytics →</a>
       </div>
     </section>
@@ -457,7 +457,7 @@
     <section class="lp-section" id="v3" aria-labelledby="v3Title">
       <div class="lp-sec-head">
         <div>
-          <div class="lp-eyebrow">SoneVibe DEX V3</div>
+          <div class="lp-eyebrow">SoneVibe DEX V3 · BNB Chain</div>
           <h2 id="v3Title">Concentrated liquidity</h2>
           <p class="lead">Provide liquidity in the price range you choose, across the 0.05%, 0.3% and 1% fee tiers. Liquidity is read live from the V3 pool contracts.</p>
         </div>
