@@ -1,0 +1,61 @@
+{
+  "name": "SoneVibe V3",
+  "chainId": 8453,
+  "network": "Base",
+  "explorer": "https://basescan.org",
+  "rpcUrls": ["https://mainnet.base.org"],
+  "source": {
+    "core": "Uniswap/v3-core v1.0.0 (e3589b192d0be27e100cd0daaf6c97204fdb1899), unmodified",
+    "periphery": "Uniswap/v3-periphery v1.3.0 (80f26c86c57b8a5e4b913f42844d4c8bd274d058), unmodified",
+    "path": "contracts/v3",
+    "compiler": "solc 0.7.6+commit.7338295f, evmVersion istanbul, bytecodeHash none",
+    "bytecodeCheck": "Not deployed on Base. Contract fields below are null until the SoneVibe V3 deployer publishes them. Do not run verify-deployment against this file while they are null."
+  },
+  "contracts": {
+    "UniswapV3Factory": null,
+    "SwapRouter": null,
+    "NonfungiblePositionManager": null,
+    "QuoterV2": null,
+    "NonfungibleTokenPositionDescriptor": null,
+    "NFTDescriptor": null,
+    "WETH9": "0x4200000000000000000000000000000000000006"
+  },
+  "factoryOwner": null,
+  "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+  "nativeCurrencyLabel": "ETH",
+  "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+  "feeTiers": [
+    { "fee": 500, "tickSpacing": 10 },
+    { "fee": 3000, "tickSpacing": 60 },
+    { "fee": 10000, "tickSpacing": 200 }
+  ],
+  "pools": [],
+  "tokens": [
+    {
+      "chainId": 8453,
+      "symbol": "WETH",
+      "name": "Wrapped Ether",
+      "address": "0x4200000000000000000000000000000000000006",
+      "decimals": 18,
+      "logoURI": "icons/weth.svg"
+    },
+    {
+      "chainId": 8453,
+      "symbol": "USDC",
+      "name": "USD Coin",
+      "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+      "decimals": 6,
+      "logoURI": "icons/usdc.svg"
+    }
+  ],
+  "stats": null,
+  "abi": {
+    "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+    "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+    "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+    "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+    "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+    "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+  },
+  "note": "SoneVibe V3 contracts are not deployed on Base yet. Factory, router, position manager, quoter and descriptor are null. WETH is the canonical Base wrapped ETH predeploy. USDC is Circle-issued native USDC on Base (6 decimals), from https://developers.circle.com/stablecoins/usdc-contract-addresses — 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913. decimals() on Base returns 6. stats is null, so the page does not read docs/data/v3-stats.json (that file is BNB Chain). Set stats to a same-origin relative path such as data/v3-stats-base.json only after a Base stats file exists. poolInitCodeHash is the init code hash of the unmodified v3-core sources in this repo, not a value read from Base. The page at v3-base.html reads this file; filling the null contract addresses is enough for that page to follow the same actions as the BNB Chain V3 page."
+}
