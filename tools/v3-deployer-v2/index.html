@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="data:,">
+  <title>Deploy Uniswap V3 on Base or Ethereum</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0 auto;
+      max-width: 46rem;
+      padding: 1.5rem 1rem 3rem;
+      color: #1c1915;
+      background: #f6f4ef;
+      font: 16px/1.5 "Segoe UI", system-ui, sans-serif;
+      overflow-wrap: break-word;
+    }
+    h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 0.6rem; }
+    h2 { font-size: 1.05rem; margin: 0 0 0.35rem; }
+    p { margin: 0.4rem 0; }
+    code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.86rem; word-break: break-all; }
+    #compiler, #wallet, #files, .meta { color: #4d463d; }
+    #message.error, .error { color: #8d1d1d; font-weight: 650; }
+    .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
+    button {
+      font: inherit;
+      padding: 0.5rem 0.9rem;
+      border-radius: 0.4rem;
+      border: 1px solid #1c1915;
+      background: #1c1915;
+      color: #fff;
+      cursor: pointer;
+    }
+    button.secondary { background: #fff; color: #1c1915; }
+    button.copy { padding: 0.15rem 0.45rem; margin-left: 0.4rem; font-size: 0.85rem; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    ol { list-style: none; padding: 0; margin: 0; }
+    li, #review, #results {
+      background: #fff;
+      border: 1px solid #e2ddd4;
+      border-radius: 0.55rem;
+      padding: 0.85rem 1rem;
+      margin: 0.65rem 0;
+    }
+    #review.blocked { border-color: #8d1d1d; }
+    #results { margin-top: 1.4rem; overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; vertical-align: top; padding: 0.45rem 0.4rem 0.45rem 0; border-bottom: 1px solid #eee; }
+    td code { word-break: break-all; }
+    th { font-size: 0.85rem; color: #4d463d; font-weight: 650; }
+  </style>
+</head>
+<body>
+  <h1>Deploy Uniswap V3 on Base or Ethereum</h1>
+  <p>Deploy six Uniswap V3 contracts to Base (chain ID 8453) or Ethereum (chain ID 1) from this browser. MetaMask signs each transaction through window.ethereum. This page does not ask for a private key and does not call any other service.</p>
+  <p>Base WETH is <code>0x4200000000000000000000000000000000000006</code>. Ethereum WETH9 is <code>0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2</code>. The position descriptor native currency label is ETH on both networks. The account that deploys the factory becomes its owner.</p>
+  <p>Any other chain, including BNB Chain (chain ID 56), is refused. The page reads eth_chainId again immediately before every transaction.</p>
+  <p>Before each signature the page shows the network, the chain ID, the contract, the WETH address, and the keccak256 of the exact init code next to the expected value. The sign button stays disabled when those values differ.</p>
+  <p>Finished steps are stored in this browser, separately for each chain. Press Deploy all again after a failure and the finished steps are not sent again. Reset saved progress clears that stored list after you confirm. It does not remove contracts from the chain. A deployment cannot be undone.</p>
+  <p>The factory constructor enables fee tiers 500, 3000, and 10000. This page does not call enableFeeAmount, setFeeProtocol, setOwner, or any other admin function.</p>
+  <p id="compiler"></p>
+  <p id="files"></p>
+  <p id="wallet">Reading the wallet…</p>
+  <p id="message" role="alert"></p>
+  <section id="review" hidden>
+    <div id="review-body"></div>
+    <div class="actions">
+      <button id="sign" type="button" disabled>Sign this transaction</button>
+    </div>
+  </section>
+  <div class="actions">
+    <button id="deploy" type="button" disabled>Deploy all</button>
+    <button id="reset" class="secondary" type="button">Reset saved progress</button>
+  </div>
+  <ol id="steps"></ol>
+  <section id="results" hidden>
+    <h2>Deployed contracts</h2>
+    <table>
+      <thead>
+        <tr><th>Contract</th><th>Address</th><th>Transaction</th></tr>
+      </thead>
+      <tbody id="summary"></tbody>
+    </table>
+    <div class="actions">
+      <button id="download" type="button">Download JSON</button>
+    </div>
+  </section>
+  <noscript>JavaScript is required to deploy from this page.</noscript>
+  <script src="./ethers-6.17.0.umd.min.js" integrity="sha256-UylQUV/Smun3ohzrK2gQCBUCTXlEw9WpIkbVuQC9cDs=" crossorigin="anonymous"></script>
+  <script src="./deploy.js"></script>
+</body>
+</html>
