@@ -50,12 +50,13 @@
   const MAJOR_SYMBOLS = ["WETH", "ETH"];
   // Reference pool for the overview price card. The pool address itself is read from the factory.
   // USDC is Circle native USDC on Base (6 decimals). WETH is the Base wrapped ETH predeploy.
-  let REFERENCE_PAIR = {
+  const REFERENCE_PAIR = {
     tokenA: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     decimalsA: 6,
     tokenB: "0x4200000000000000000000000000000000000006",
     decimalsB: 18
   };
+  const BASE_USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2";
   // ETH kept back by "Max" so the transaction can still pay gas. Base fees are small.
   const GAS_RESERVE_WEI = 200000000000000n; // 0.0002 ETH
   const IMPACT_WARN_PPM = 30000n; // 3%
@@ -1287,29 +1288,11 @@
       V3_CONFIG[key] = configuredAddress(contracts[key]);
     });
     const tokens = Array.isArray(state.deployment.tokens) ? state.deployment.tokens : [];
-    const bySymbol = {};
-    tokens.forEach((token) => {
-      if (!token || !isSet(token.address) || !validDecimals(Number(token.decimals))) return;
-      bySymbol[String(token.symbol || "").toUpperCase()] = token;
-    });
-    const usdc = bySymbol.USDC;
-    const weth = bySymbol.WETH;
-    if (usdc && weth) {
-      REFERENCE_PAIR = {
-        tokenA: ethers.getAddress(usdc.address),
-        decimalsA: Number(usdc.decimals),
-        tokenB: ethers.getAddress(weth.address),
-        decimalsB: Number(weth.decimals)
-      };
-      STABLE_ADDRESSES = [usdc.address.toLowerCase()];
-      ROUTE_BASES = [ethers.getAddress(weth.address), ethers.getAddress(usdc.address)];
-      const bridgedUsdt = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2";
-      if (tokens.some(t => t && t.chainId === 8453 && t.address?.toLowerCase() === bridgedUsdt.toLowerCase() && t.decimals === 6)) {
-        STABLE_ADDRESSES.push(bridgedUsdt.toLowerCase());
-        ROUTE_BASES.push(bridgedUsdt);
-      }
+    if (!isSet(V3_CONFIG.WETH9)) V3_CONFIG.WETH9 = REFERENCE_PAIR.tokenB;
+    if (tokens.some(t => t && t.chainId === 8453 && t.address?.toLowerCase() === BASE_USDT.toLowerCase() && t.decimals === 6)) {
+      STABLE_ADDRESSES = [REFERENCE_PAIR.tokenA.toLowerCase(), BASE_USDT.toLowerCase()];
+      ROUTE_BASES = [REFERENCE_PAIR.tokenB, REFERENCE_PAIR.tokenA, BASE_USDT];
     }
-    if (!isSet(V3_CONFIG.WETH9) && weth) V3_CONFIG.WETH9 = ethers.getAddress(weth.address);
     STATS_URL = safeStatsPath(state.deployment.stats);
   }
 
@@ -1336,12 +1319,14 @@
 
   async function loadTokenList() {
     state.tokens = [NATIVE];
+    addDeploymentTokens(); // Prefer the Base manifest's decimals and local artwork.
     try {
       const response = await fetch("token-list.json");
       if (!response.ok) throw new Error("Token list failed");
       const body = await response.json();
       (body.tokens || []).forEach((token) => {
         if (token.chainId !== V3_CONFIG.chainId || !isSet(token.address)) return;
+        if (state.tokens.some(t => !t.native && t.address.toLowerCase() === token.address.toLowerCase())) return;
         state.tokens.push({
           native: false,
           address: ethers.getAddress(token.address),
@@ -1354,15 +1339,12 @@
     } catch (error) {
       setStatus("swapStatus", "Token list did not load. Paste a token address.");
     }
-    addDeploymentTokens();
     restoreImported();
-    const weth = state.tokens.find((token) => !token.native && isWethAddress(token.address));
     const usdc = state.tokens.find((token) => !token.native && token.address.toLowerCase() === REFERENCE_PAIR.tokenA.toLowerCase());
-    if (!state.tokenIn) state.tokenIn = weth || NATIVE;
-    if (!state.mintA) state.mintA = state.tokenIn;
-    if (!state.tokenOut) {
-      state.tokenOut = usdc || null;
-    }
+    // Match the BNB V3 page: default the gas asset as native ETH, not WETH ERC-20.
+    if (!state.tokenIn) state.tokenIn = NATIVE;
+    if (!state.mintA) state.mintA = NATIVE;
+    if (!state.tokenOut) state.tokenOut = usdc || null;
     if (!state.mintB) state.mintB = state.tokenOut;
     renderTokenButtons();
   }
@@ -1388,7 +1370,7 @@
     image.onerror = () => { image.src = "icons/token.svg"; };
   }
 
-  const COMMON_SYMBOLS = ["ETH", "WETH", "USDC", "USDT"];
+  const COMMON_TOKENS = [null, REFERENCE_PAIR.tokenB, REFERENCE_PAIR.tokenA, BASE_USDT];
 
   function tokenKey(token) {
     return token.native ? "eth" : token.address.toLowerCase();
@@ -1427,8 +1409,8 @@
   function renderCommonTokens() {
     const wrap = $("tokenCommon");
     wrap.textContent = "";
-    COMMON_SYMBOLS.forEach((symbol) => {
-      const token = state.tokens.find((t) => t.symbol === symbol);
+    COMMON_TOKENS.forEach((address) => {
+      const token = address ? state.tokens.find(t => !t.native && t.address.toLowerCase() === address.toLowerCase()) : NATIVE;
       if (!token) return;
       const chip = document.createElement("button");
       chip.type = "button";
@@ -5697,8 +5679,8 @@
     add.className = "btn-primary";
     add.textContent = "Add liquidity";
     add.onclick = () => {
-      state.mintA = displayToken(base);
-      state.mintB = displayToken(quote);
+      state.mintA = isWethAddress(base.address) ? NATIVE : displayToken(base);
+      state.mintB = isWethAddress(quote.address) ? NATIVE : displayToken(quote);
       state.mintFeePref = req.fee;
       state.mintFee = req.fee;
       state.mintPairKey = null;

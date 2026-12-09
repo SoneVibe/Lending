@@ -18,6 +18,7 @@ Files that carry an `SPDX-License-Identifier` header keep that license. Third-pa
 | `contracts/V_*.sol` | Lending contracts modelled on the Compound cToken / Comptroller (Unitroller) design | MIT (header in each file) |
 | `lib/forge-std` | [foundry-rs/forge-std](https://github.com/foundry-rs/forge-std) (git submodule) | MIT or Apache-2.0 |
 | `tools/v3-deployer/ethers-6.17.0.umd.min.js` | [ethers.js](https://github.com/ethers-io/ethers.js) | MIT |
+| `docs/icons/base-usdt.png` | [ethereum-optimism/ethereum-optimism.github.io](https://github.com/ethereum-optimism/ethereum-optimism.github.io/blob/c0334ff024f850e963e7c2f0539628860d5d0407/data/USDT/logo.png) Superchain USDT logo (commit `c0334ff`) | See upstream repository |
 
 ## Loaded at runtime, not stored in this repository
 
