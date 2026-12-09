@@ -15,10 +15,10 @@ recount, run `V3_STATS_NETWORK=base node recount.mjs ../../docs/data/v3-stats-ba
 The Base scanner starts at factory block `0x4113a3a`. Confirmed `PoolCreated`
 and `FeeAmountEnabled` logs discover new pools and tiers without a token/pool
 allowlist. The snapshot includes the confirmed block hash, enabled tiers and
-their tick spacing. USDC is identified by its native Base address; swaps and
+their tick spacing. Native USDC and standard-bridge USDT are identified by their Base addresses ([USDT registry](https://github.com/ethereum-optimism/ethereum-optimism.github.io/blob/master/data/USDT/data.json)); swaps and
 balances use each ERC-20's own decimals (USDC 6, WETH 18). Volume counts the
-USDC side once, and USD fees use the actual pool tier. WETH and other tokens
-are valued for TVL from active pools anchored to USDC, never a BNB price. When
+stablecoin side once (input only for USDC/USDT), and USD fees use the actual pool tier. WETH and other tokens
+are valued for TVL from active pools anchored to USDC or USDT, never a BNB price. When
 no pools exist TVL and swap totals are zero and fee APR is null.
 
 ## Run locally

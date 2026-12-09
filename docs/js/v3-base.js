@@ -63,7 +63,7 @@
   const TVL_CACHE_MS = 30000;
   const USD_CACHE_MS = 60000;
   // Stablecoins counted as ≈ $1, matched by address only (a token named "USDT" is not enough).
-  // Circle USDC on Base only. A token is ~$1 by this address, never by its name.
+  // Recognize supported Base stablecoins by address, never by symbol.
   let STABLE_ADDRESSES = [
     "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
   ];
@@ -1303,6 +1303,11 @@
       };
       STABLE_ADDRESSES = [usdc.address.toLowerCase()];
       ROUTE_BASES = [ethers.getAddress(weth.address), ethers.getAddress(usdc.address)];
+      const bridgedUsdt = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2";
+      if (tokens.some(t => t && t.chainId === 8453 && t.address?.toLowerCase() === bridgedUsdt.toLowerCase() && t.decimals === 6)) {
+        STABLE_ADDRESSES.push(bridgedUsdt.toLowerCase());
+        ROUTE_BASES.push(bridgedUsdt);
+      }
     }
     if (!isSet(V3_CONFIG.WETH9) && weth) V3_CONFIG.WETH9 = ethers.getAddress(weth.address);
     STATS_URL = safeStatsPath(state.deployment.stats);
@@ -1383,7 +1388,7 @@
     image.onerror = () => { image.src = "icons/token.svg"; };
   }
 
-  const COMMON_SYMBOLS = ["ETH", "WETH", "USDC"];
+  const COMMON_SYMBOLS = ["ETH", "WETH", "USDC", "USDT"];
 
   function tokenKey(token) {
     return token.native ? "eth" : token.address.toLowerCase();
@@ -2209,7 +2214,7 @@
     if (hit && hit.task) return hit.task;
     const task = (async () => {
       const wbnbUsd = await wbnbUsdPrice();
-      const bases = [{ address: REFERENCE_PAIR.tokenA, usd: 1, decimals: REFERENCE_PAIR.decimalsA }];
+      const bases = STABLE_ADDRESSES.map(address => ({ address, usd: 1, decimals: 6 }));
       if (wbnbUsd) bases.push({ address: V3_CONFIG.WETH9, usd: wbnbUsd, decimals: 18 });
       let best = null;
       for (const base of bases) {
@@ -5914,15 +5919,19 @@
     let pair = null;
     let referenceFee = null;
     try {
-      const usdt = state.tokens.find((t) => t.address && t.address.toLowerCase() === REFERENCE_PAIR.tokenA.toLowerCase())
-        || await tokenMeta(REFERENCE_PAIR.tokenA);
       const wbnb = await tokenMeta(REFERENCE_PAIR.tokenB);
-      pair = alignedPair(usdt, wbnb);
-      const pools = await poolStates(state.fees.map(({ fee }) => ({ a: pair.token0, b: pair.token1, fee })));
+      const candidates = [];
+      for (const address of STABLE_ADDRESSES) {
+        const stable = state.tokens.find(t => t.address && t.address.toLowerCase() === address) || await tokenMeta(address);
+        const route = alignedPair(stable, wbnb);
+        for (const { fee } of state.fees) candidates.push({ route, a: route.token0, b: route.token1, fee });
+      }
+      const pools = await poolStates(candidates);
       pools.forEach((p, i) => {
         if (p && p.sqrtPrice > 0n && p.liquidity > 0n && (!pool || p.liquidity > pool.liquidity)) {
           pool = p;
-          referenceFee = state.fees[i].fee;
+          pair = candidates[i].route;
+          referenceFee = candidates[i].fee;
         }
       });
     } catch (error) {
@@ -5946,7 +5955,7 @@
     state.overviewPool = null;
     value.textContent = "—";
     showPriceChip();
-    sub.textContent = "No price available from a liquid Base WETH/USDC pool.";
+    sub.textContent = "No price available from a liquid Base WETH/USDC or WETH/USDT pool.";
   }
 
   function bind() {
