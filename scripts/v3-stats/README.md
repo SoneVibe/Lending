@@ -7,10 +7,12 @@ The public JSON is written only when that scan has reached the snapshot block. A
 ## Base (8453)
 
 Run `V3_STATS_NETWORK=base node index.mjs` from this directory. Base has its own
-hourly/manual `v3-stats-base.yml` workflow, `V3_STATS_BASE_RPCS` repository secret
-(optional), `checkpoint-base.json`, and `docs/data/v3-stats-base.json`. Without
-the selector the existing BNB job and paths are unchanged. For an independent
-recount, run `V3_STATS_NETWORK=base node recount.mjs ../../docs/data/v3-stats-base.json`.
+`v3-stats-base.yml` workflow with the same job shape as BNB `v3-stats.yml`:
+hourly cron backup plus a ~45 minute self-relaunch chain (`workflow_dispatch`),
+optional `V3_STATS_BASE_RPCS` repository secret, `checkpoint-base.json`, and
+`docs/data/v3-stats-base.json`. Without the selector the existing BNB job and
+paths are unchanged. For an independent recount, run
+`V3_STATS_NETWORK=base node recount.mjs ../../docs/data/v3-stats-base.json`.
 
 The Base scanner starts at factory block `0x4113a3a`. Confirmed `PoolCreated`
 and `FeeAmountEnabled` logs discover new pools and tiers without a token/pool
