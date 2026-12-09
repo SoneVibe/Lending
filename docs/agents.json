@@ -1,5 +1,9 @@
 {
   "name": "SoneVibe",
+  "v3Deployments": [
+    { "chainId": 56, "network": "BNB Chain", "app": "https://sonevibe.github.io/Lending/v3.html", "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json" },
+    { "chainId": 8453, "network": "Base", "app": "https://sonevibe.github.io/Lending/v3-base.html", "manifest": "https://sonevibe.github.io/Lending/deployments/base.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-base" }
+  ],
   "description": "SoneVibe main chain is BNB Chain (chain ID 56). Arbitrum One (chain ID 42161) also runs the DEX. Yields and APR are variable, not guaranteed.",
   "poolsFeed": "https://sonevibe.github.io/Lending/pools.json",
   "addLiquidityExample": "https://sonevibe.github.io/Lending/examples/add-liquidity-viem.md",

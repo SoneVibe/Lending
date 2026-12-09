@@ -252,7 +252,7 @@
 
   // ---------------------------------------------------------------- engine
   async function loadAll({ silent = false } = {}) {
-    if (!S.active || !S.active.factory) return;
+    if (document.body.dataset.analyticsTab !== 'v2' || !S.active || !S.active.factory) return;
     if (S.loading) { S.reloadQueued = true; return; }
     S.loading = true;
     S.reloadQueued = false;
@@ -392,7 +392,7 @@
       setProgress(1);
       setSync('RPC error', 'danger');
       if (!S.pools.length) renderError('We could not reach the network RPC. Check your connection or switch network and try again.');
-      else toast('Refresh failed — showing last known data', 'error');
+      else if (document.body.dataset.analyticsTab === 'v2') toast('Refresh failed — showing last known data', 'error');
     } finally {
       S.loading = false;
       if (S.reloadQueued) loadAll({ silent: true });
@@ -757,7 +757,7 @@
     try { localStorage.setItem('SV_ANALYTICS_PRO_CHAIN', net.chainId); } catch (e) { /* ignore */ }
     const url = new URL(window.location.href);
     url.searchParams.set('chain', net.chainId);
-    history.replaceState(null, '', url);
+    if (document.body.dataset.analyticsTab === 'v2') history.replaceState(null, '', url);
     if (!reload) return;
     S.pools = []; S.daily = []; S.dailyTx = []; S.totals = null;
     if (loadCache()) renderAll(); else renderSkeleton();
@@ -840,20 +840,27 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.open').forEach((m) => m.classList.remove('open'));
-      if (e.key === '/' && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); $('svSearch').focus(); }
+      if (e.key === '/' && document.body.dataset.analyticsTab === 'v2' && document.activeElement?.tagName !== 'INPUT') { e.preventDefault(); $('svSearch').focus(); }
     });
   }
 
   // ---------------------------------------------------------------- boot
-  document.addEventListener('DOMContentLoaded', async () => {
-    bindUI();
+  let initialized = false;
+  document.addEventListener('analytics:v2', async () => {
+    if (initialized) {
+      if (!S.loading && Date.now() - S.updatedAt >= CFG.CACHE_TTL_MS) loadAll({ silent: true });
+      return;
+    }
+    initialized = true;
     try {
       S.networks = await window.loadNetworks();
     } catch (e) {
+      initialized = false;
       renderError('Network configuration (networks.json) could not be loaded.');
       setSync('Config error', 'danger');
       return;
     }
+    bindUI();
     await loadTokenList();
     initNetworkSelect();
     selectNetwork(await detectInitialChain(), false);
@@ -865,7 +872,7 @@
       renderSkeleton();
     }
 
-    if (window.SessionManager?.isActive() && window.checkAutoConnect) {
+    if (document.body.dataset.analyticsTab === 'v2' && window.SessionManager?.isActive() && window.checkAutoConnect) {
       await window.checkAutoConnect(connectWallet);
     }
     if (!S.user) loadAll();

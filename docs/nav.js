@@ -3,7 +3,7 @@
 //  2. Landing / Docs: mobile menu for the top bar when its links are hidden.
 (function () {
   const SITE_LINKS = [
-    ['index.html', 'Home'], ['swap.html', 'Swap'], ['pools.html', 'Pools'], ['v3.html', 'DEX V3'],
+    ['index.html', 'Home'], ['swap.html', 'Swap'], ['pools.html', 'Pools'], ['v3.html', 'DEX V3 · BNB'],
     ['v3-base.html', 'DEX V3 · Base'], ['analytics.html', 'Analytics'], ['docs.html', 'Docs'],
   ];
   const SITE_MORE = [];
@@ -14,6 +14,10 @@
     if (!sidebar) return;
 
     const v3 = sidebar.querySelector('a[href="v3.html"]');
+    if (v3 && v3.textContent.trim() === 'DEX V3') {
+      v3.textContent = 'DEX V3 · BNB';
+      v3.setAttribute('aria-label', 'SoneVibe DEX V3 on BNB Chain');
+    }
     if (v3 && !sidebar.querySelector('a[href="v3-base.html"]')) {
       const base = document.createElement('a');
       base.className = 'nav-link';
