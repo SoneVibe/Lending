@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <title>SoneVibe DEX V3 — Swap &amp; Concentrated Liquidity on Base</title>
-  <meta name="description" content="Swap tokens and provide concentrated liquidity on SoneVibe DEX V3, on Base. Contracts are not deployed yet. Exact-amount approvals. Fees are variable, not guaranteed.">
+  <meta name="description" content="Swap tokens and provide concentrated liquidity on SoneVibe DEX V3, on Base. Swaps require active pool liquidity. Exact-amount approvals. Fees are variable, not guaranteed.">
   <link rel="canonical" href="https://sonevibe.github.io/Lending/v3-base.html">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow">
+  <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#07080f">
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SoneVibe">
   <meta property="og:title" content="SoneVibe DEX V3 — Swap &amp; Concentrated Liquidity on Base">
-  <meta property="og:description" content="Swap and provide concentrated liquidity on Base. Contracts are not deployed yet.">
+  <meta property="og:description" content="Swap and provide concentrated liquidity on Base. Swaps require active pool liquidity.">
   <meta property="og:url" content="https://sonevibe.github.io/Lending/v3-base.html">
   <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
   <meta property="og:image:width" content="500">
@@ -23,7 +23,7 @@
   <meta name="twitter:site" content="@Sonevibe">
   <meta name="twitter:creator" content="@Real_Dennis_S_F">
   <meta name="twitter:title" content="SoneVibe DEX V3 — Swap &amp; Concentrated Liquidity on Base">
-  <meta name="twitter:description" content="Swap and provide concentrated liquidity on Base. Contracts are not deployed yet.">
+  <meta name="twitter:description" content="Swap and provide concentrated liquidity on Base. Swaps require active pool liquidity.">
   <meta name="twitter:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
   <meta name="twitter:image:alt" content="SoneVibe logo">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -41,7 +41,7 @@
         "@id": "https://sonevibe.github.io/Lending/v3-base.html#app",
         "name": "SoneVibe DEX V3",
         "url": "https://sonevibe.github.io/Lending/v3-base.html",
-        "description": "Decentralized exchange on Base for token swaps and concentrated liquidity. SoneVibe V3 contracts are not deployed on Base yet. Fees are variable, not guaranteed.",
+        "description": "Decentralized exchange on Base for token swaps and concentrated liquidity. Pool availability is read from the Base factory. Fees are variable, not guaranteed.",
         "applicationCategory": "FinanceApplication",
         "applicationSubCategory": "Decentralized exchange",
         "operatingSystem": "Web browser with an EVM wallet",
@@ -90,7 +90,8 @@
       <a href="index.html" class="nav-link">Home</a>
       <a href="swap.html" class="nav-link">Swap</a>
       <a href="pools.html" class="nav-link">Liquidity Pools</a>
-      <a href="v3.html" class="nav-link" title="SoneVibe DEX V3" aria-label="SoneVibe DEX V3">DEX V3</a>
+      <a href="v3.html" class="nav-link" title="SoneVibe DEX V3" aria-label="SoneVibe DEX V3">DEX V3 · BNB</a>
+      <a href="v3-base.html" class="nav-link active" aria-current="page">DEX V3 · Base</a>
       <a href="analytics.html" class="nav-link">Analytics</a>
       <a href="docs.html" class="nav-link">Docs</a>
       <details class="nav-more">
@@ -145,7 +146,7 @@
             <div class="v3-metric-sub" id="heroTvlSub">&nbsp;</div>
           </div>
           <div class="v3-metric">
-            <div class="v3-metric-label">24h volume <i class="v3-info" tabindex="0" role="img" aria-label="About 24h volume" title="Sum of SoneVibe DEX V3 swaps in the last 24 hours, read from Base swap logs and valued at the current on-chain price.">i</i></div>
+            <div class="v3-metric-label">24h volume <i class="v3-info" tabindex="0" role="img" aria-label="About 24h volume" title="Sum of SoneVibe DEX V3 swaps in the last 24 hours, read from Base swap logs and valued using the stablecoin side when available.">i</i></div>
             <div class="v3-metric-value" id="heroVol"></div>
             <div class="v3-metric-sub" id="heroVolSub">&nbsp;</div>
           </div>
@@ -162,12 +163,12 @@
             <button type="button" class="v3c-btn v3c-hero-btn" id="heroCalc" data-v3-calc="" hidden>Fee calculator</button>
           </div>
           <div class="v3-metric">
-            <div class="v3-metric-label">Volume (7d) <i class="v3-info" tabindex="0" role="img" aria-label="About 7d volume" title="Sum of SoneVibe DEX V3 swaps in the last 7 days, read from Base swap logs and valued at the current on-chain price.">i</i></div>
+            <div class="v3-metric-label">Volume (7d) <i class="v3-info" tabindex="0" role="img" aria-label="About 7d volume" title="Sum of SoneVibe DEX V3 swaps in the last 7 days, read from Base swap logs and valued using the stablecoin side when available.">i</i></div>
             <div class="v3-metric-value" id="heroVol7d"></div>
             <div class="v3-metric-sub" id="heroVol7dSub">&nbsp;</div>
           </div>
           <div class="v3-metric">
-            <div class="v3-metric-label">Fees (7d) <i class="v3-info" tabindex="0" role="img" aria-label="About 7d fees" title="Trading fees paid in the last 7 days: each swap's input amount multiplied by that pool's fee tier. The LP share excludes any protocol fee set on the pool.">i</i></div>
+            <div class="v3-metric-label">Fees (7d) <i class="v3-info" tabindex="0" role="img" aria-label="About 7d fees" title="Trading fees paid in the last 7 days: priced swap volume multiplied by the pool fee tier. The LP share excludes any protocol fee set on the pool.">i</i></div>
             <div class="v3-metric-value" id="heroFees7d"></div>
             <div class="v3-metric-sub" id="heroFees7dSub">&nbsp;</div>
           </div>
@@ -176,8 +177,8 @@
       </section>
 
       <div id="deployBanner" class="v3-banner v3-soon" role="status">
-        <strong>SoneVibe V3 on Base is coming soon.</strong>
-        <span> Contracts are not deployed yet.</span>
+        <strong>Checking Base deployment…</strong>
+        <span> Actions require verified contracts.</span>
       </div>
       <div id="chainBanner" class="v3-banner" role="status" hidden>
         <strong>Wrong network.</strong>
@@ -213,7 +214,7 @@
             <div class="token-flex-main">
               <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="amountIn" class="swap-input-pro" placeholder="0">
               <button type="button" class="token-badge-pro v3-token-btn" id="tokenInBtn" aria-label="Select token to pay">
-                <img alt="" id="imgIn" src="icons/weth.svg" width="24" height="24"> <span id="symIn">ETH</span> <span class="v3-caret" aria-hidden="true">▾</span>
+                <img alt="" id="imgIn" src="icons/weth.svg" width="24" height="24"> <span id="symIn">WETH</span> <span class="v3-caret" aria-hidden="true">▾</span>
               </button>
             </div>
             <div class="v3-box-foot">
@@ -267,7 +268,7 @@
           </div>
           <div id="impactWarn" class="v3-alert warn" role="alert" hidden></div>
 
-          <button type="button" id="btnSwapAction" class="btn-primary-pro" disabled>Contracts not deployed yet</button>
+          <button type="button" id="btnSwapAction" class="btn-primary-pro" disabled>Checking Base contracts…</button>
           <div id="swapStatus" class="action-status" role="status" aria-live="polite"></div>
         </div>
       </section>
@@ -278,7 +279,7 @@
             <h3 class="v3-section-title">Your positions</h3>
             <button type="button" class="btn-ghost" id="btnRefreshPositions">Refresh</button>
           </div>
-          <p class="v3-subtitle">Your SoneVibe DEX V3 liquidity on Base, read live once contracts are deployed. Fees are variable, not guaranteed.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Each position is an NFT on Base. Token amounts come from the position's liquidity, the current pool price and its price range. Unclaimed fees are simulated on-chain. No indexer is used.">i</i></p>
+          <p class="v3-subtitle">Your SoneVibe DEX V3 liquidity on Base, read from the Base position manager. Fees are variable, not guaranteed.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Each position is an NFT on Base. Token amounts come from the position's liquidity, the current pool price and its price range. Unclaimed fees are simulated on-chain. No indexer is used.">i</i></p>
           <div class="v3-watch-row" id="watchRow">
             <input type="text" id="watchAddress" placeholder="View any address (read-only), e.g. 0x…" autocomplete="off" spellcheck="false" aria-label="Wallet address to view (read-only)">
             <button type="button" class="btn-ghost" id="btnWatch">View</button>
@@ -295,10 +296,10 @@
             <h3 class="v3-section-title">SoneVibe DEX V3 pools</h3>
             <button type="button" class="btn-ghost" id="btnRefreshPools">Refresh</button>
           </div>
-          <p class="v3-subtitle">Pools on the SoneVibe DEX V3 factory for the listed tokens, read live from Base once contracts are deployed.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Every listed token pair is checked on every enabled fee tier with factory.getPool. TVL is the tokens held by the pool contract, valued with on-chain prices.">i</i></p>
+          <p class="v3-subtitle">Pools on the SoneVibe DEX V3 factory for the listed tokens, read live from Base.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Every listed token pair is checked on every enabled fee tier with factory.getPool. TVL is the tokens held by the pool contract, valued with on-chain prices.">i</i></p>
           <div id="poolList" class="v3-pool-list v3-mt-14" aria-live="polite"></div>
-          <p class="v3-note" id="poolNote">Prices, TVL, volume and fee APR are shown only after the SoneVibe V3 contracts are deployed on Base, and only from Base. Fee APR is variable, not guaranteed.</p>
-          <p class="v3-note">Prefer a simple full-range pool with a flat 0.25% fee? <a href="pools.html">Open the V2 liquidity pools →</a></p>
+          <p class="v3-note" id="poolNote">Swaps need active liquidity. Prices and TVL use Base pool data; volume and fees use Base swap logs. Fee APR is variable, not guaranteed.</p>
+          <p class="v3-note">Prefer a simple full-range pool with a flat 0.25% fee? <a href="pools.html">Open V2 liquidity pools on other networks →</a></p>
         </div>
       </section>
 
@@ -317,7 +318,7 @@
           <div class="v3-section-label"><span>Select pair</span></div>
           <div class="v3-pair-row">
             <button type="button" class="token-badge-pro" id="mintTokenABtn" aria-label="Select token A">
-              <img alt="" id="imgMintA" src="icons/weth.svg" width="24" height="24"> <span id="symMintA">ETH</span>
+              <img alt="" id="imgMintA" src="icons/weth.svg" width="24" height="24"> <span id="symMintA">WETH</span>
             </button>
             <button type="button" class="token-badge-pro" id="mintTokenBBtn" aria-label="Select token B">
               <img alt="" id="imgMintB" src="icons/usdc.svg" width="24" height="24"> <span id="symMintB">USDC</span>
@@ -334,7 +335,7 @@
             <div class="token-flex-main">
               <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="initPrice" class="swap-input-pro" placeholder="0">
             </div>
-            <p class="v3-note">This pool does not exist yet on SoneVibe DEX V3. Enter the starting market price. The pool is created, initialized and funded in one transaction.</p>
+            <p class="v3-note">This tier has no initialized pool. Enter the starting market price. The position manager creates the pool if needed, initializes it and adds your liquidity in one transaction.</p>
           </div>
 
           <div class="v3-section-label">
@@ -378,7 +379,7 @@
           <div class="token-input-box-pro" id="depBoxA">
             <div class="token-flex-main">
               <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="mintAmountA" class="swap-input-pro" placeholder="0" aria-label="Token A amount">
-              <span class="v3-dep-token"><img alt="" id="imgDepA" src="icons/weth.svg" width="24" height="24"> <span id="symDepA">ETH</span></span>
+              <span class="v3-dep-token"><img alt="" id="imgDepA" src="icons/weth.svg" width="24" height="24"> <span id="symDepA">WETH</span></span>
             </div>
             <div class="v3-box-foot">
               <span class="v3-usd" id="usdMintA" title="Approximate value from an on-chain price"></span>
@@ -423,7 +424,7 @@
           </div>
           <p class="v3-note">Trading fees earned by a position are variable, not guaranteed.</p>
 
-          <button type="button" id="btnMint" class="btn-primary-pro" disabled>Contracts not deployed yet</button>
+          <button type="button" id="btnMint" class="btn-primary-pro" disabled>Checking Base contracts…</button>
           <div id="mintStatus" class="action-status" role="status" aria-live="polite"></div>
         </div>
       </section>
@@ -433,17 +434,17 @@
         <div class="v3-protocol-grid">
           <div class="v3-protocol-item">
             <span class="v3-protocol-label">Contracts</span>
-            <strong id="statVerified">Not deployed</strong>
-            <span class="v3-protocol-sub" id="statVerifiedSub">SoneVibe V3 contracts are not on Base yet.</span>
+            <strong id="statVerified">Checking…</strong>
+            <span class="v3-protocol-sub" id="statVerifiedSub">Checking contract code on Base.</span>
           </div>
           <div class="v3-protocol-item">
             <span class="v3-protocol-label">Enabled fee tiers</span>
-            <strong id="statTiers">Not deployed</strong>
-            <span class="v3-protocol-sub">Shown after contracts are deployed.</span>
+            <strong id="statTiers">Checking…</strong>
+            <span class="v3-protocol-sub">Read from the Base factory.</span>
           </div>
           <div class="v3-protocol-item">
             <span class="v3-protocol-label">ETH price source</span>
-            <span class="v3-protocol-sub" id="statPriceSub">Shown after contracts are deployed.</span>
+            <span class="v3-protocol-sub" id="statPriceSub">Requires an active WETH/USDC pool.</span>
           </div>
         </div>
         <details class="v3-protocol-contracts">

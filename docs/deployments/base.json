@@ -9,18 +9,27 @@
     "periphery": "Uniswap/v3-periphery v1.3.0 (80f26c86c57b8a5e4b913f42844d4c8bd274d058), unmodified",
     "path": "contracts/v3",
     "compiler": "solc 0.7.6+commit.7338295f, evmVersion istanbul, bytecodeHash none",
-    "bytecodeCheck": "Not deployed on Base. Contract fields below are null until the SoneVibe V3 deployer publishes them. Do not run verify-deployment against this file while they are null."
+    "bytecodeCheck": "Six successful CREATE receipts, exact creation inputs and replayed runtime code verified at Base block 68241084. Compared with live BNB runtimes at block 138381442, accounting for immutables and library addresses. Verifier: tools/v3-deployer-v2/test/verify-live-base.py."
   },
   "contracts": {
-    "UniswapV3Factory": null,
-    "SwapRouter": null,
-    "NonfungiblePositionManager": null,
-    "QuoterV2": null,
-    "NonfungibleTokenPositionDescriptor": null,
-    "NFTDescriptor": null,
+    "UniswapV3Factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+    "SwapRouter": "0xaf905e66038EcE89e03D843B35a11D262053B630",
+    "NonfungiblePositionManager": "0x9b9219B3834b3E3307267EAa1E38FABCF165fC2e",
+    "QuoterV2": "0x746A9456187aee3b6feE534046a3509cC6459a0A",
+    "NonfungibleTokenPositionDescriptor": "0xa8Fe305C6eD662313362cb0685ff3C4A690A950e",
+    "NFTDescriptor": "0x7532b23DFB30ac22b2a74E3B81cC288de19379BA",
     "WETH9": "0x4200000000000000000000000000000000000006"
   },
-  "factoryOwner": null,
+  "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+  "deployBlock": 68237882,
+  "deploymentTransactions": {
+    "UniswapV3Factory": "0x2f79dde6e45dcec3781709b9b7ab6886d669298819a898cfc6342e8e63e62e8b",
+    "SwapRouter": "0x74d6460a090d0014d69c3c6029c32dad8fc7b5c06358cff3927a840ae0d523c3",
+    "NFTDescriptor": "0x20f9e1a41d6b4ea7d9fa3ce931104bbc722254b014501730003139f3ff472e62",
+    "NonfungibleTokenPositionDescriptor": "0x31cc6a3326162f8506008933a0ef4cef49c41978a78f9671f2086c5b9c66172a",
+    "NonfungiblePositionManager": "0xc406e3c420fad734a4679a53c07ec1b5ef916378d0470409805d782423a5262a",
+    "QuoterV2": "0xa4947ea7674b03bbd509bacb9612d1d8025cbca7bde85a53389512937e542f37"
+  },
   "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
   "nativeCurrencyLabel": "ETH",
   "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
@@ -48,7 +57,7 @@
       "logoURI": "icons/usdc.svg"
     }
   ],
-  "stats": null,
+  "stats": "data/v3-stats-base.json",
   "abi": {
     "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
     "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
@@ -57,5 +66,5 @@
     "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
     "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
   },
-  "note": "SoneVibe V3 contracts are not deployed on Base yet. Factory, router, position manager, quoter and descriptor are null. WETH is the canonical Base wrapped ETH predeploy. USDC is Circle-issued native USDC on Base (6 decimals), from https://developers.circle.com/stablecoins/usdc-contract-addresses — 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913. decimals() on Base returns 6. stats is null, so the page does not read docs/data/v3-stats.json (that file is BNB Chain). Set stats to a same-origin relative path such as data/v3-stats-base.json only after a Base stats file exists. poolInitCodeHash is the init code hash of the unmodified v3-core sources in this repo, not a value read from Base. The page at v3-base.html reads this file; filling the null contract addresses is enough for that page to follow the same actions as the BNB Chain V3 page."
+  "note": "The feeTiers and pools lists describe deployment-time state. Read feeAmountTickSpacing and getPool on the Base factory for current availability. The Base stats feed discovers subsequent pools and FeeAmountEnabled events. The pool init code hash comes from the shared v3-core build."
 }

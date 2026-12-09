@@ -11,15 +11,15 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from "
 import { dirname } from "node:path";
 import { getAddress } from "ethers";
 import { stableLegs } from "./volume.mjs";
+import { CHAIN_ID, FACTORY, DEPLOY, IS_BASE } from "./network.mjs";
+export { CHAIN_ID, FACTORY, DEPLOY };
 
 export const VERSION = 3;
-export const CHAIN_ID = 56;
-export const FACTORY = "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0";
-export const DEPLOY = 137120115;
 export const OVERLAP = 64;
 
 const MAX_INT = (1n << 255n) - 1n;
 const BODY_KEYS = ["version", "chainId", "factory", "deployBlock", "cursor", "anchor", "counts", "pools", "swaps", "aggregates"];
+if (IS_BASE) BODY_KEYS.push("feeTiers");
 const AGG_KEYS = ["aggregatedThroughBlock", "volume1e18", "fees1e18", "swaps", "unpricedSwaps", "unpricedFeesByToken"];
 const POOL_KEYS = ["address", "token0", "token1", "fee", "tickSpacing", "createdBlock"];
 const SWAP_KEYS = ["block", "pool", "tx", "logIndex", "amount0", "amount1", "stable0", "stable1"];
@@ -45,6 +45,7 @@ export function emptyState() {
     anchor: null,
     counts: { pools: 0, swaps: 0 },
     pools: [],
+    ...(IS_BASE ? { feeTiers: [] } : {}),
     swaps: [],
     aggregates: emptyAggregates()
   };
@@ -89,6 +90,10 @@ export function validateState(state) {
   if (state.deployBlock !== DEPLOY) return "wrong deploy block";
   if (!safeInt(state.cursor, DEPLOY - 1, Number.MAX_SAFE_INTEGER)) return "bad cursor";
   if (!Array.isArray(state.pools) || !Array.isArray(state.swaps)) return "bad rows";
+  if (IS_BASE && (!Array.isArray(state.feeTiers) || state.feeTiers.some(row =>
+    unexpected(row, ["fee", "tickSpacing", "block"]) || !safeInt(row.fee, 1, 999999) ||
+    !safeInt(row.tickSpacing, 1, 16383) || !safeInt(row.block, DEPLOY, state.cursor)) ||
+    new Set(state.feeTiers.map(row => row.fee)).size !== state.feeTiers.length)) return "bad fee tiers";
   if (state.cursor < DEPLOY) {
     if (state.anchor !== null) return "anchor set before the factory deployment";
     if (state.pools.length || state.swaps.length) return "rows before the factory deployment";
@@ -254,6 +259,7 @@ function normalize(state) {
     anchor: state.anchor ? { number: state.anchor.number, hash: state.anchor.hash.toLowerCase() } : null,
     counts: { pools: pools.length, swaps: swaps.length },
     aggregates: normalizeAggregates(state.aggregates),
+    ...(IS_BASE ? { feeTiers: state.feeTiers.map(({ fee, tickSpacing, block }) => ({ fee, tickSpacing, block })).sort((a,b) => a.fee-b.fee) } : {}),
     pools,
     swaps
   };
@@ -326,6 +332,7 @@ export function rewind(state) {
   return {
     state: {
       ...state,
+      ...(IS_BASE ? { feeTiers: state.feeTiers.filter(row => row.block <= keep) } : {}),
       pools,
       swaps,
       aggregates: state.aggregates,

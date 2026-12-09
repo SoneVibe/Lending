@@ -10,7 +10,7 @@
   // CONTRACT ADDRESSES
   // Paste the deployed Uniswap v3-core 1.0.0 / v3-periphery addresses.
   // Leave every address as "" until then. Do not guess.
-  // An empty address keeps the page in the "Contracts not deployed yet" state
+  // An empty address keeps the page in the "Deployment unavailable" state
   // and turns contract actions off.
   // ===========================================================================
   const V3_CONFIG = {
@@ -40,12 +40,9 @@
     "WETH9"
   ];
 
-  const FEE_CANDIDATES = [
-    { fee: 500, label: "0.05%" },
-    { fee: 2500, label: "0.25%" },
-    { fee: 3000, label: "0.3%" },
-    { fee: 10000, label: "1%" }
-  ];
+  // Probe these tiers plus any in the deployment manifest. Only the factory
+  // can enable a tier; manifest tick spacings are never used to build a mint.
+  const FEE_CANDIDATES = [50, 100, 500, 2500, 3000, 10000];
 
   // Quote-currency preference for the human price direction.
   // Stablecoins are the best quote ("USDT per 1 ETH"), then major assets.
@@ -57,8 +54,7 @@
     tokenA: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
     decimalsA: 6,
     tokenB: "0x4200000000000000000000000000000000000006",
-    decimalsB: 18,
-    fee: 500
+    decimalsB: 18
   };
   // ETH kept back by "Max" so the transaction can still pay gas. Base fees are small.
   const GAS_RESERVE_WEI = 200000000000000n; // 0.0002 ETH
@@ -70,13 +66,6 @@
   // Circle USDC on Base only. A token is ~$1 by this address, never by its name.
   let STABLE_ADDRESSES = [
     "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
-  ];
-  // No V2 factory fallback on Base. Prices come from SoneVibe V3 pools only.
-  let PCS_V2_FACTORY = "";
-  const V2_FACTORY_ABI = ["function getPair(address tokenA, address tokenB) view returns (address)"];
-  const V2_PAIR_ABI = [
-    "function getReserves() view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)",
-    "function token0() view returns (address)"
   ];
 
   // Multicall3 (same bytecode on every chain). Used only for read batching, and only after its
@@ -174,9 +163,9 @@
     kind: null,
     chainId: null,
     tokens: [],
-    tokenIn: NATIVE,
+    tokenIn: null,
     tokenOut: null,
-    mintA: NATIVE,
+    mintA: null,
     mintB: null,
     picking: null,
     fees: [],
@@ -624,10 +613,10 @@
     return amount == null ? "" : "Exact: " + trimUnits(amount, decimals);
   }
 
-  // Token symbol as users expect it: wrapped ETH reads as "ETH".
+  // ERC-20 WETH and native ETH have different balance and approval paths.
   function displaySymbol(meta) {
     if (!meta) return "";
-    return meta.native || isWethAddress(meta.address) ? "ETH" : meta.symbol;
+    return meta.native ? "ETH" : meta.symbol;
   }
 
   function mulDiv(a, b, denominator) {
@@ -1207,13 +1196,13 @@
         strong.textContent = "Verifying contracts on Base… ";
         span.textContent = "Checking the SoneVibe DEX V3 contracts before enabling actions.";
       } else if (!allAddressesConfigured()) {
-        strong.textContent = "SoneVibe V3 on Base is coming soon. ";
-        span.textContent = "Contracts are not deployed yet.";
+        strong.textContent = "Base deployment configuration unavailable. ";
+        span.textContent = "Required Base contract addresses could not be loaded.";
       } else if (state.verifyError) {
         strong.textContent = "Contracts not ready. ";
         span.textContent = state.verifyError;
       } else {
-        strong.textContent = "Contracts not deployed yet. ";
+        strong.textContent = "Deployment unavailable. ";
         span.textContent = "Swap, mint, and position actions stay off until the factory, position manager, router, quoter, and WETH addresses are verified.";
       }
       banner.appendChild(strong);
@@ -1289,7 +1278,10 @@
     if (!response.ok) throw new Error("Base deployment file did not load.");
     const body = await response.json();
     state.deployment = body && typeof body === "object" ? body : null;
-    if (!state.deployment || Number(state.deployment.chainId) !== 8453) return;
+    if (!state.deployment || Number(state.deployment.chainId) !== 8453) {
+      state.deployment = null;
+      throw new Error("Expected a Base deployment (chain ID 8453).");
+    }
     const contracts = state.deployment.contracts || {};
     ADDRESS_KEYS.forEach((key) => {
       V3_CONFIG[key] = configuredAddress(contracts[key]);
@@ -1307,8 +1299,7 @@
         tokenA: ethers.getAddress(usdc.address),
         decimalsA: Number(usdc.decimals),
         tokenB: ethers.getAddress(weth.address),
-        decimalsB: Number(weth.decimals),
-        fee: 500
+        decimalsB: Number(weth.decimals)
       };
       STABLE_ADDRESSES = [usdc.address.toLowerCase()];
       ROUTE_BASES = [ethers.getAddress(weth.address), ethers.getAddress(usdc.address)];
@@ -1360,11 +1351,14 @@
     }
     addDeploymentTokens();
     restoreImported();
-    const usdt = state.tokens.find((token) => !token.native && token.address.toLowerCase() === REFERENCE_PAIR.tokenA.toLowerCase());
+    const weth = state.tokens.find((token) => !token.native && isWethAddress(token.address));
+    const usdc = state.tokens.find((token) => !token.native && token.address.toLowerCase() === REFERENCE_PAIR.tokenA.toLowerCase());
+    if (!state.tokenIn) state.tokenIn = weth || NATIVE;
+    if (!state.mintA) state.mintA = state.tokenIn;
     if (!state.tokenOut) {
-      state.tokenOut = usdt || state.tokens.find((token) => !token.native) || null;
+      state.tokenOut = usdc || null;
     }
-    if (!state.mintB) state.mintB = usdt || state.tokenOut;
+    if (!state.mintB) state.mintB = state.tokenOut;
     renderTokenButtons();
   }
 
@@ -1703,37 +1697,40 @@
   // Quotes, swap, mint, positions
   // ---------------------------------------------------------------------------
   async function loadFees() {
-    state.fees = [];
-    state.spacing = {};
     if (!contractsReady() || !state.rpc) {
+      state.fees = [];
+      state.spacing = {};
+      state.feeReadFailed = false;
       renderFees();
       return;
     }
-    const reader = factory();
-    for (let i = 0; i < FEE_CANDIDATES.length; i++) {
-      const tier = FEE_CANDIDATES[i];
-      try {
-        const spacing = Number(await withTimeout(
-          reader.feeAmountTickSpacing(tier.fee),
-          RPC_TIMEOUT_MS,
-          "Fee tier lookup timed out."
-        ));
-        if (spacing > 0) {
-          state.fees.push(tier);
-          state.spacing[tier.fee] = spacing;
-        }
-      } catch (error) {
-        // This tier stays hidden. We do not assume it is enabled.
+    const advertised = state.deployment && state.deployment.feeTiers;
+    const extra = Array.isArray(advertised) ? advertised.map((t) => t && t.fee) : [];
+    const candidates = [...new Set(FEE_CANDIDATES.concat(extra))]
+      .filter((fee) => Number.isInteger(fee) && fee > 0 && fee < 1000000).sort((a, b) => a - b);
+    const reads = await batchRead(candidates.map((fee) => ({
+      target: V3_CONFIG.UniswapV3Factory, iface: ifaces().factory, fn: "feeAmountTickSpacing", args: [fee]
+    })));
+    state.fees = [];
+    state.spacing = {};
+    state.feeReadFailed = false;
+    candidates.forEach((fee, i) => {
+      if (!reads[i]) { state.feeReadFailed = true; return; }
+      const spacing = Number(reads[i][0]);
+      if (spacing > 0) {
+        state.fees.push({ fee, label: feeLabel(fee) });
+        state.spacing[fee] = spacing;
       }
-    }
-    const preferred = state.fees.find((tier) => tier.fee === 3000) || state.fees[0];
+    });
+    const preferred = state.fees[0];
     if (!state.fees.some((tier) => tier.fee === state.fee)) state.fee = preferred ? preferred.fee : null;
     if (!state.fees.some((tier) => tier.fee === state.mintFee)) state.mintFee = preferred ? preferred.fee : null;
     renderFees();
     $("feeHint").textContent = state.fees.length
       ? "Only fee tiers enabled on the SoneVibe DEX V3 factory are shown. Auto checks every tier and picks the best quote."
       : "The factory did not report an enabled fee tier.";
-    $("statTiers").textContent = state.fees.length ? state.fees.map((tier) => tier.label).join(" · ") : "None";
+    if (state.feeReadFailed) $("feeHint").textContent = "Some factory reads failed. Only confirmed fee tiers are shown.";
+    $("statTiers").textContent = state.fees.length ? state.fees.map((tier) => tier.label).join(" · ") : (state.feeReadFailed ? "Unavailable" : "None");
   }
 
   function renderFees() {
@@ -1790,7 +1787,7 @@
       const info = state.mintFeeInfo && state.mintFeeInfo[tier.fee];
       let tag = "";
       if (info) {
-        if (!info.exists) tag = "Not created";
+        if (!info.exists) tag = "Not initialized";
         else if (info.liquidity === 0n) tag = "No liquidity";
         else tag = info.tvlUsd != null ? "TVL " + approxUsd(info.tvlUsd) : "Active";
       }
@@ -1903,7 +1900,7 @@
         target: V3_CONFIG.UniswapV3Factory, iface: ifaces().factory, fn: "getPool", args: [reqs[i].a, reqs[i].b, reqs[i].fee]
       })));
       lookups.forEach((i, j) => {
-        if (!found[j]) return;
+        if (!found[j]) throw new Error("Could not read the Base factory pool address.");
         const addr = found[j][0];
         poolAddrCache.set(poolKey(reqs[i].a, reqs[i].b, reqs[i].fee), { address: isSet(addr) ? ethers.getAddress(addr) : null, at: Date.now() });
       });
@@ -1921,7 +1918,7 @@
     live.forEach((item, j) => {
       const slot0 = reads[2 * j];
       const liq = reads[2 * j + 1];
-      if (!slot0 || !liq) return;
+      if (!slot0 || !liq) throw new Error("Could not read Base pool price or liquidity.");
       result[item.i] = { address: item.address, sqrtPrice: BigInt(slot0[0]), tick: Number(slot0[1]), liquidity: BigInt(liq[0]) };
     });
     return result;
@@ -2029,7 +2026,10 @@
       const filled = hops.map((h) => Object.assign({}, h, { pool: pools[legIndex.get(poolKey(h.tokenIn, h.tokenOut, h.fee))] }));
       if (filled.every((h) => h.pool && h.pool.sqrtPrice > 0n && h.pool.liquidity > 0n)) usable.push({ hops: filled });
     });
-    if (!usable.length) throw noRouteError(feeOnly);
+    if (!usable.length) {
+      if (state.feeReadFailed && feeOnly == null) throw new Error("Could not check all Base fee tiers for this route.");
+      throw noRouteError(feeOnly);
+    }
     const quotes = await Promise.all(usable.map((route) => (
       withTimeout(quoteRoute(route, amount, exactOut), RPC_TIMEOUT_MS, "Quote timed out.").catch(() => null)
     )));
@@ -2042,7 +2042,7 @@
       const tie = exactOut ? q.amountIn === best.amountIn : q.amountOut === best.amountOut;
       if (better || (tie && q.hops.length < best.hops.length)) best = q;
     });
-    if (!best) throw noRouteError(feeOnly);
+    if (!best) throw new Error("QuoterV2 could not quote this amount on the available Base routes.");
     best.pool = best.hops[0].pool;
     best.candidates = usable.length;
     return best;
@@ -2190,26 +2190,6 @@
     const addr = routeAddress(meta);
     const hit = addr && priceCache.get(addr.toLowerCase());
     return hit && Date.now() - hit.at < USD_CACHE_MS ? hit.price : null;
-  }
-
-  async function v2WbnbUsd() {
-    if (!isSet(PCS_V2_FACTORY)) return null;
-    const v2 = new ethers.Contract(PCS_V2_FACTORY, V2_FACTORY_ABI, state.rpc);
-    const pairAddr = await withTimeout(v2.getPair(REFERENCE_PAIR.tokenA, REFERENCE_PAIR.tokenB), RPC_TIMEOUT_MS, "Price lookup timed out.");
-    if (!isSet(pairAddr)) return null;
-    const pair = new ethers.Contract(pairAddr, V2_PAIR_ABI, state.rpc);
-    const [reserves, token0] = await withTimeout(Promise.all([pair.getReserves(), pair.token0()]), RPC_TIMEOUT_MS, "Price lookup timed out.");
-    const r0 = BigInt(reserves[0]);
-    const r1 = BigInt(reserves[1]);
-    if (r0 === 0n || r1 === 0n) return null;
-    // Adjust raw reserves by each token's decimals (USDC is 6, WETH is 18).
-    const decA = REFERENCE_PAIR.decimalsA;
-    const decB = REFERENCE_PAIR.decimalsB;
-    const usdtIs0 = token0.toLowerCase() === REFERENCE_PAIR.tokenA.toLowerCase();
-    const a = Number(usdtIs0 ? r0 : r1) / 10 ** decA;
-    const b = Number(usdtIs0 ? r1 : r0) / 10 ** decB;
-    const value = b === 0 ? NaN : a / b;
-    return Number.isFinite(value) && value > 0 ? value : null;
   }
 
   async function wbnbUsdPrice() {
@@ -2485,7 +2465,7 @@
       "heroVol7d",
       volOk ? statsUsd(t.volume7dUsd) : "—",
       swapsOk ? (t.swaps7d + " swap" + (t.swaps7d === 1 ? "" : "s")) : "Unavailable",
-      "Sum of SoneVibe DEX V3 swap inputs over the last 7 days, valued at the current on-chain price."
+      "Sum of SoneVibe DEX V3 swap inputs over the last 7 days, valued using the stablecoin side when available."
     );
     setMetric(
       "heroFees7d",
@@ -2564,7 +2544,7 @@
     if (!$("heroTvl") || !st) return;
     const aprInfo = $("heroAprInfo");
     if (aprInfo) aprInfo.title = APR_TITLE;
-    if ($("heroCalc")) $("heroCalc").hidden = !statsFresh();
+    if ($("heroCalc")) $("heroCalc").hidden = !statsFresh() || !st.data.pools.some((p) => p.tvlUsd > 0);
     ["heroVol", "heroFees"].forEach((id) => {
       const el = $(id);
       if (el) el.classList.remove("v3-muted");
@@ -2573,11 +2553,12 @@
       const t = st.data.totals;
       age.textContent = statsAgeText();
       age.title = "Built from Base swap logs about every 15 minutes.";
-      note.hidden = true;
+      note.hidden = t.pools !== 0;
+      if (!note.hidden) note.textContent = "No Base pools in this snapshot. Swaps require active liquidity; fee APR requires priced liquidity.";
       setMetric("heroTvl", statsUsd(t.tvlUsd), t.pricedPools + " of " + t.pools + " pool" + (t.pools === 1 ? "" : "s") + " priced",
         "Tokens held by the pool contracts, valued with on-chain prices.");
       setMetric("heroVol", statsUsd(t.volume24hUsd), t.swaps24h + " swap" + (t.swaps24h === 1 ? "" : "s"),
-        "Valued at the current on-chain price.");
+        "Valued using the stablecoin side when available.");
       setMetric("heroFees", statsUsd(t.fees24hUsd), "LP share " + statsUsd(t.lpFees24hUsd), "Swap volume × fee tier.");
       setMetric("heroApr", aprText(t), aprLowLiq(t) ? LOW_LIQ_TEXT : "Variable, not guaranteed", APR_TITLE);
       renderWeekHero(true);
@@ -3001,8 +2982,8 @@
     if (!allAddressesConfigured()) {
       swapBtn.disabled = true;
       mintBtn.disabled = true;
-      swapBtn.textContent = "Contracts not deployed yet";
-      mintBtn.textContent = "Contracts not deployed yet";
+      swapBtn.textContent = "Deployment unavailable";
+      mintBtn.textContent = "Deployment unavailable";
       return;
     }
     if (!contractsReady()) {
@@ -3862,20 +3843,21 @@
       setPairStats(statsRow, statsValue, state.mintPool.address);
       return;
     }
-    el.textContent = "No " + feeLabel(state.mintFee) + " pool exists yet for " + pair.meta0.symbol + " / " + pair.meta1.symbol
-      + ". Set a starting price below. The pool is created, initialized and funded in one transaction.";
+    el.textContent = "No initialized " + feeLabel(state.mintFee) + " pool yet for " + pair.meta0.symbol + " / " + pair.meta1.symbol
+      + ". Set a starting price to initialize and fund the pool in one transaction.";
   }
 
   async function scanMintTiers(pair, seq) {
     const infos = await Promise.all(state.fees.map((tier) => (
       poolAt(pair.token0, pair.token1, tier.fee)
         .then((pool) => ({ fee: tier.fee, pool }))
-        .catch(() => ({ fee: tier.fee, pool: null }))
+        .catch(() => ({ fee: tier.fee, unavailable: true }))
     )));
     if (seq !== state.mintSeq) return false;
     const map = {};
     let best = null;
     infos.forEach((info) => {
+      if (info.unavailable) return;
       const exists = !!(info.pool && info.pool.sqrtPrice > 0n);
       map[info.fee] = { exists, liquidity: info.pool ? info.pool.liquidity : 0n };
       if (exists && (best == null || map[info.fee].liquidity > map[best].liquidity)) best = info.fee;
@@ -3887,7 +3869,7 @@
     else if (best != null) state.mintFee = best;
     // TVL per existing tier, filled in when it arrives.
     infos.forEach((info) => {
-      if (!map[info.fee].exists) return;
+      if (!map[info.fee] || !map[info.fee].exists) return;
       readPoolTvl(info.pool, pair.meta0, pair.meta1).then((tvl) => {
         if (seq !== state.mintSeq || state.mintFeeInfo !== map) return;
         map[info.fee].tvlUsd = tvl ? tvl.usd : null;
@@ -3985,6 +3967,11 @@
       await refreshMintPool();
     } catch (error) {
       if (seq !== state.mintSeq) return;
+      state.mintPool = null;
+      state.mintIsNewPool = false;
+      initBox.hidden = true;
+      clearMintDetails();
+      syncButtons();
       $("mintPoolInfo").textContent = "Could not check pool status: " + explain(error);
       return;
     }
@@ -4173,7 +4160,7 @@
     const seq = state.posSeq = (state.posSeq || 0) + 1;
     setStatus("positionStatus", "");
     if (!allAddressesConfigured()) {
-      list.textContent = "SoneVibe V3 on Base is coming soon. Contracts are not deployed yet.";
+      list.textContent = "Base deployment configuration unavailable. Actions are disabled.";
       return;
     }
     if (!contractsReady()) {
@@ -4308,8 +4295,7 @@
   }
 
   function feeLabel(fee) {
-    const found = FEE_CANDIDATES.find((tier) => tier.fee === fee);
-    return found ? found.label : (fee / 10000) + "%";
+    return (fee / 10000) + "%";
   }
 
   // One readable token line per token, each with its exact value as a tooltip.
@@ -4353,7 +4339,11 @@
     }
     const m0 = position.meta0;
     const m1 = position.meta1;
-    const spacing = state.spacing[position.fee] || ({ 500: 10, 3000: 60, 10000: 200 })[position.fee] || 1;
+    const spacing = state.spacing[position.fee];
+    if (!spacing) {
+      card.textContent = "#" + position.tokenId + " · " + feeLabel(position.fee) + " · Could not verify this position’s tick spacing.";
+      return card;
+    }
     const bounds = usableTicks(spacing);
     const isFull = position.tickLower <= bounds.min && position.tickUpper >= bounds.max;
     const closed = position.liquidity === 0n;
@@ -5532,7 +5522,7 @@
       box.textContent = "";
       const pending = document.createElement("p");
       pending.className = "v3-note";
-      pending.textContent = "SoneVibe V3 on Base is coming soon. Contracts are not deployed yet.";
+      pending.textContent = "Base deployment configuration unavailable. Actions are disabled.";
       box.appendChild(pending);
       return;
     }
@@ -5545,7 +5535,13 @@
     state.poolsSeq = seq;
     poolSkeleton(box);
     try {
+      if (force || state.feeReadFailed) {
+        await loadFees();
+        if (state.feeReadFailed) throw new Error("Could not confirm all fee tiers.");
+        for (const [key, hit] of poolAddrCache) if (!hit.address) poolAddrCache.delete(key);
+      }
       const tokens = state.tokens.filter((t) => !t.native);
+      if (tokens.length < 2 || !state.fees.length) throw new Error("Waiting for listed tokens and verified fee tiers.");
       const reqs = [];
       for (let i = 0; i < tokens.length; i++) {
         for (let j = i + 1; j < tokens.length; j++) {
@@ -5577,7 +5573,7 @@
       if (!rows.length) {
         const empty = document.createElement("div");
         empty.className = "v3-empty";
-        empty.innerHTML = "<p>No SoneVibe DEX V3 pools for the listed tokens yet.</p>";
+        empty.innerHTML = "<p>No initialized Base V3 pools for the listed tokens yet. Swaps need active liquidity; the first position can initialize and fund a pool.</p>";
         const add = document.createElement("button");
         add.type = "button";
         add.className = "btn-primary";
@@ -5648,10 +5644,10 @@
     }
     const daily = poolStats(pool.address);
     if (daily) {
-      stat("24h volume", statsUsd(daily.volume24h.usd), daily.swaps24h + " swaps in the last 24h, valued at the current on-chain price. " + statsAgeText() + ".");
+      stat("24h volume", statsUsd(daily.volume24h.usd), daily.swaps24h + " swaps in the last 24h, valued using the stablecoin side when available. " + statsAgeText() + ".");
       stat("24h fees", statsUsd(daily.fees24h.usd), "24h volume × " + feeLabel(req.fee) + " fee tier. " + statsAgeText() + ".");
       stat("Volume (7d)", hasUsdField(daily.volume7d) ? statsUsd(daily.volume7d.usd) : "—",
-        (Number.isInteger(daily.swaps7d) ? daily.swaps7d + " swaps in the last 7 days, valued at the current on-chain price. " : "7d volume is not in the stats file. ") + statsAgeText() + ".");
+        (Number.isInteger(daily.swaps7d) ? daily.swaps7d + " swaps in the last 7 days, valued using the stablecoin side when available. " : "7d volume is not in the stats file. ") + statsAgeText() + ".");
       stat("Fees (7d)", hasUsdField(daily.fees7d) ? statsUsd(daily.fees7d.usd) : "—",
         "Each swap's input × " + feeLabel(req.fee) + " fee tier over the last 7 days. " + statsAgeText() + ".");
       stat("Fee APR", aprText(daily) + (aprLowLiq(daily) ? " · low liquidity" : ""), APR_TITLE + (aprLowLiq(daily) ? " " + LOW_LIQ_TEXT + "." : ""));
@@ -5723,9 +5719,8 @@
     return card;
   }
 
-  // WETH is shown and traded as native ETH in shortcuts, like other DEXes.
+  // Shortcuts retain the ERC-20 shown on the pool card.
   function displayToken(meta) {
-    if (meta && meta.address && isWethAddress(meta.address)) return NATIVE;
     const listed = meta && meta.address ? state.tokens.find((t) => !t.native && t.address.toLowerCase() === meta.address.toLowerCase()) : null;
     return listed || meta;
   }
@@ -5858,7 +5853,7 @@
     if (!list || list.childElementCount) return;
     if (!allAddressesConfigured()) {
       const item = document.createElement("li");
-      item.textContent = "SoneVibe V3 contracts are not deployed on Base yet.";
+      item.textContent = "Base deployment configuration unavailable.";
       list.appendChild(item);
       return;
     }
@@ -5886,10 +5881,10 @@
     const sub = $("statVerifiedSub");
     if (state.contractsVerified) {
       value.textContent = ADDRESS_KEYS.length + " / " + ADDRESS_KEYS.length + " verified";
-      sub.textContent = "Checked on-chain when the page loads";
+      sub.textContent = "Contract code present at all five addresses; factory owner read on Base.";
     } else if (!allAddressesConfigured()) {
-      value.textContent = "Not deployed";
-      sub.textContent = "SoneVibe V3 contracts are not on Base yet.";
+      value.textContent = "Unavailable";
+      sub.textContent = "Required Base contract addresses could not be loaded.";
     } else if (state.verifyingContracts) {
       value.textContent = "Checking…";
       sub.textContent = "Reading Base";
@@ -5917,12 +5912,19 @@
     };
     let pool = null;
     let pair = null;
+    let referenceFee = null;
     try {
       const usdt = state.tokens.find((t) => t.address && t.address.toLowerCase() === REFERENCE_PAIR.tokenA.toLowerCase())
         || await tokenMeta(REFERENCE_PAIR.tokenA);
       const wbnb = await tokenMeta(REFERENCE_PAIR.tokenB);
       pair = alignedPair(usdt, wbnb);
-      pool = await poolAt(pair.token0, pair.token1, REFERENCE_PAIR.fee);
+      const pools = await poolStates(state.fees.map(({ fee }) => ({ a: pair.token0, b: pair.token1, fee })));
+      pools.forEach((p, i) => {
+        if (p && p.sqrtPrice > 0n && p.liquidity > 0n && (!pool || p.liquidity > pool.liquidity)) {
+          pool = p;
+          referenceFee = state.fees[i].fee;
+        }
+      });
     } catch (error) {
       pool = null;
     }
@@ -5936,24 +5938,15 @@
       value.title = "On-chain price";
       showPriceChip();
       sub.textContent = "";
-      sub.appendChild(document.createTextNode(priceUnit({ symbol: displaySymbol(pair.meta0) }, { symbol: displaySymbol(pair.meta1) }, invert) + " · SoneVibe DEX V3 " + feeLabel(REFERENCE_PAIR.fee) + " pool · "));
+      sub.appendChild(document.createTextNode(priceUnit({ symbol: displaySymbol(pair.meta0) }, { symbol: displaySymbol(pair.meta1) }, invert) + " · SoneVibe DEX V3 " + feeLabel(referenceFee) + " pool · "));
       addLink(V3_CONFIG.explorer + "/address/" + pool.address, "Basescan ↗");
       return;
     }
-    try {
-      state.wbnbUsd = await v2WbnbUsd();
-    } catch (error) {
-      state.wbnbUsd = null;
-    }
-    if (state.wbnbUsd) {
-      value.textContent = fmtUsd(state.wbnbUsd);
-      value.title = "On-chain price";
-      sub.textContent = "USDC per 1 WETH · SoneVibe DEX V3 reference pool is empty";
-      showPriceChip();
-    } else {
-      value.textContent = "—";
-      sub.textContent = "Could not read an on-chain ETH price";
-    }
+    state.wbnbUsd = null;
+    state.overviewPool = null;
+    value.textContent = "—";
+    showPriceChip();
+    sub.textContent = "No price available from a liquid Base WETH/USDC pool.";
   }
 
   function bind() {
@@ -6130,6 +6123,7 @@
   async function boot() {
     if (typeof ethers === "undefined") {
       $("deployBanner").hidden = false;
+      $("deployBanner").textContent = "Wallet library unavailable. Reload to retry; actions are disabled.";
       $("connStatus").textContent = "Ethers library did not load";
       return;
     }

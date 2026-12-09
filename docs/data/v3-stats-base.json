@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "chainId": 8453,
+  "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+  "updatedAt": 1796838611,
+  "updatedAtIso": "2026-12-09T17:50:11.000Z",
+  "window": {
+    "seconds": 86400,
+    "fromBlock": 68237882,
+    "toBlock": 68241177,
+    "fromTimestamp": 1796837952,
+    "toTimestamp": 1796838611
+  },
+  "window7d": {
+    "seconds": 604800,
+    "fromBlock": 68237882,
+    "toBlock": 68241177,
+    "fromTimestamp": 1796837952,
+    "toTimestamp": 1796838611
+  },
+  "discovery": {
+    "deployBlock": 68237882,
+    "scannedToBlock": 68241177,
+    "blockHash": "0xf695a446086fe37c2339ac7d0f03b18df8b80706af1f65d8ea0ae26f5269dc46",
+    "feeTiers": [
+      {
+        "fee": 500,
+        "tickSpacing": 10,
+        "block": 68237882
+      },
+      {
+        "fee": 3000,
+        "tickSpacing": 60,
+        "block": 68237882
+      },
+      {
+        "fee": 10000,
+        "tickSpacing": 200,
+        "block": 68237882
+      }
+    ]
+  },
+  "prices": {
+    "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913": {
+      "usd": 1,
+      "source": "stablecoin"
+    }
+  },
+  "notes": [
+    "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to native USDC at $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.",
+    "Volume = the stablecoin side of each swap, counted once, at $1 of that stablecoin (by address and decimals). It does not use a snapshot or spot price.",
+    "Fee USD = that stable-leg volume × the pool fee tier from PoolCreated / 1000000. The fee token amount is the input × the same tier. lpUsd excludes the protocol share (slot0.feeProtocol) at the snapshot.",
+    "A swap with no stablecoin leg is counted once in unpricedSwaps. Its volumeUsd and feesUsd are omitted, not reported as zero. history.unpricedFeesByToken keeps those fees in each input token's own units.",
+    "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
+    "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
+    "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
+    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals."
+  ],
+  "history": {
+    "fromBlock": 68237882,
+    "toBlock": 68241177,
+    "volumeUsd": 0,
+    "feesUsd": 0,
+    "swaps": 0,
+    "unpricedSwaps": 0,
+    "unpricedFeesByToken": {}
+  },
+  "totals": {
+    "tvlUsd": 0,
+    "volume24hUsd": 0,
+    "fees24hUsd": 0,
+    "lpFees24hUsd": 0,
+    "feeApr": null,
+    "swaps24h": 0,
+    "pools": 0,
+    "pricedPools": 0,
+    "volume7dUsd": 0,
+    "fees7dUsd": 0,
+    "lpFees7dUsd": 0,
+    "swaps7d": 0,
+    "daily7d": [
+      {
+        "day": "2026-12-09",
+        "volumeUsd": 0,
+        "feesUsd": 0,
+        "swaps": 0,
+        "unpricedSwaps": 0
+      }
+    ]
+  },
+  "pools": []
+}

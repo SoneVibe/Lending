@@ -6,12 +6,13 @@
 
 import { Interface, formatUnits, getAddress, id as topicId } from "ethers";
 import { readFileSync } from "node:fs";
-import { FACTORY, FACTORY_DEPLOY_BLOCK, confirmedHeader, firstBlockAfter, getLogs, rpc } from "./index.mjs";
+import { FACTORY, FACTORY_DEPLOY_BLOCK, confirmedHeader, windowStartBlock, getLogs, rpc } from "./index.mjs";
+import { CHAIN_ID, IS_BASE, BASE_USDC } from "./network.mjs";
 
 const USDT = "0x55d398326f99059ff775485246999027b3197955";
 const ETH = "0x2170ed0880ac9a755fd29b2688956bd959f933f8";
 const ETH_USDT_POOL = "0x60fd05b76425779c134ef7e2a9a8695d957a102e";
-const STABLES = new Set([
+const STABLES = new Set(IS_BASE ? [BASE_USDC.toLowerCase()] : [
   "0x55d398326f99059ff775485246999027b3197955",
   "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
   "0xe9e7cea3dedca5984780bafc599bd69add087d56",
@@ -101,6 +102,7 @@ async function main() {
   const file = process.argv[2];
   if (!file) throw new Error("Usage: node recount.mjs <v3-stats.json>");
   const published = JSON.parse(readFileSync(file, "utf8"));
+  if (published.chainId !== CHAIN_ID || lc(published.factory) !== lc(FACTORY)) throw new Error("Wrong stats network");
   const toBlock = Number(process.env.V3_STATS_TO_BLOCK || published.window.toBlock);
   const end = await confirmedHeader(toBlock);
   if (process.env.V3_STATS_BLOCK_HASH && end.hash !== process.env.V3_STATS_BLOCK_HASH.toLowerCase()) {
@@ -124,7 +126,7 @@ async function main() {
     });
   }
   let ethPrice = null;
-  const ethPool = pools.get(ETH_USDT_POOL);
+  const ethPool = !IS_BASE && pools.get(ETH_USDT_POOL);
   if (ethPool) {
     const slot0 = poolIface.decodeFunctionResult("slot0", await ethCall(ethPool.address, poolIface.encodeFunctionData("slot0"), tag));
     const [liquidity] = poolIface.decodeFunctionResult("liquidity", await ethCall(ethPool.address, poolIface.encodeFunctionData("liquidity"), tag));
@@ -134,12 +136,8 @@ async function main() {
       decimals0: ethPool.decimals0, decimals1: ethPool.decimals1
     });
   }
-  const fromBlock7d = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(
-    end.timestamp - WINDOW_7D, Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 4_000_000), toBlock
-  ));
-  const fromBlock = Math.max(FACTORY_DEPLOY_BLOCK, await firstBlockAfter(
-    end.timestamp - WINDOW_24H, Math.max(FACTORY_DEPLOY_BLOCK, toBlock - 400000), toBlock
-  ));
+  const fromBlock7d = await windowStartBlock(end, WINDOW_7D);
+  const fromBlock = await windowStartBlock(end, WINDOW_24H);
   if (published.window.fromBlock !== fromBlock || published.window7d.fromBlock !== fromBlock7d || published.window.toBlock !== toBlock) {
     throw new Error("Window mismatch: recount " + fromBlock7d + ".." + fromBlock + ".." + toBlock
       + " vs file " + published.window7d.fromBlock + ".." + published.window.fromBlock + ".." + published.window.toBlock);

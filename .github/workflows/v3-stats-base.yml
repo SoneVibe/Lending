@@ -1,0 +1,51 @@
+name: v3-stats-base
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: v3-stats-base
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: scripts/v3-stats/package-lock.json
+      - name: Install and test
+        working-directory: scripts/v3-stats
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm test
+      - name: Index Base
+        id: stats
+        working-directory: scripts/v3-stats
+        env:
+          V3_STATS_NETWORK: base
+          V3_STATS_RPCS: ${{ secrets.V3_STATS_BASE_RPCS }}
+          V3_STATS_STEP: 100000
+        run: node index.mjs
+      - name: Publish only Base files
+        if: steps.stats.outputs.commit == 'true'
+        run: |
+          git add -- docs/data/v3-stats-base.json scripts/v3-stats/checkpoint-base.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(v3-stats): update Base stats"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main || exit 1
+            git push origin HEAD:main && exit 0
+          done
+          exit 1
