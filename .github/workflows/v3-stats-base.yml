@@ -1,11 +1,16 @@
 name: v3-stats-base
 
+# Rebuilds docs/data/v3-stats-base.json (SoneVibe V3 TVL, 24h volume, fees, fee APR) from Base logs.
+# Same shape as v3-stats.yml (BNB): hourly cron backup plus a self-relaunch chain.
+# To stop everything, Disable the workflow in the Actions tab.
 on:
   schedule:
+    # Hourly backup if the self-relaunch chain stops.
     - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions: {}
+
 concurrency:
   group: v3-stats-base
   cancel-in-progress: false
@@ -17,30 +22,48 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: main
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+
+      - name: Set up Node
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 20
           cache: npm
           cache-dependency-path: scripts/v3-stats/package-lock.json
-      - name: Install and test
+
+      - name: Install
         working-directory: scripts/v3-stats
-        run: npm ci --ignore-scripts --no-audit --no-fund && npm test
-      - name: Index Base
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test indexer
+        working-directory: scripts/v3-stats
+        run: npm test
+
+      # Fails the job (and keeps the last good file) on any RPC or validation error.
+      # A cold start rebuilds from the factory block. The public JSON is written only
+      # after that scan reaches the snapshot, so a partial backfill is not published.
+      - name: Build stats
         id: stats
         working-directory: scripts/v3-stats
         env:
           V3_STATS_NETWORK: base
+          # Optional private Base RPCs. Empty/unset falls back to public defaults in index.mjs.
           V3_STATS_RPCS: ${{ secrets.V3_STATS_BASE_RPCS }}
+          # Base public RPCs prefer smaller getLogs windows; keep steps modest vs BNB default 5M.
           V3_STATS_STEP: 100000
         run: node index.mjs
-      - name: Publish only Base files
+
+      - name: Commit
         if: steps.stats.outputs.commit == 'true'
         run: |
           git add -- docs/data/v3-stats-base.json scripts/v3-stats/checkpoint-base.json
-          if git diff --cached --quiet; then exit 0; fi
+          if git diff --cached --quiet; then
+            echo "No change."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore(v3-stats): update Base stats"
@@ -49,3 +72,18 @@ jobs:
             git push origin HEAD:main && exit 0
           done
           exit 1
+
+  relaunch:
+    needs: build
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      actions: write
+    steps:
+      - name: Sleep and dispatch next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 2700
+          gh workflow run v3-stats-base.yml --repo "$GITHUB_REPOSITORY" --ref main
