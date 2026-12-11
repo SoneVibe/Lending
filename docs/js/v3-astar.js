@@ -55,8 +55,9 @@
   const CANONICAL_WASTR = "0x37795FdD8C165CaB4D6c05771D564d80439CD093";
   const REJECTED_WASTR = "0xAeaaf0e2c81Af264101B9129C00F4440cCF0F720";
   // Stables are matched by address and decimals against deployments/astar.json. Never by symbol.
-  // Two tokens share the symbol USDT. cBridge and Polkadot Asset Hub XC-20 are different contracts.
+  // Two tokens share the symbol USDT, and two share USDC. cBridge and Polkadot Asset Hub XC-20 are different contracts.
   const QUOTE_USDC = "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98"; // USD Coin (cBridge)
+  const XC20_USDC = "0xffFFFfff000000000000000000000001000007C1"; // USD Coin (Polkadot Asset Hub XC-20)
   const CBRIDGE_USDT = "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283"; // Tether USD (cBridge)
   const XC20_USDT = "0xfFFfffFF000000000000000000000001000007C0"; // Tether USD (Polkadot Asset Hub XC-20)
   // cBridge WETH. symbol() WETH, name() Wrapped Ether, decimals() 18 on https://evm.astar.network.
@@ -65,6 +66,7 @@
   const XC20_DOT = "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF"; // Polkadot (XC-20)
   const KNOWN_STABLES = [
     { address: QUOTE_USDC, decimals: 6 },
+    { address: XC20_USDC, decimals: 6 },
     { address: CBRIDGE_USDT, decimals: 6 },
     { address: XC20_USDT, decimals: 6 }
   ];
@@ -1540,13 +1542,14 @@
     image.onerror = () => { image.src = "icons/token.svg"; };
   }
 
-  const COMMON_TOKENS = [null, CANONICAL_WASTR, QUOTE_USDC, CBRIDGE_USDT, XC20_USDT, CBRIDGE_WETH, XC20_DOT];
+  const COMMON_TOKENS = [null, CANONICAL_WASTR, QUOTE_USDC, XC20_USDC, CBRIDGE_USDT, XC20_USDT, CBRIDGE_WETH, XC20_DOT];
 
-  // Quick-pick text. The two USDT contracts share a symbol, so the chip says which one it is.
+  // Quick-pick text. USDC and USDT each have two contracts, so the chip says which one it is.
   function commonChipLabel(token) {
     if (!token || token.native) return token ? token.symbol : "";
     const addr = token.address.toLowerCase();
     if (addr === QUOTE_USDC.toLowerCase()) return "USDC · cBridge";
+    if (addr === XC20_USDC.toLowerCase()) return "USDC · Asset Hub";
     if (addr === CBRIDGE_USDT.toLowerCase()) return "USDT · cBridge";
     if (addr === XC20_USDT.toLowerCase()) return "USDT · Asset Hub";
     if (addr === CBRIDGE_WETH.toLowerCase()) return "WETH · cBridge";
