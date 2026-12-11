@@ -1,0 +1,11 @@
+/* SoneVibe DEX V3 on Astar only. Loaded by v3-astar.html after v3.css.
+   Author `display` rules must not override [hidden] sections. */
+
+body.v3-astar-page [hidden] {
+  display: none !important;
+}
+
+body.v3-astar-page .v3-banner.v3-soon {
+  border-color: rgba(124, 58, 237, .45);
+  background: rgba(124, 58, 237, .14);
+}
