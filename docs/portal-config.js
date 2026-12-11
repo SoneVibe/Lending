@@ -87,6 +87,16 @@
       ahLoc: { parents: 0, interior: { X2: [{ PalletInstance: 50 }, { GeneralIndex: 1337 }] } },
       remoteLoc: { parents: 1, interior: { X3: [{ Parachain: AH_PARA }, { PalletInstance: 50 }, { GeneralIndex: 1337 }] } },
       astarOut: 'transferAssets'
+    },
+    dotUSD: {
+      symbol: 'dotUSD', name: 'dotUSD (Polkadot native)', decimals: 6, icon: 'icons/dotusd.svg', color: '#000000', group: 'core', sufficient: true, minBalance: '10000',
+      on: { assethub: { type: 'assets', id: 7873 }, hubevm: { type: 'erc20', address: trust(7873) } },
+      ahLoc: { parents: 0, interior: { X2: [{ PalletInstance: 50 }, { GeneralIndex: 7873 }] } }
+    },
+    WUD: {
+      symbol: 'WUD', name: 'GAVUN WUD', decimals: 10, icon: 'icons/wud.png', color: '#E6007A', group: 'core', sufficient: false, minBalance: '10000000',
+      on: { assethub: { type: 'assets', id: 31337 }, hubevm: { type: 'erc20', address: trust(31337) } },
+      ahLoc: { parents: 0, interior: { X2: [{ PalletInstance: 50 }, { GeneralIndex: 31337 }] } }
     }
   };
 
