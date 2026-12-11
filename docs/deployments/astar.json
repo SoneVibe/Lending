@@ -1,33 +1,86 @@
 {
   "name": "SoneVibe V3",
-  "status": "pre-deploy",
   "chainId": 592,
   "network": "Astar",
   "explorer": "https://astar.blockscout.com",
   "rpcUrls": ["https://evm.astar.network"],
-  "contracts": {
-    "UniswapV3Factory": "",
-    "SwapRouter": "",
-    "NonfungiblePositionManager": "",
-    "QuoterV2": "",
-    "NonfungibleTokenPositionDescriptor": "",
-    "NFTDescriptor": "",
-    "WETH9": ""
+  "source": {
+    "core": "Uniswap/v3-core v1.0.0 (e3589b192d0be27e100cd0daaf6c97204fdb1899), unmodified",
+    "periphery": "Uniswap/v3-periphery v1.3.0 (80f26c86c57b8a5e4b913f42844d4c8bd274d058), unmodified",
+    "path": "contracts/v3",
+    "compiler": "solc 0.7.6+commit.7338295f, evmVersion istanbul, bytecodeHash none",
+    "bytecodeCheck": "Six successful CREATE receipts on Astar (chainId 592), each from 0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE. UniswapV3Factory block 15857659 tx 0x478c4d31910818dacc0dd09df64b41e7a4cc863ff8c28a22b058f93f770e4495. SwapRouter block 15857664 tx 0xaccf44e361385ee1fd1019c4cdb56d72f9e606ebde9305b0ebc1b938e84fa8bb. NFTDescriptor block 15857671 tx 0x3b68fdf6821afdcd83a6748cdb7f41a73060694379b1b59f40a70598ce4a7c12. NonfungibleTokenPositionDescriptor block 15857683 tx 0xd2526e04d47db2c70a4abbc30f19248e8f423c1a306001b6b4bae764a9c6cfa1. NonfungiblePositionManager block 15857690 tx 0xd00595fbead0dc2e1d527531c4fc74b6e45056e7a180eedab5d6328ffe19d7a1. QuoterV2 block 15857696 tx 0xf6e184e8f973bbb4f082831c2f91640e842bb3091a0158981a49198a1b93e0fc. Runtime code is present at each address. Factory owner() is that deployer. feeAmountTickSpacing is 10, 60, and 200 for tiers 500, 3000, and 10000. NonfungibleTokenPositionDescriptor.nativeCurrencyLabelBytes() is 0x4153545200000000000000000000000000000000000000000000000000000000. WETH9 symbol() is WASTR. Checked with eth_getTransactionReceipt, eth_getCode, and eth_call on https://evm.astar.network."
   },
-  "factoryOwner": "",
-  "deployBlock": null,
-  "deploymentTransactions": {},
+  "contracts": {
+    "UniswapV3Factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+    "SwapRouter": "0x0B668f143C592841D2c84ae952956d66E84E4dc8",
+    "NonfungiblePositionManager": "0xc6eA5207f872D0912573a84dE1B76b38bb3d98aE",
+    "QuoterV2": "0x3a971D80eFcE0aE2fC1D3E68F785dC131590C3F1",
+    "NonfungibleTokenPositionDescriptor": "0xC7312dcA80B1bC80A32d167795e2b48C194b6496",
+    "NFTDescriptor": "0x821C0fd55b9172f0F4bEBcDa99bC02fE6bFEbd34",
+    "WETH9": "0x37795FdD8C165CaB4D6c05771D564d80439CD093"
+  },
+  "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+  "deployBlock": 15857659,
+  "deploymentTransactions": {
+    "UniswapV3Factory": "0x478c4d31910818dacc0dd09df64b41e7a4cc863ff8c28a22b058f93f770e4495",
+    "SwapRouter": "0xaccf44e361385ee1fd1019c4cdb56d72f9e606ebde9305b0ebc1b938e84fa8bb",
+    "NFTDescriptor": "0x3b68fdf6821afdcd83a6748cdb7f41a73060694379b1b59f40a70598ce4a7c12",
+    "NonfungibleTokenPositionDescriptor": "0xd2526e04d47db2c70a4abbc30f19248e8f423c1a306001b6b4bae764a9c6cfa1",
+    "NonfungiblePositionManager": "0xd00595fbead0dc2e1d527531c4fc74b6e45056e7a180eedab5d6328ffe19d7a1",
+    "QuoterV2": "0xf6e184e8f973bbb4f082831c2f91640e842bb3091a0158981a49198a1b93e0fc"
+  },
   "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
   "nativeCurrencyLabel": "ASTR",
-  "nativeCurrencyLabelBytes": "0x4153545200000000000000000000000000000000000000000000000000000000",
   "nativeCurrency": { "name": "Astar", "symbol": "ASTR", "decimals": 18 },
-  "wrappedNative": {
-    "symbol": "WASTR",
-    "address": "0x37795FdD8C165CaB4D6c05771D564d80439CD093",
-    "decimals": 18
-  },
+  "feeTiers": [
+    { "fee": 500, "tickSpacing": 10 },
+    { "fee": 3000, "tickSpacing": 60 },
+    { "fee": 10000, "tickSpacing": 200 }
+  ],
   "pools": [],
-  "tokens": [],
-  "stats": "",
-  "note": "Pre-deploy template. Contract addresses and deployBlock are empty until Astar V3 is deployed. Do not index stats or display TVL, volume, or APR from this file. The position descriptor label is ASTR. wrappedNative is canonical WASTR, not the old ArthSwap WASTR."
+  "tokens": [
+    {
+      "chainId": 592,
+      "symbol": "WASTR",
+      "name": "Wrapped ASTR",
+      "address": "0x37795FdD8C165CaB4D6c05771D564d80439CD093",
+      "decimals": 18,
+      "logoURI": "icons/wastr.svg"
+    },
+    {
+      "chainId": 592,
+      "symbol": "USDC",
+      "name": "USD Coin",
+      "address": "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98",
+      "decimals": 6,
+      "logoURI": "icons/usdc.svg"
+    },
+    {
+      "chainId": 592,
+      "symbol": "USDT",
+      "name": "Tether USD (cBridge)",
+      "address": "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283",
+      "decimals": 6,
+      "logoURI": "icons/usdt.svg"
+    },
+    {
+      "chainId": 592,
+      "symbol": "USDT",
+      "name": "Tether USD",
+      "address": "0xfFFfffFF000000000000000000000001000007C0",
+      "decimals": 6,
+      "logoURI": "icons/usdt.svg"
+    }
+  ],
+  "stats": "data/v3-stats-astar.json",
+  "abi": {
+    "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+    "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+    "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+    "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+    "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+    "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+  },
+  "note": "The feeTiers and pools lists describe deployment-time state. Read feeAmountTickSpacing and getPool on the Astar factory for current availability. The Astar stats feed discovers subsequent pools and FeeAmountEnabled events. The pool init code hash comes from the shared v3-core build. The position descriptor label is ASTR (nativeCurrencyLabelBytes 0x4153545200000000000000000000000000000000000000000000000000000000). WETH9 is canonical WASTR, not the old ArthSwap WASTR. USDC and cBridge USDT are the Celer bridged ERC-20s. The other USDT is the Statemint XC20. Creation blocks: Factory 15857659, SwapRouter 15857664, NFTDescriptor 15857671, NonfungibleTokenPositionDescriptor 15857683, NonfungiblePositionManager 15857690, QuoterV2 15857696."
 }

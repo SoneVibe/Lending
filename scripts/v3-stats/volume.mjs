@@ -13,7 +13,7 @@
 // exactly once. The ETH/USDT spot is not used for either figure.
 
 import { formatUnits, getAddress } from "ethers";
-import { IS_BASE, BASE_STABLES } from "./network.mjs";
+import { STABLE_ANCHOR, NETWORK_STABLES } from "./network.mjs";
 
 export const USDT = "0x55d398326f99059fF775485246999027B3197955";
 export const ETH = "0x2170Ed0880ac9A755fd29B2688956BD959F933F8";
@@ -21,7 +21,7 @@ export const ETH = "0x2170Ed0880ac9A755fd29B2688956BD959F933F8";
 export const ETH_USDT_POOL = "0x60fD05b76425779c134EF7e2A9A8695D957a102e";
 
 // Same addresses as docs/js/v3.js. Matched by address only.
-export const STABLES = IS_BASE ? BASE_STABLES.map(a => a.toLowerCase()) : [
+export const STABLES = STABLE_ANCHOR ? NETWORK_STABLES.map(a => a.toLowerCase()) : [
   "0x55d398326f99059ff775485246999027b3197955", // USDT
   "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", // USDC
   "0xe9e7cea3dedca5984780bafc599bd69add087d56", // BUSD

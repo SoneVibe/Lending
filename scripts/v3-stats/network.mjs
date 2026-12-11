@@ -1,5 +1,6 @@
 // One process indexes one network. Preserve the legacy BNB defaults and files.
-// Soneium, Astar, and Polkadot Hub stay pre-deploy until factory and deployBlock are filled in.
+// Base and Astar use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
+// Soneium and Polkadot Hub stay pre-deploy until factory and deployBlock are filled in.
 // Polkadot Hub has no wrapped-native address yet. WETH9 / precompile confirmation is still open.
 
 const BNB_RPCS = [
@@ -21,6 +22,19 @@ const BASE_RPCS = [
   "https://base.drpc.org"
 ];
 
+export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+export const BASE_USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"; // Base standard bridge, 6 decimals
+export const BASE_STABLES = [BASE_USDC, BASE_USDT];
+export const BASE_WETH = "0x4200000000000000000000000000000000000006";
+
+// Astar stables checked with eth_call on https://evm.astar.network (symbol, name, decimals, totalSupply).
+// Not the Base or BNB addresses. DAI and BUSD are on Astar but are not anchors.
+const ASTAR_USDC = "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98"; // cBridge USD Coin, 6 decimals
+const ASTAR_USDT = "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283"; // cBridge Tether USD, 6 decimals
+const ASTAR_USDT_XC20 = "0xfFFfffFF000000000000000000000001000007C0"; // Statemint Tether USD, 6 decimals
+const ASTAR_WASTR = "0x37795FdD8C165CaB4D6c05771D564d80439CD093"; // canonical WASTR
+const ASTAR_STABLES = [ASTAR_USDC, ASTAR_USDT, ASTAR_USDT_XC20];
+
 export const NETWORKS = {
   bnb: {
     chainId: 56,
@@ -38,6 +52,9 @@ export const NETWORKS = {
     deployBlock: 0x4113a3a,
     suffix: "-base",
     deployed: true,
+    valuation: "stable-anchor",
+    stables: BASE_STABLES,
+    wrappedNative: BASE_WETH,
     rpcs: BASE_RPCS,
     logRange: 900,
     step: 5_000_000,
@@ -60,18 +77,22 @@ export const NETWORKS = {
   },
   astar: {
     chainId: 592,
-    factory: "",
-    deployBlock: null,
+    factory: "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+    deployBlock: 15857659,
     suffix: "-astar",
-    deployed: false,
+    deployed: true,
+    valuation: "stable-anchor",
+    stables: ASTAR_STABLES,
     rpcs: [
       "https://evm.astar.network",
-      "https://1rpc.io/astr"
+      "https://astar.api.onfinality.io/public",
+      // Same 1024-block eth_getLogs cap. Slower than the two above, kept as a third confirmer.
+      "https://rpc.astar.network"
     ],
+    // https://evm.astar.network accepts eth_getLogs through 1024 blocks and rejects 1025.
     logRange: 900,
     step: 100_000,
-    // Canonical WASTR. Not the old ArthSwap WASTR.
-    wrappedNative: "0x37795FdD8C165CaB4D6c05771D564d80439CD093",
+    wrappedNative: ASTAR_WASTR,
     nativeCurrencyLabel: "ASTR",
   },
   "polkadot-hub": {
@@ -99,7 +120,9 @@ const selected = NETWORKS[network];
 if (!selected) throw new Error("Unknown V3_STATS_NETWORK: " + network);
 
 export const NETWORK_ID = network;
-export const IS_BASE = network === "base";
+export const STABLE_ANCHOR = selected.valuation === "stable-anchor";
+export const NETWORK_STABLES = Array.isArray(selected.stables) ? selected.stables : [];
+export const WRAPPED_NATIVE = selected.wrappedNative || "";
 export const DEPLOYED = selected.deployed === true;
 export const CHAIN_ID = selected.chainId;
 export const FACTORY = selected.factory;
@@ -110,8 +133,3 @@ export const DEFAULT_LOG_RANGE = selected.logRange;
 export const DEFAULT_STEP = selected.step;
 // Base already checks eth_chainId per endpoint. BNB keeps its previous path.
 export const VERIFY_CHAIN_ID = network !== "bnb";
-
-export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-export const BASE_USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"; // Base standard bridge, 6 decimals
-export const BASE_STABLES = [BASE_USDC, BASE_USDT];
-export const BASE_WETH = "0x4200000000000000000000000000000000000006";
