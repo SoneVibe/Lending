@@ -50,7 +50,7 @@
   // Quote-currency preference for the human price direction.
   // Stablecoins are the best quote ("USDC per 1 ASTR"), then major assets.
   const STABLE_SYMBOLS = ["USDT", "USDC", "USDC.E", "BUSD", "SVUSD", "USD1", "FDUSD", "DAI", "TUSD", "USDD", "USD₮0"];
-  const MAJOR_SYMBOLS = ["WASTR", "ASTR", "WETH"];
+  const MAJOR_SYMBOLS = ["WASTR", "ASTR", "WETH", "DOT"];
   // Canonical wrapped ASTR. Never the old ArthSwap WASTR.
   const CANONICAL_WASTR = "0x37795FdD8C165CaB4D6c05771D564d80439CD093";
   const REJECTED_WASTR = "0xAeaaf0e2c81Af264101B9129C00F4440cCF0F720";
@@ -59,6 +59,8 @@
   const QUOTE_USDC = "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98";
   const CBRIDGE_USDT = "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283";
   const XC20_USDT = "0xfFFfffFF000000000000000000000001000007C0";
+  // Official Astar XC-20 for Polkadot. Asset id 2^128 - 1, verified on https://evm.astar.network.
+  const XC20_DOT = "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF";
   const KNOWN_STABLES = [
     { address: QUOTE_USDC, decimals: 6 },
     { address: CBRIDGE_USDT, decimals: 6 },
@@ -168,7 +170,7 @@
     symbol: "ASTR",
     name: "Astar",
     decimals: 18,
-    logoURI: "icons/astr1.svg"
+    logoURI: "icons/wastr.svg"
   };
 
   const announced = [];
@@ -1441,6 +1443,20 @@
     STATS_URL = safeStatsPath(state.deployment.stats);
   }
 
+  // Keeps DOT on the list when the manifest has no entry. A manifest row for the same address wins.
+  function seedListedDot() {
+    const address = ethers.getAddress(XC20_DOT);
+    if (state.tokens.some((token) => token.address && token.address.toLowerCase() === address.toLowerCase())) return;
+    state.tokens.push({
+      native: false,
+      address: address,
+      symbol: "DOT",
+      name: "Polkadot",
+      decimals: 10,
+      logoURI: "icons/polkadot.svg"
+    });
+  }
+
   function addDeploymentTokens() {
     const tokens = state.deployment && Array.isArray(state.deployment.tokens) ? state.deployment.tokens : [];
     tokens.forEach((token) => {
@@ -1465,6 +1481,7 @@
   async function loadTokenList() {
     state.tokens = [NATIVE];
     addDeploymentTokens(); // Prefer the Astar manifest's decimals and local artwork.
+    seedListedDot();
     // Pre-deployment makes no extra fetches. The shared token list has no Astar entries.
     if (allAddressesConfigured()) {
       try {
@@ -1521,7 +1538,7 @@
     image.onerror = () => { image.src = "icons/token.svg"; };
   }
 
-  const COMMON_TOKENS = [null, CANONICAL_WASTR, QUOTE_USDC, CBRIDGE_USDT, XC20_USDT];
+  const COMMON_TOKENS = [null, CANONICAL_WASTR, QUOTE_USDC, CBRIDGE_USDT, XC20_USDT, XC20_DOT];
 
   function tokenKey(token) {
     return token.native ? "astr" : token.address.toLowerCase();
