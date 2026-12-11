@@ -3,7 +3,7 @@
  *
  * Adding a new asset or chain is a config change: the route engine
  * (portal-xcm.js) builds every transfer from the data below.
- * All locations/ids were read from mainnet storage (Asset Hub spec 2005000, Astar spec 2400).
+ * All locations/ids were read from mainnet storage (Hub 2007001, Astar 2602).
  */
 (function (root) {
   const AH_PARA = 1000;
@@ -24,7 +24,7 @@
       color: '#FF2670', chainId: 420420419, nativeSymbol: 'DOT', nativeDecimals: 18,
       rpc: 'https://eth-rpc.polkadot.io/',
       explorerTx: 'https://blockscout.polkadot.io/tx/', explorerAcct: 'https://blockscout.polkadot.io/address/',
-      blurb: 'Same chain as Asset Hub, seen through MetaMask. SoneVibe DEX lives here.',
+      blurb: 'Same chain as Asset Hub, seen through MetaMask.',
       addChain: {
         chainId: '0x190f1b43', chainName: 'Polkadot Hub', rpcUrls: ['https://eth-rpc.polkadot.io/'],
         nativeCurrency: { name: 'Polkadot', symbol: 'DOT', decimals: 18 }, blockExplorerUrls: ['https://blockscout.polkadot.io/']
@@ -78,8 +78,7 @@
       astarEvmErc20: xc('4294969280'),
       ahLoc: { parents: 0, interior: { X2: [{ PalletInstance: 50 }, { GeneralIndex: 1984 }] } },
       remoteLoc: { parents: 1, interior: { X3: [{ Parachain: AH_PARA }, { PalletInstance: 50 }, { GeneralIndex: 1984 }] } },
-      astarOut: 'transferAssets',
-      sonevibe: { wrapper: '0xbeE14ad0949eBB63b90E04b8fD0a78AF2F0f3354', label: 'SoneVibe USDT (DEX)' }
+      astarOut: 'transferAssets'
     },
     USDC: {
       symbol: 'USDC', name: 'USD Coin (native)', decimals: 6, icon: 'icons/usdc.svg', color: '#2775CA', group: 'core', sufficient: true, minBalance: '10000',

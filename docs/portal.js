@@ -740,8 +740,11 @@
     if (amt && q.state === 'ok') {
       const net = q.destFee ? amt - q.destFee : amt;
       const min = BigInt(a.minBalance || '0');
-      if (q.rcptBal === 0n && net < min && !(S.to === 'astar' || S.to === 'astarevm')) out.push(`Minimum for a new account is <b>${fmt(min, a.decimals)} ${esc(a.symbol)}</b>. Send more, or send to an address that already holds ${esc(a.symbol)}.`);
-      if (q.destFee && amt <= q.destFee) out.push(`Amount must be larger than the destination fee (${fmt(q.destFee, a.decimals, 8)} ${esc(a.symbol)}).`);
+      if ((q.rcptBal === null || q.rcptBal === 0n) && net < min && !(S.to === 'astar' || S.to === 'astarevm')) out.push(`Minimum for a new account is <b>${fmt(min, a.decimals)} ${esc(a.symbol)}</b>. Send more, or send to an address that already holds ${esc(a.symbol)}.`);
+      const astarRoute = S.from === 'astar' || S.to === 'astar' || S.from === 'astarevm' || S.to === 'astarevm';
+      if (astarRoute && (q.destFee === null || q.destFee === undefined)) out.push('The destination fee for this Astar route could not be read. The transfer stays blocked until that fee is known.');
+      else if (astarRoute && typeof q.destFee === 'bigint' && amt <= q.destFee * 2n) out.push(`Amount must be greater than twice the destination fee (${fmt(q.destFee, a.decimals, 8)} ${esc(a.symbol)}).`);
+      else if (q.destFee && amt <= q.destFee) out.push(`Amount must be larger than the destination fee (${fmt(q.destFee, a.decimals, 8)} ${esc(a.symbol)}).`);
       if (q.rcptDot === 0n) out.push(`${esc(a.symbol)} is not a "sufficient" asset on Asset Hub: the recipient needs at least <b>0.01 DOT</b> first. Send some DOT to the same address, then retry.`);
       if (q.simError) out.push(`The transfer would fail on-chain: ${esc(q.simError)}`);
     }
@@ -889,8 +892,8 @@
     if (!l.length) { el.innerHTML = '<div class="pt-empty"><b>No transfers yet</b>Transfers you make here are listed on this device.</div>'; return; }
     const txHash = /^0x[0-9a-fA-F]{64}$/;
     el.innerHTML = l.slice(0, 6).map((h) => {
-      const c = h && cfg.chains[h.from];
-      const dest = h && cfg.chains[h.to];
+      const c = h && Object.hasOwn(cfg.chains, h.from) ? cfg.chains[h.from] : undefined;
+      const dest = h && Object.hasOwn(cfg.chains, h.to) ? cfg.chains[h.to] : undefined;
       if (!c || !dest) return '';
       const a = cfg.assets[h.asset] || { symbol: h.asset, decimals: 0 };
       const st = h.status === 'delivered' ? '<span class="pt-tag ok">Delivered</span>' : h.status === 'failed' ? '<span class="pt-tag warn" style="color:#ffb3ba;border-color:rgba(255,93,108,.35)">Failed</span>' : '<span class="pt-tag warn">Pending</span>';
@@ -912,6 +915,7 @@
   }
 
   async function send() {
+    if (blockers().length) return;
     const a = cfg.assets[S.asset];
     const amt = parse(S.amount, a.decimals);
     const plan = S.quote.plan; const rcpt = S.rcpt;
@@ -995,7 +999,6 @@
   function afterActions(to, key, got, rcpt) {
     const out = [];
     const mine = S.evm.address && rcpt.display.toLowerCase() === S.evm.address.toLowerCase();
-    if (to === 'hubevm' && mine && got && key === 'USDT' && cfg.assets.USDT.sonevibe) out.push(`<button class="pt-small-btn accent" data-wrap="USDT" data-amt="${got}">Wrap to SoneVibe USDT</button>`);
     if (to === 'hubevm' && mine && got && key === 'DOT') out.push(`<button class="pt-small-btn accent" data-wrap="DOT" data-amt="${got}">Wrap to WDOT</button>`);
     out.push('<button class="pt-small-btn" data-act="new">New transfer</button>');
     return out.join('');
@@ -1003,25 +1006,18 @@
 
   const WDOT = '0xaf905e66038EcE89e03D843B35a11D262053B630';
   async function wrapForDex(key, amount, btn) {
-    btn.disabled = true; const label = btn.textContent;
+    const label = btn.textContent;
+    if (key !== 'DOT') { toast('This wrap is not available.'); return; }
+    let value = 0n;
+    try { value = BigInt(amount) * E.DOT_EVM_RATIO; } catch { value = 0n; }
+    if (!(value > 0n)) { toast('Amount must be greater than zero.'); return; }
+    btn.disabled = true;
     try {
       await ensureHubChain();
       const signer = await new ethers.BrowserProvider(S.evm.provider).getSigner();
-      const me = await signer.getAddress();
-      if (key === 'DOT') {
-        btn.innerHTML = '<span class="spin"></span> Wrapping…';
-        const w = new ethers.Contract(WDOT, E.WETH_ABI, signer);
-        await (await w.deposit({ value: BigInt(amount) * E.DOT_EVM_RATIO })).wait();
-      } else {
-        const wrapper = cfg.assets.USDT.sonevibe.wrapper;
-        const token = new ethers.Contract(cfg.assets.USDT.on.hubevm.address, E.ERC20_ABI, signer);
-        if ((await token.allowance(me, wrapper)) < BigInt(amount)) {
-          btn.innerHTML = '<span class="spin"></span> Approve…';
-          await (await token.approve(wrapper, BigInt(amount))).wait();
-        }
-        btn.innerHTML = '<span class="spin"></span> Wrapping…';
-        await (await new ethers.Contract(wrapper, E.WRAPPER_ABI, signer).depositFor(me, BigInt(amount))).wait();
-      }
+      btn.innerHTML = '<span class="spin"></span> Wrapping…';
+      const w = new ethers.Contract(WDOT, E.WETH_ABI, signer);
+      await (await w.deposit({ value })).wait();
       btn.textContent = '✓ Wrapped'; toast('Wrapped');
     } catch (e) {
       btn.disabled = false; btn.textContent = label;
@@ -1147,9 +1143,9 @@
   function readUrl() {
     const p = new URLSearchParams(location.search);
     const f = p.get('from'), t = p.get('to'), a = p.get('asset');
-    if (f && cfg.chains[f] && !cfg.chains[f].destinationOnly) S.from = f;
-    if (t && cfg.chains[t] && t !== S.from) S.to = t;
-    if (a && cfg.assets[a]) S.asset = a;
+    if (f && Object.hasOwn(cfg.chains, f) && !cfg.chains[f].destinationOnly) S.from = f;
+    if (t && Object.hasOwn(cfg.chains, t) && t !== S.from) S.to = t;
+    if (a && Object.hasOwn(cfg.assets, a)) S.asset = a;
     ensureAsset();
   }
 

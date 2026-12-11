@@ -17,11 +17,10 @@
     'function approve(address,uint256) returns (bool)',
     'function transfer(address,uint256) returns (bool)'
   ];
-  const WRAPPER_ABI = ['function depositFor(address,uint256) returns (bool)', 'function withdrawTo(address,uint256) returns (bool)'];
   const WETH_ABI = ['function deposit() payable', 'function withdraw(uint256)'];
 
   const DOT_EVM_RATIO = 10n ** 8n;
-  const ASTAR_IN_WEIGHT = { refTime: 893441000n, proofSize: 9344n };
+  const ASTAR_IN_WEIGHT = { refTime: 1080086000n, proofSize: 13231n };
   const AH_IN_WEIGHT = { refTime: 672214000n, proofSize: 11036n };
 
   function create(lib, cfg) {
@@ -226,7 +225,7 @@
     }
 
     return {
-      XCM_ABI, ERC20_ABI, WRAPPER_ABI, WETH_ABI, DOT_EVM_RATIO,
+      XCM_ABI, ERC20_ABI, WETH_ABI, DOT_EVM_RATIO,
       isH160, evmTwin, h160OfAccount, astarEvmAccount, toAccountId, validSS58, ss58, hubAccountOf, isMapped,
       localMessage, reserveToParaMessage, weigh, resolveRecipient, routeFor, assetsFor, build, destinationFee,
       isEthereumAddress

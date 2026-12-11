@@ -454,7 +454,7 @@
         <details><summary>Can I deposit DOT from an exchange straight to my MetaMask address?</summary><p>Yes. Exchanges only support Polkadot (SS58) addresses, so use the "Asset Hub deposit address" shown under your EVM wallet. Funds sent there show up in MetaMask on Polkadot Hub.</p></details>
         <details><summary>Why can't I bridge ASTR to Polkadot Hub?</summary><p>ASTR is not registered as a foreign asset on Polkadot Asset Hub yet, so Asset Hub cannot hold it. Registration has to be proposed by Astar over XCM. As soon as it exists it becomes one line in <code>portal-config.js</code>.</p></details>
         <details><summary>Why did I receive slightly less than I sent?</summary><p>Cross-chain transfers pay execution on the destination in the asset itself: about 0.0001 DOT on Astar, about 0.0008 DOT on Asset Hub, a fraction of a cent for USDt/USDC. Same-chain moves between Asset Hub and Hub EVM have no destination fee.</p></details>
-        <details><summary>Where do I trade after bridging?</summary><p>Swap and Pools on this site serve BNB Chain and Arbitrum V2. They do not trade Polkadot Hub assets. After a transfer to Polkadot Hub EVM lands in your wallet, this page can wrap DOT to WDOT and USDT to SoneVibe USDT.</p></details>
+        <details><summary>Where do I trade after bridging?</summary><p>Swap and Pools on this site serve BNB Chain and Arbitrum V2. They do not trade Polkadot Hub assets. After a DOT transfer to Polkadot Hub EVM lands in your wallet, this page can wrap DOT to WDOT.</p></details>
       </div>
     </section>
 
