@@ -5,7 +5,7 @@
   <title>SoneVibe Portal | Bridge DOT, USDt & USDC across Polkadot Hub, Astar and Ethereum</title>
   <link rel="canonical" href="https://sonevibe.github.io/Lending/portal.html">
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="robots" content="noindex, nofollow">
+  <meta name="robots" content="index, follow">
   <meta name="description" content="SoneVibe Portal: move DOT, USDt, USDC and Snowbridge assets between Polkadot Asset Hub, Polkadot Hub EVM and Astar in one click. Routes to Ethereum included.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="SoneVibe Portal">
@@ -32,10 +32,11 @@
 
     /* nav */
     .pt-nav { position: sticky; top: 0; z-index: 60; backdrop-filter: blur(14px); background: rgba(7,8,15,.8); border-bottom: 1px solid var(--line); }
-    .pt-nav .pt-wrap { display: flex; align-items: center; gap: 20px; height: 64px; }
+    .pt-nav .pt-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; max-width: 1480px; height: auto; min-height: 64px; padding-top: 8px; padding-bottom: 8px; }
     .pt-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem; color: #fff; }
     .pt-brand small { font-weight: 700; font-size: .72rem; padding: 3px 8px; border-radius: 6px; color: #fff; background: linear-gradient(135deg, rgba(230,0,122,.35), rgba(0,224,255,.25)); border: 1px solid var(--line2); }
-    .pt-links { display: flex; gap: 22px; margin-left: auto; font-size: .9rem; color: var(--text-muted); }
+    .pt-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-left: auto; justify-content: flex-end; font-size: .84rem; color: var(--text-muted); min-width: 0; }
+    .pt-links a { white-space: nowrap; }
     .pt-links a:hover, .pt-links a.on { color: #fff; }
     .pt-conn { display: flex; gap: 8px; }
     .pt-wbtn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 11px; font-weight: 700; font-size: .85rem; cursor: pointer; white-space: nowrap; border: 1px solid var(--line2); background: rgba(255,255,255,.04); color: #fff; transition: border-color .15s, background .15s; }
@@ -335,7 +336,7 @@
         SoneVibe <small>Portal</small>
       </a>
       <div class="pt-links">
-        <a href="swap.html">Swap</a><a href="pools.html">Pools</a><a class="on" href="portal.html" aria-current="page">Portal</a><a href="analytics.html">Analytics</a><a href="docs.html">Docs</a>
+        <a href="swap.html">Swap</a><a href="pools.html">Pools</a><a href="v3.html">DEX V3 · BNB</a><a href="v3-base.html">DEX V3 · Base</a><a href="v3-soneium.html">DEX V3 · Soneium</a><a href="v3-astar.html">DEX V3 · Astar</a><a href="v3-polkadot.html">DEX V3 · Polkadot</a><a class="on" href="portal.html" aria-current="page">Portal</a><a href="analytics.html">Analytics</a><a href="docs.html">Docs</a>
       </div>
       <div class="pt-conn">
         <button class="pt-wbtn" id="btnSub" type="button" aria-haspopup="dialog" aria-expanded="false"><span class="lbl">Polkadot wallet</span></button>

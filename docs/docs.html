@@ -31,10 +31,11 @@
 
     /* nav */
     .dc-nav { position: sticky; top: 0; z-index: 50; backdrop-filter: blur(14px); background: rgba(7,8,15,.78); border-bottom: 1px solid var(--line); }
-    .dc-nav .dc-wrap { display: flex; align-items: center; gap: 20px; height: 64px; }
+    .dc-nav .dc-wrap { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 16px; max-width: 1480px; height: auto; min-height: 64px; padding-top: 8px; padding-bottom: 8px; }
     .dc-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem; color: #fff; }
     .dc-brand small { font-weight: 600; font-size: .75rem; color: var(--text-muted); padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; }
-    .dc-links { display: flex; gap: 22px; margin-left: auto; font-size: .9rem; color: var(--text-muted); }
+    .dc-links { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-left: auto; font-size: .84rem; color: var(--text-muted); justify-content: flex-end; }
+    .dc-links a { white-space: nowrap; }
     .dc-links a:hover { color: #fff; }
     .dc-btn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 11px; font-weight: 700; font-size: .9rem; background: linear-gradient(135deg, #00e0ff, #2d6cdf); color: #051018; white-space: nowrap; }
     .dc-menu { display: none; margin-left: auto; font: inherit; font-weight: 600; font-size: .85rem; color: #fff; background: rgba(255,255,255,.05); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
@@ -150,7 +151,7 @@
         SoneVibe <small>Docs</small>
       </a>
       <div class="dc-links">
-        <a href="swap.html">Swap</a><a href="pools.html">Pools</a><a href="v3.html">DEX V3 · BNB</a><a href="v3-base.html">DEX V3 · Base</a><a href="analytics.html">Analytics</a><a href="docs.html" aria-current="page" style="color:#fff">Docs</a>
+        <a href="swap.html">Swap</a><a href="pools.html">Pools</a><a href="v3.html">DEX V3 · BNB</a><a href="v3-base.html">DEX V3 · Base</a><a href="v3-soneium.html">DEX V3 · Soneium</a><a href="v3-astar.html">DEX V3 · Astar</a><a href="v3-polkadot.html">DEX V3 · Polkadot</a><a href="portal.html">Portal</a><a href="analytics.html">Analytics</a><a href="docs.html" aria-current="page" style="color:#fff">Docs</a>
       </div>
       <button class="dc-menu" id="tocToggle" type="button" aria-expanded="false" aria-controls="side">Contents</button>
       <a class="dc-btn" href="swap.html">Launch App</a>
@@ -276,7 +277,7 @@ APY     = (1 + APR / 365)^365 − 1</pre>
       <!-- ============ DEX V3 ============ -->
       <section class="dc-sec" id="dex-v3">
         <h2>SoneVibe DEX V3 <a class="anchor" href="#dex-v3" aria-label="Link to SoneVibe DEX V3">#</a></h2>
-        <p><a href="v3.html">SoneVibe DEX V3</a> is the concentrated-liquidity DEX on BNB Chain. It runs next to the original SoneVibe DEX (V2): same wallet, separate pools. <a href="v3-base.html">SoneVibe V3 on Base</a> has a separate factory, WETH/USDC pair selection and on-chain fee tiers. An enabled tier does not imply a funded pool. Use it to swap, or to provide liquidity in a price range you choose.</p>
+        <p><a href="v3.html">SoneVibe DEX V3</a> is the concentrated-liquidity DEX on BNB Chain. It runs next to the original SoneVibe DEX (V2): same wallet, separate pools. <a href="v3-base.html">SoneVibe V3 on Base</a>, <a href="v3-soneium.html">Soneium</a>, <a href="v3-astar.html">Astar</a>, and <a href="v3-polkadot.html">Polkadot Hub</a> each have a separate factory and on-chain fee tiers. An enabled tier does not imply a funded pool. <a href="portal.html">SoneVibe Portal</a> moves DOT, USDt, and USDC across Polkadot Hub, Astar, and Ethereum. Use V3 to swap, or to provide liquidity in a price range you choose.</p>
         <h3>Concentrated liquidity</h3>
         <p>In V2 your liquidity is spread over every possible price. In V3 you pick a <b>minimum and maximum price</b>. Your tokens only work while the pool price is inside that range, so the same amount of capital earns more fees — as long as the price stays in range.</p>
         <div class="dc-table-wrap"><table class="dc-table">

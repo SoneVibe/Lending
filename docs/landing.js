@@ -313,6 +313,9 @@
   const V3_SOURCES = [
     { chainId: 56, factory: V3.factory, name: 'BNB V3', url: 'data/v3-stats.json' },
     { chainId: 8453, factory: '0xCe4a761e8673928E40F9C573777590b7d7e2212D', name: 'Base V3', url: 'data/v3-stats-base.json' },
+    { chainId: 1868, factory: '0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc', name: 'Soneium V3', url: 'data/v3-stats-soneium.json' },
+    { chainId: 592, factory: '0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E', name: 'Astar V3', url: 'data/v3-stats-astar.json' },
+    { chainId: 420420419, factory: '0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949', name: 'Polkadot Hub V3', url: 'data/v3-stats-polkadot-hub.json' },
   ];
   async function loadV3Stats({ chainId, factory, url }) {
     const ctl = new AbortController();
@@ -328,9 +331,12 @@
         && t && ['tvlUsd', 'volume24hUsd', 'fees24hUsd', 'lpFees24hUsd', 'feeApr'].every((k) => finiteOrNull(t[k]))
         && Array.isArray(j.pools) && j.pools.every((p) => p && isAddr(p.address) && finiteOrNull(p.tvlUsd) && finiteOrNull(p.feeApr)
           && p.volume24h && finiteOrNull(p.volume24h.usd) && p.fees24h && finiteOrNull(p.fees24h.usd) && Number.isInteger(p.swaps24h));
-      state.v3Stats[chainId] = ok
-        ? { status: 'ok', updatedAt: at, totals: t, pools: Object.fromEntries(j.pools.map((p) => [p.address.toLowerCase(), p])) }
-        : { status: 'invalid' };
+      // A 404 is caught below. A valid snapshot with no pools is omitted so it cannot change other networks' totals.
+      state.v3Stats[chainId] = !ok
+        ? { status: 'invalid' }
+        : j.pools.length === 0
+          ? { status: 'empty' }
+          : { status: 'ok', updatedAt: at, totals: t, pools: Object.fromEntries(j.pools.map((p) => [p.address.toLowerCase(), p])) };
     } catch (e) {
       state.v3Stats[chainId] = { status: 'missing' };
     } finally {
@@ -542,12 +548,13 @@
           ? r.v3Tvl != null ? ` (V3 ${fmtUsd(r.v3Tvl)})` : ' (V3 unavailable)' : '',
       };
     });
-    const v3 = (field, sources = V3_SOURCES) => sources.map(({ chainId, name }) => {
+    const v3 = (field, sources = V3_SOURCES) => sources.flatMap(({ chainId, name }) => {
       const s = state.v3Stats[chainId];
+      if (s?.status === 'empty') return [];
       const fresh = v3StatsFresh(s);
-      return { name, value: fresh ? s.totals[field] : null,
+      return [{ name, value: fresh ? s.totals[field] : null,
         active: fresh && field === 'swaps24h' ? Object.values(s.pools).filter((p) => p.swaps24h > 0).length : undefined,
-        note: !s ? 'loading' : !fresh && s.status === 'ok' ? 'out of date' : 'unavailable' };
+        note: !s ? 'loading' : !fresh && s.status === 'ok' ? 'out of date' : 'unavailable' }];
     });
     function total(id, format, sources) {
       const known = (s) => Number.isFinite(s.value) && s.value >= 0 && (format !== fmtInt || Number.isSafeInteger(s.value));
@@ -561,8 +568,8 @@
       }
       setStat(id, value, labels.join(' · '));
     }
-    // BNB V3 TVL is already in its live chain result; only Base adds snapshot TVL.
-    total('stTvl', fmtUsd, [...v2('tvl'), ...v3('tvlUsd', [V3_SOURCES[1]])]);
+    // BNB V3 TVL is already in its live chain result. Every other network adds snapshot TVL once.
+    total('stTvl', fmtUsd, [...v2('tvl'), ...v3('tvlUsd', V3_SOURCES.filter((s) => s.chainId !== 56))]);
     total('stPairs', fmtInt, [...v2('pairCount'), ...v3('pools')]);
     total('stVol', fmtUsd, [...v2('vol24h', true), ...v3('volume24hUsd')]);
     total('stSwaps', fmtInt, [...v2('txs', true), ...v3('swaps24h')]);

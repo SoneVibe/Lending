@@ -2,8 +2,12 @@
   "name": "SoneVibe",
   "v3Deployments": [
     { "chainId": 56, "network": "BNB Chain", "app": "https://sonevibe.github.io/Lending/v3.html", "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json" },
-    { "chainId": 8453, "network": "Base", "app": "https://sonevibe.github.io/Lending/v3-base.html", "manifest": "https://sonevibe.github.io/Lending/deployments/base.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-base" }
+    { "chainId": 8453, "network": "Base", "app": "https://sonevibe.github.io/Lending/v3-base.html", "manifest": "https://sonevibe.github.io/Lending/deployments/base.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-base" },
+    { "chainId": 1868, "network": "Soneium", "app": "https://sonevibe.github.io/Lending/v3-soneium.html", "manifest": "https://sonevibe.github.io/Lending/deployments/soneium.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-soneium.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-soneium" },
+    { "chainId": 592, "network": "Astar", "app": "https://sonevibe.github.io/Lending/v3-astar.html", "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-astar" },
+    { "chainId": 420420419, "network": "Polkadot Hub", "app": "https://sonevibe.github.io/Lending/v3-polkadot.html", "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-polkadot" }
   ],
+  "portal": "https://sonevibe.github.io/Lending/portal.html",
   "description": "SoneVibe main chain is BNB Chain (chain ID 56). Arbitrum One (chain ID 42161) also runs the DEX. Yields and APR are variable, not guaranteed.",
   "poolsFeed": "https://sonevibe.github.io/Lending/pools.json",
   "addLiquidityExample": "https://sonevibe.github.io/Lending/examples/add-liquidity-viem.md",

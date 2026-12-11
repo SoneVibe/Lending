@@ -52,7 +52,28 @@ SoneVibe V3 on Base (8453; V3 only):
 - Contracts and token addresses: https://sonevibe.github.io/Lending/deployments/base.json
 - Indexed pools, active fee tiers, block and time: https://sonevibe.github.io/Lending/data/v3-stats-base.json
 - Analytics: https://sonevibe.github.io/Lending/analytics.html#v3-base
-Keep each stats feed paired with its chain ID and factory. Home 24h volume and swaps include available V2 and fresh V3 sources; its 7d cards cover V3 on BNB and Base only. Analytics separates the networks.
+Keep each stats feed paired with its chain ID and factory. Home 24h volume and swaps include available V2 and fresh V3 sources; its 7d cards cover V3 on BNB, Base, Soneium, Astar, and Polkadot Hub. A snapshot that is missing or has no pools is left out. Analytics separates the networks.
+
+SoneVibe V3 on Soneium (1868; V3 only):
+- App: https://sonevibe.github.io/Lending/v3-soneium.html
+- Contracts and token addresses: https://sonevibe.github.io/Lending/deployments/soneium.json
+- Indexed pools, active fee tiers, block and time: https://sonevibe.github.io/Lending/data/v3-stats-soneium.json
+- Analytics: https://sonevibe.github.io/Lending/analytics.html#v3-soneium
+
+SoneVibe V3 on Astar (592; V3 only). This is separate from the V2 deployment retired on Nov 23, 2026:
+- App: https://sonevibe.github.io/Lending/v3-astar.html
+- Contracts and token addresses: https://sonevibe.github.io/Lending/deployments/astar.json
+- Indexed pools, active fee tiers, block and time: https://sonevibe.github.io/Lending/data/v3-stats-astar.json
+- Analytics: https://sonevibe.github.io/Lending/analytics.html#v3-astar
+
+SoneVibe V3 on Polkadot Hub (420420419; V3 only). This is separate from the V2 deployment retired on Nov 23, 2026:
+- App: https://sonevibe.github.io/Lending/v3-polkadot.html
+- Contracts and token addresses: https://sonevibe.github.io/Lending/deployments/polkadot-hub.json
+- Indexed pools, active fee tiers, block and time: https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json
+- Analytics: https://sonevibe.github.io/Lending/analytics.html#v3-polkadot
+
+SoneVibe Portal (bridge DOT, USDt, and USDC across Polkadot Hub, Astar, and Ethereum):
+- App: https://sonevibe.github.io/Lending/portal.html
 
 Arbitrum One (chain ID 42161):
 Public RPC: https://arb1.arbitrum.io/rpc
