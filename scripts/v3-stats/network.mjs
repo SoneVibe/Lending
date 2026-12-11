@@ -1,6 +1,6 @@
 // One process indexes one network. Preserve the legacy BNB defaults and files.
-// Base and Astar use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
-// Soneium and Polkadot Hub stay pre-deploy until factory and deployBlock are filled in.
+// Base, Soneium, and Astar use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
+// Polkadot Hub stays pre-deploy until factory and deployBlock are filled in.
 // Polkadot Hub has no wrapped-native address yet. WETH9 / precompile confirmation is still open.
 
 const BNB_RPCS = [
@@ -26,6 +26,11 @@ export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 export const BASE_USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"; // Base standard bridge, 6 decimals
 export const BASE_STABLES = [BASE_USDC, BASE_USDT];
 export const BASE_WETH = "0x4200000000000000000000000000000000000006";
+
+// Soneium docs (docs.soneium.org): bridged USDC and USDT. Not the Base or BNB addresses.
+const SONEIUM_USDC = "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369"; // Bridged USDC (USDC.e), 6 decimals
+const SONEIUM_USDT = "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35"; // Tether USD, 6 decimals
+const SONEIUM_WETH = "0x4200000000000000000000000000000000000006"; // OP Stack WETH9 predeploy
 
 // Astar stables checked with eth_call on https://evm.astar.network (symbol, name, decimals, totalSupply).
 // Not the Base or BNB addresses. DAI and BUSD are on Astar but are not anchors.
@@ -61,18 +66,21 @@ export const NETWORKS = {
   },
   soneium: {
     chainId: 1868,
-    factory: "",
-    deployBlock: null,
+    factory: "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+    deployBlock: 31935876,
     suffix: "-soneium",
-    deployed: false,
+    deployed: true,
+    valuation: "stable-anchor",
+    stables: [SONEIUM_USDC, SONEIUM_USDT],
     rpcs: [
-      "https://rpc.soneium.org/",
-      "https://soneium.drpc.org",
-      "https://soneium-rpc.publicnode.com"
+      "https://rpc.soneium.org",
+      "https://soneium-rpc.publicnode.com",
+      // drpc's free plan rejects eth_getLogs ranges over 100 blocks, so it stays last.
+      "https://soneium.drpc.org"
     ],
     logRange: 900,
     step: 100_000,
-    wrappedNative: "0x4200000000000000000000000000000000000006",
+    wrappedNative: SONEIUM_WETH,
     nativeCurrencyLabel: "ETH",
   },
   astar: {

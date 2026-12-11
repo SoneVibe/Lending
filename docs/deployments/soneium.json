@@ -1,33 +1,82 @@
 {
   "name": "SoneVibe V3",
-  "status": "pre-deploy",
   "chainId": 1868,
   "network": "Soneium",
   "explorer": "https://soneium.blockscout.com",
-  "rpcUrls": ["https://rpc.soneium.org/"],
-  "contracts": {
-    "UniswapV3Factory": "",
-    "SwapRouter": "",
-    "NonfungiblePositionManager": "",
-    "QuoterV2": "",
-    "NonfungibleTokenPositionDescriptor": "",
-    "NFTDescriptor": "",
-    "WETH9": ""
+  "rpcUrls": [
+    "https://rpc.soneium.org",
+    "https://soneium-rpc.publicnode.com",
+    "https://soneium.drpc.org"
+  ],
+  "source": {
+    "core": "Uniswap/v3-core v1.0.0 (e3589b192d0be27e100cd0daaf6c97204fdb1899), unmodified",
+    "periphery": "Uniswap/v3-periphery v1.3.0 (80f26c86c57b8a5e4b913f42844d4c8bd274d058), unmodified",
+    "path": "contracts/v3",
+    "compiler": "solc 0.7.6+commit.7338295f, evmVersion istanbul, bytecodeHash none",
+    "bytecodeCheck": "Six successful CREATE receipts on Soneium (chainId 1868), each from 0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE, with the contract address, block, and transaction hash in this file. Runtime code is present at each address. Factory owner() is that deployer. feeAmountTickSpacing is 10, 60, and 200 for tiers 500, 3000, and 10000. NonfungibleTokenPositionDescriptor.nativeCurrencyLabelBytes() is 0x4554480000000000000000000000000000000000000000000000000000000000. Checked with eth_getTransactionReceipt, eth_getCode, and eth_call on https://rpc.soneium.org."
   },
-  "factoryOwner": "",
-  "deployBlock": null,
-  "deploymentTransactions": {},
+  "contracts": {
+    "UniswapV3Factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+    "SwapRouter": "0x3fCd65F764DC49A4f479399045E1adb65A2854B8",
+    "NonfungiblePositionManager": "0x360087272Bd341fD161a9057adAfae10A1d1a011",
+    "QuoterV2": "0x7a5c92Ed3022D9e9cb7a3A18e4427496F4cC15b5",
+    "NonfungibleTokenPositionDescriptor": "0x6Eb893864992B256e9a5e11E0c90A310A85EB74f",
+    "NFTDescriptor": "0x451B3A97F1B8f2F6B3f16B7F4a76F003b3866dcc",
+    "WETH9": "0x4200000000000000000000000000000000000006"
+  },
+  "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+  "deployBlock": 31935876,
+  "deploymentTransactions": {
+    "UniswapV3Factory": "0x8577d0c746511f88b39dc440568adcf8e502c1329d154686a5f01d26511b1255",
+    "SwapRouter": "0x94d48c6a18edf3a646c3dbc89e3504bf21a644e03e200385e3ef666ffafbdf23",
+    "NFTDescriptor": "0xc33bdae923d3704f3715f91f31e1e5b0ab17ff1f4a92f27fc0bb9844df2e44f4",
+    "NonfungibleTokenPositionDescriptor": "0xde020b4b71c7891212e2ec3891ecfe330b58ae5b609fab1dec218e64d059d9cb",
+    "NonfungiblePositionManager": "0x02076be9be485512820ac66154ec3349688d04b4b284b1e2c83dc364279a275c",
+    "QuoterV2": "0x35f0dd3496c8b0adc894ebc71fd6c822e48cdd8aa0a62d8c9ff8a0aa5683a087"
+  },
   "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
   "nativeCurrencyLabel": "ETH",
-  "nativeCurrencyLabelBytes": "0x4554480000000000000000000000000000000000000000000000000000000000",
   "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
-  "wrappedNative": {
-    "symbol": "WETH",
-    "address": "0x4200000000000000000000000000000000000006",
-    "decimals": 18
-  },
+  "feeTiers": [
+    { "fee": 500, "tickSpacing": 10 },
+    { "fee": 3000, "tickSpacing": 60 },
+    { "fee": 10000, "tickSpacing": 200 }
+  ],
   "pools": [],
-  "tokens": [],
-  "stats": "",
-  "note": "Pre-deploy template. Contract addresses and deployBlock are empty until Soneium V3 is deployed. Do not index stats or display TVL, volume, or APR from this file. The position descriptor label is ETH. WETH is the OP-stack predeploy."
+  "tokens": [
+    {
+      "chainId": 1868,
+      "symbol": "WETH",
+      "name": "Wrapped Ether",
+      "address": "0x4200000000000000000000000000000000000006",
+      "decimals": 18,
+      "logoURI": "icons/weth.svg"
+    },
+    {
+      "chainId": 1868,
+      "symbol": "USDC.e",
+      "name": "Bridged USDC (Soneium)",
+      "address": "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369",
+      "decimals": 6,
+      "logoURI": "icons/usdc.e.svg"
+    },
+    {
+      "chainId": 1868,
+      "symbol": "USDT",
+      "name": "Tether USD",
+      "address": "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35",
+      "decimals": 6,
+      "logoURI": "icons/usdt.svg"
+    }
+  ],
+  "stats": "data/v3-stats-soneium.json",
+  "abi": {
+    "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+    "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+    "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+    "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+    "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+    "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+  },
+  "note": "The feeTiers and pools lists describe deployment-time state. Read feeAmountTickSpacing and getPool on the Soneium factory for current availability. The Soneium stats feed discovers subsequent pools and FeeAmountEnabled events. The pool init code hash comes from the shared v3-core build. The position descriptor label is ETH. WETH9 is the OP Stack predeploy."
 }

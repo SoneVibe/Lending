@@ -23,6 +23,19 @@ stablecoin side once (input only for USDC/USDT), and USD fees use the actual poo
 are valued for TVL from active pools anchored to USDC or USDT, never a BNB price. When
 no pools exist TVL and swap totals are zero and fee APR is null.
 
+## Soneium (1868)
+
+Run `V3_STATS_NETWORK=soneium node index.mjs` from this directory. Soneium has its own
+`v3-stats-soneium.yml` workflow with the same job shape as Base `v3-stats-base.yml`:
+hourly cron backup plus a ~45 minute self-relaunch chain (`workflow_dispatch`),
+optional `V3_STATS_SONEIUM_RPCS` repository secret, `checkpoint-soneium.json`, and
+`docs/data/v3-stats-soneium.json`. The scanner starts at factory block `31935876`.
+Confirmed `PoolCreated` and `FeeAmountEnabled` logs discover new pools and tiers.
+TVL is anchored to Soneium bridged USDC (`0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369`, USDC.e, 6 decimals)
+and USDT (`0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35`, 6 decimals), each treated as $1.
+WETH is the OP Stack predeploy `0x4200000000000000000000000000000000000006`.
+Those stablecoin addresses are not the Base or BNB lists. When no pools exist, TVL and swap totals are zero and fee APR is null.
+
 ## Astar (592)
 
 Run `V3_STATS_NETWORK=astar node index.mjs` from this directory. Astar has its own
@@ -39,11 +52,11 @@ cBridge USDT (`0x3795C36e7D12A8c252A20C5a7B455f7c57b60283`, 6 decimals), and Sta
 WASTR is canonical `0x37795FdD8C165CaB4D6c05771D564d80439CD093`.
 Those stablecoin addresses are not the Base or BNB lists. When no pools exist, TVL and swap totals are zero and fee APR is null.
 
-## Soneium and Polkadot Hub (pre-deploy)
+## Polkadot Hub (pre-deploy)
 
-`V3_STATS_NETWORK=soneium` or `polkadot-hub` selects that network's RPC list, checkpoint, and output file (`checkpoint-soneium.json` and `docs/data/v3-stats-soneium.json`, and the same shape for `polkadot-hub`). The default block step is 100000, the same cap the Base workflow sets, and the log window default is 900, the same cap Base uses in code. Factory address and deploy block are empty, so `node index.mjs` prints a pre-deploy line and exits 0 without writing a stats file.
+`V3_STATS_NETWORK=polkadot-hub` selects that network's RPC list, checkpoint, and output file (`checkpoint-polkadot-hub.json` and `docs/data/v3-stats-polkadot-hub.json`). The default block step is 100000, the same cap the Base workflow sets, and the log window default is 900, the same cap Base uses in code. Factory address and deploy block are empty, so `node index.mjs` prints a pre-deploy line and exits 0 without writing a stats file.
 
-The matching workflows (`v3-stats-soneium.yml`, `v3-stats-polkadot-hub.yml`) are `workflow_dispatch` only. They have no cron and no self-relaunch. Leave them that way until each network's factory address and deploy block are filled in `network.mjs`. Polkadot Hub's wrapped native is blank: its WETH9 / precompile address is pending confirmation, and the deployer does not offer that chain. These networks do not reuse BNB, Base, or Astar stablecoin valuation; a scan stays refused until that valuation is configured, so the job cannot publish an invented TVL.
+`v3-stats-polkadot-hub.yml` is `workflow_dispatch` only. It has no cron and no self-relaunch. Leave it that way until the factory address and deploy block are filled in `network.mjs`. Polkadot Hub's wrapped native is blank: its WETH9 / precompile address is pending confirmation, and the deployer does not offer that chain. This network does not reuse BNB, Base, Soneium, or Astar stablecoin valuation; a scan stays refused until that valuation is configured, so the job cannot publish an invented TVL.
 
 ## Run locally
 
