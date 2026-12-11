@@ -9,3 +9,10 @@ body.v3-astar-page .v3-banner.v3-soon {
   border-color: rgba(124, 58, 237, .45);
   background: rgba(124, 58, 237, .14);
 }
+
+/* Origin names such as "Tether USD (Polkadot Asset Hub XC-20)" stay fully visible. */
+body.v3-astar-page .v3-token-meta > span {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+}

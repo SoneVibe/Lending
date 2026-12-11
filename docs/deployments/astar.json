@@ -51,8 +51,16 @@
     {
       "chainId": 592,
       "symbol": "USDC",
-      "name": "USD Coin",
+      "name": "USD Coin (cBridge)",
       "address": "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98",
+      "decimals": 6,
+      "logoURI": "icons/usdc.svg"
+    },
+    {
+      "chainId": 592,
+      "symbol": "USDC",
+      "name": "USD Coin (Polkadot Asset Hub XC-20)",
+      "address": "0xffFFFfff000000000000000000000001000007C1",
       "decimals": 6,
       "logoURI": "icons/usdc.svg"
     },
@@ -67,10 +75,26 @@
     {
       "chainId": 592,
       "symbol": "USDT",
-      "name": "Tether USD",
+      "name": "Tether USD (Polkadot Asset Hub XC-20)",
       "address": "0xfFFfffFF000000000000000000000001000007C0",
       "decimals": 6,
       "logoURI": "icons/usdt.svg"
+    },
+    {
+      "chainId": 592,
+      "symbol": "WETH",
+      "name": "Wrapped Ether (cBridge)",
+      "address": "0x81ECac0D6Be0550A00FF064a4f9dd2400585FE9c",
+      "decimals": 18,
+      "logoURI": "icons/weth.svg"
+    },
+    {
+      "chainId": 592,
+      "symbol": "DOT",
+      "name": "Polkadot (XC-20)",
+      "address": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
+      "decimals": 10,
+      "logoURI": "icons/polkadot.svg"
     }
   ],
   "stats": "data/v3-stats-astar.json",
@@ -82,5 +106,5 @@
     "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
     "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
   },
-  "note": "The feeTiers and pools lists describe deployment-time state. Read feeAmountTickSpacing and getPool on the Astar factory for current availability. The Astar stats feed discovers subsequent pools and FeeAmountEnabled events. The pool init code hash comes from the shared v3-core build. The position descriptor label is ASTR (nativeCurrencyLabelBytes 0x4153545200000000000000000000000000000000000000000000000000000000). WETH9 is canonical WASTR, not the old ArthSwap WASTR. USDC and cBridge USDT are the Celer bridged ERC-20s. The other USDT is the Statemint XC20. Creation blocks: Factory 15857659, SwapRouter 15857664, NFTDescriptor 15857671, NonfungibleTokenPositionDescriptor 15857683, NonfungiblePositionManager 15857690, QuoterV2 15857696."
+  "note": "The feeTiers and pools lists describe deployment-time state. Read feeAmountTickSpacing and getPool on the Astar factory for current availability. The Astar stats feed discovers subsequent pools and FeeAmountEnabled events. The pool init code hash comes from the shared v3-core build. The position descriptor label is ASTR (nativeCurrencyLabelBytes 0x4153545200000000000000000000000000000000000000000000000000000000). WETH9 is canonical WASTR, not the old ArthSwap WASTR. cBridge USDC, cBridge USDT, and cBridge WETH are the Celer bridged ERC-20s. The other USDT and the other USDC (0xffFFFfff000000000000000000000001000007C1) are Polkadot Asset Hub XC-20s. DOT is the official Astar XC-20 Polkadot precompile (asset id 340282366920938463463374607431768211455, 10 decimals). Creation blocks: Factory 15857659, SwapRouter 15857664, NFTDescriptor 15857671, NonfungibleTokenPositionDescriptor 15857683, NonfungiblePositionManager 15857690, QuoterV2 15857696."
 }
