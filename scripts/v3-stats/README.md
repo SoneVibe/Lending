@@ -52,11 +52,37 @@ cBridge USDT (`0x3795C36e7D12A8c252A20C5a7B455f7c57b60283`, 6 decimals), and Sta
 WASTR is canonical `0x37795FdD8C165CaB4D6c05771D564d80439CD093`.
 Those stablecoin addresses are not the Base or BNB lists. When no pools exist, TVL and swap totals are zero and fee APR is null.
 
-## Polkadot Hub (pre-deploy)
+## Polkadot Hub (420420419)
 
-`V3_STATS_NETWORK=polkadot-hub` selects that network's RPC list, checkpoint, and output file (`checkpoint-polkadot-hub.json` and `docs/data/v3-stats-polkadot-hub.json`). The default block step is 100000, the same cap the Base workflow sets, and the log window default is 900, the same cap Base uses in code. Factory address and deploy block are empty, so `node index.mjs` prints a pre-deploy line and exits 0 without writing a stats file.
+Run `V3_STATS_NETWORK=polkadot-hub node index.mjs` from this directory. Polkadot Hub has its own
+`v3-stats-polkadot-hub.yml` workflow with the same job shape as Base `v3-stats-base.yml`:
+hourly cron backup plus a ~45 minute self-relaunch chain (`workflow_dispatch`),
+optional `V3_STATS_POLKADOT_HUB_RPCS` repository secret, `checkpoint-polkadot-hub.json`, and
+`docs/data/v3-stats-polkadot-hub.json`. The scanner starts at factory block `24275693`.
+The cron minute is 5, staggered from BNB (41), Base (17), Astar (29), and Soneium (53).
 
-`v3-stats-polkadot-hub.yml` is `workflow_dispatch` only. It has no cron and no self-relaunch. Leave it that way until the factory address and deploy block are filled in `network.mjs`. Polkadot Hub's wrapped native is blank: its WETH9 / precompile address is pending confirmation, and the deployer does not offer that chain. This network does not reuse BNB, Base, Soneium, or Astar stablecoin valuation; a scan stays refused until that valuation is configured, so the job cannot publish an invented TVL.
+Confirmed `PoolCreated` and `FeeAmountEnabled` logs discover pools and tiers that were
+opened by a normal Ethereum transaction. Substrate `Revive.call` emits no `eth_getLogs`,
+so those calls are invisible to a log-only scan. After the log scan, the indexer calls
+`factory.getPool(tokenA, tokenB, fee)` for every pair among the tokens in
+`docs/deployments/polkadot-hub.json` (and the stable anchors and WDOT) at fee tiers
+500, 3000, and 10000, and it also reads any pool listed in that file. TVL, in-range
+liquidity, and the spot still come from `balanceOf`, `slot0`, and `liquidity` at the
+snapshot block. They are not summed from transfer events.
+
+On 2026-12-11 both `https://eth-rpc.polkadot.io` and `https://blockscout.polkadot.io/api/eth-rpc`
+accepted `eth_getLogs` spans of 1,000,000 blocks (factory address filter). The log window
+stays 10000, inside that cap, and `V3_STATS_STEP` stays 100000. Each chunk is kept only
+when those two endpoints agree.
+
+TVL is anchored to Asset Hub native ERC-20 precompiles checked with `symbol()`, `name()`,
+`decimals()`, and `totalSupply()` on `https://eth-rpc.polkadot.io`:
+USDt (`0x000007c000000000000000000000000001200000`, asset 1984, Tether USD, 6 decimals)
+and USDC (`0x0000053900000000000000000000000001200000`, asset 1337, USD Coin, 6 decimals),
+each treated as $1. WDOT is `0xaf905e66038EcE89e03D843B35a11D262053B630` (Wrapped DOT, 18 decimals).
+Those stablecoin addresses are not the Base, BNB, Soneium, or Astar lists. When no pools exist, TVL and swap totals are zero and fee APR is null.
+
+WDOT emits `Transfer` from `0x0000000000000000000000000000000000000000` to the user alongside `Deposit`, and `Transfer` from the user to that zero address alongside `Withdrawal`. That pair is one mint or one burn. The indexer keeps the zero-address `Transfer` and drops the matching `Deposit` or `Withdrawal`. It does not add either event on top of `balanceOf`, and it does not add them to volume. Volume still comes only from pool `Swap` logs.
 
 ## Run locally
 

@@ -1,33 +1,78 @@
 {
   "name": "SoneVibe V3",
-  "status": "pre-deploy",
   "chainId": 420420419,
   "network": "Polkadot Hub",
   "explorer": "https://blockscout.polkadot.io",
-  "rpcUrls": ["https://eth-rpc.polkadot.io/"],
-  "contracts": {
-    "UniswapV3Factory": "",
-    "SwapRouter": "",
-    "NonfungiblePositionManager": "",
-    "QuoterV2": "",
-    "NonfungibleTokenPositionDescriptor": "",
-    "NFTDescriptor": "",
-    "WETH9": ""
+  "rpcUrls": ["https://eth-rpc.polkadot.io"],
+  "source": {
+    "core": "Uniswap/v3-core v1.0.0 (e3589b192d0be27e100cd0daaf6c97204fdb1899), unmodified",
+    "periphery": "Uniswap/v3-periphery v1.3.0 (80f26c86c57b8a5e4b913f42844d4c8bd274d058), unmodified",
+    "path": "contracts/v3",
+    "compiler": "solc 0.7.6+commit.7338295f, evmVersion istanbul, bytecodeHash none",
+    "bytecodeCheck": "Six successful CREATE receipts on Polkadot Hub (chainId 420420419), each from 0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE. UniswapV3Factory block 24275693 tx 0x5cd5e2511d707195d47a24689047e27f5c2e7749be6e76866b05953776e2c4ef. SwapRouter block 24275699 tx 0xbc77a006c5374562b4962b506a8746dc1f50024eee6c976af3b96414f82ee675. NFTDescriptor block 24275707 tx 0x0d7b71ae0482a3cb9a961d27b3db1d6eae22b6b82a7b5786bc1ee573237f2a8f. NonfungibleTokenPositionDescriptor block 24275714 tx 0x44744f9d773af9840b9e1c8df1300da46887fafb58ead17cda21db71c9991c9a. NonfungiblePositionManager block 24275722 tx 0x56d9dda4c27b1ad8fc9d3315e0edb3da0a22637dc7974b71ecfc5f9ac7fcae77. QuoterV2 block 24275730 tx 0xe159ac65d6f5ed0e92cd67798f5ecde812ec59828410baee68307fb062007d6c. Runtime code is present at each address. Factory owner() is that deployer. feeAmountTickSpacing is 10, 60, and 200 for tiers 500, 3000, and 10000. NonfungibleTokenPositionDescriptor.nativeCurrencyLabelBytes() is 0x444f540000000000000000000000000000000000000000000000000000000000. SwapRouter, NonfungiblePositionManager, and QuoterV2 WETH9() are WDOT 0xaf905e66038EcE89e03D843B35a11D262053B630. WDOT symbol() is WDOT, name() is Wrapped DOT, decimals() is 18, and the runtime keccak256 is 0x7b89c60dc2917a55af4499bf906826594d914a3c4bedaee042ae49960a414aa1. Checked with eth_getTransactionReceipt, eth_getCode, and eth_call on https://eth-rpc.polkadot.io."
   },
-  "factoryOwner": "",
-  "deployBlock": null,
-  "deploymentTransactions": {},
+  "contracts": {
+    "UniswapV3Factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+    "SwapRouter": "0x6F835FDC5629Ff3Bc79E9E7de13D014eA7F7Cb4B",
+    "NonfungiblePositionManager": "0xD07e6a8fE9b5c5355d29C1D32427728Bff019df9",
+    "QuoterV2": "0x02caF2C6bedF15970Fbab828B696D5C804d442dE",
+    "NonfungibleTokenPositionDescriptor": "0x3fc792024874eD7244856D839659864de869d013",
+    "NFTDescriptor": "0xD3CD24385B035090c8e27aCdd056d7480d242e0c",
+    "WETH9": "0xaf905e66038EcE89e03D843B35a11D262053B630"
+  },
+  "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+  "deployBlock": 24275693,
+  "deploymentTransactions": {
+    "UniswapV3Factory": "0x5cd5e2511d707195d47a24689047e27f5c2e7749be6e76866b05953776e2c4ef",
+    "SwapRouter": "0xbc77a006c5374562b4962b506a8746dc1f50024eee6c976af3b96414f82ee675",
+    "NFTDescriptor": "0x0d7b71ae0482a3cb9a961d27b3db1d6eae22b6b82a7b5786bc1ee573237f2a8f",
+    "NonfungibleTokenPositionDescriptor": "0x44744f9d773af9840b9e1c8df1300da46887fafb58ead17cda21db71c9991c9a",
+    "NonfungiblePositionManager": "0x56d9dda4c27b1ad8fc9d3315e0edb3da0a22637dc7974b71ecfc5f9ac7fcae77",
+    "QuoterV2": "0xe159ac65d6f5ed0e92cd67798f5ecde812ec59828410baee68307fb062007d6c"
+  },
   "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
   "nativeCurrencyLabel": "DOT",
-  "nativeCurrencyLabelBytes": "",
   "nativeCurrency": { "name": "Polkadot", "symbol": "DOT", "decimals": 18 },
-  "wrappedNative": {
-    "symbol": "",
-    "address": "",
-    "decimals": null
-  },
+  "feeTiers": [
+    { "fee": 500, "tickSpacing": 10 },
+    { "fee": 3000, "tickSpacing": 60 },
+    { "fee": 10000, "tickSpacing": 200 }
+  ],
   "pools": [],
-  "tokens": [],
-  "stats": "",
-  "note": "Disabled placeholder. Polkadot Hub is not in the V3 deployer. WETH9 / precompile address is pending confirmation, so this file does not name a wrapped-native token. Contract addresses and deployBlock are empty. Do not index stats or display TVL, volume, or APR from this file."
+  "tokens": [
+    {
+      "chainId": 420420419,
+      "symbol": "WDOT",
+      "name": "Wrapped DOT",
+      "address": "0xaf905e66038EcE89e03D843B35a11D262053B630",
+      "decimals": 18,
+      "logoURI": "icons/wdot.svg"
+    },
+    {
+      "chainId": 420420419,
+      "symbol": "USDt",
+      "name": "Tether USD",
+      "address": "0x000007c000000000000000000000000001200000",
+      "decimals": 6,
+      "logoURI": "icons/usdt.svg"
+    },
+    {
+      "chainId": 420420419,
+      "symbol": "USDC",
+      "name": "USD Coin",
+      "address": "0x0000053900000000000000000000000001200000",
+      "decimals": 6,
+      "logoURI": "icons/usdc.svg"
+    }
+  ],
+  "stats": "data/v3-stats-polkadot-hub.json",
+  "abi": {
+    "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+    "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+    "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+    "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+    "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+    "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+  },
+  "note": "The feeTiers and pools lists describe deployment-time state. Read feeAmountTickSpacing and getPool on the Polkadot Hub factory for current availability. The Polkadot Hub stats feed discovers subsequent pools from PoolCreated logs and from factory.getPool, because Substrate Revive.call emits no eth_getLogs. The pool init code hash comes from the shared v3-core build. The position descriptor label is DOT (nativeCurrencyLabelBytes 0x444f540000000000000000000000000000000000000000000000000000000000). WETH9 is WDOT 0xaf905e66038EcE89e03D843B35a11D262053B630 (Wrapped DOT, 18 decimals, runtime keccak256 0x7b89c60dc2917a55af4499bf906826594d914a3c4bedaee042ae49960a414aa1). USDt (asset 1984) and USDC (asset 1337) are Asset Hub native ERC-20 precompiles. symbol(), name(), decimals(), and totalSupply() were read on https://eth-rpc.polkadot.io: USDt is Tether USD with 6 decimals, USDC is USD Coin with 6 decimals, and both totalSupply() values were non-zero. WDOT emits Transfer from 0x0 to the user alongside Deposit, and Transfer from the user to 0x0 alongside Withdrawal. Those are one mint or one burn. Creation blocks: Factory 24275693, SwapRouter 24275699, NFTDescriptor 24275707, NonfungibleTokenPositionDescriptor 24275714, NonfungiblePositionManager 24275722, QuoterV2 24275730."
 }

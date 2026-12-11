@@ -293,16 +293,20 @@ test("only Polkadot Hub and Paseo are accepted", async () => {
   }
 });
 
-test("the repository Polkadot Hub manifest and workflow stay disabled", () => {
+test("the reviewed Polkadot Hub manifest and workflow are active", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, "docs/deployments/polkadot-hub.json"), "utf8"));
   const workflow = fs.readFileSync(path.join(root, ".github/workflows/v3-stats-polkadot-hub.yml"), "utf8");
-  assert.equal(manifest.contracts.WETH9, "");
-  assert.equal(manifest.contracts.UniswapV3Factory, "");
-  assert.equal(manifest.deployBlock, null);
-  assert.equal(manifest.status, "pre-deploy");
-  assert.equal(JSON.stringify(manifest).toLowerCase().includes(MAINNET_WETH.toLowerCase()), false);
+  assert.equal(manifest.contracts.WETH9, MAINNET_WETH);
+  assert.equal(manifest.contracts.UniswapV3Factory, "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949");
+  assert.equal(manifest.deployBlock, 24275693);
+  assert.equal(manifest.chainId, 420420419);
+  assert.equal(manifest.status, undefined);
+  assert.equal(manifest.nativeCurrencyLabel, "DOT");
   assert.match(workflow, /workflow_dispatch:/);
-  assert.equal(/^\s*schedule:/m.test(workflow), false);
+  assert.match(workflow, /^\s*schedule:/m);
+  assert.match(workflow, /cron: "5 \* \* \* \*"/);
+  assert.match(workflow, /sleep 2700/);
+  assert.match(workflow, /group: v3-stats-polkadot-hub/);
   assert.equal(workflow.toLowerCase().includes(MAINNET_WETH.toLowerCase()), false);
 });
 
