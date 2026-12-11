@@ -1,0 +1,67 @@
+name: v3-stats-astar
+
+# Manual rebuild of docs/data/v3-stats-astar.json once Astar V3 is deployed.
+# workflow_dispatch only: no cron and no self-relaunch, so nothing runs before
+# factory and deployBlock are set in scripts/v3-stats/network.mjs.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: v3-stats-astar
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+
+      - name: Set up Node
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: scripts/v3-stats/package-lock.json
+
+      - name: Install
+        working-directory: scripts/v3-stats
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test indexer
+        working-directory: scripts/v3-stats
+        run: npm test
+
+      # Exits 0 without writing stats while factory and deployBlock are empty.
+      - name: Build stats
+        id: stats
+        working-directory: scripts/v3-stats
+        env:
+          V3_STATS_NETWORK: astar
+          V3_STATS_RPCS: ${{ secrets.V3_STATS_ASTAR_RPCS }}
+          V3_STATS_STEP: 100000
+        run: node index.mjs
+
+      - name: Commit
+        if: steps.stats.outputs.commit == 'true'
+        run: |
+          git add -- docs/data/v3-stats-astar.json scripts/v3-stats/checkpoint-astar.json
+          if git diff --cached --quiet; then
+            echo "No change."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(v3-stats): update Astar stats"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main || exit 1
+            git push origin HEAD:main && exit 0
+          done
+          exit 1

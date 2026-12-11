@@ -1,0 +1,33 @@
+{
+  "name": "SoneVibe V3",
+  "status": "pre-deploy",
+  "chainId": 592,
+  "network": "Astar",
+  "explorer": "https://astar.blockscout.com",
+  "rpcUrls": ["https://evm.astar.network"],
+  "contracts": {
+    "UniswapV3Factory": "",
+    "SwapRouter": "",
+    "NonfungiblePositionManager": "",
+    "QuoterV2": "",
+    "NonfungibleTokenPositionDescriptor": "",
+    "NFTDescriptor": "",
+    "WETH9": ""
+  },
+  "factoryOwner": "",
+  "deployBlock": null,
+  "deploymentTransactions": {},
+  "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+  "nativeCurrencyLabel": "ASTR",
+  "nativeCurrencyLabelBytes": "0x4153545200000000000000000000000000000000000000000000000000000000",
+  "nativeCurrency": { "name": "Astar", "symbol": "ASTR", "decimals": 18 },
+  "wrappedNative": {
+    "symbol": "WASTR",
+    "address": "0x37795FdD8C165CaB4D6c05771D564d80439CD093",
+    "decimals": 18
+  },
+  "pools": [],
+  "tokens": [],
+  "stats": "",
+  "note": "Pre-deploy template. Contract addresses and deployBlock are empty until Astar V3 is deployed. Do not index stats or display TVL, volume, or APR from this file. The position descriptor label is ASTR. wrappedNative is canonical WASTR, not the old ArthSwap WASTR."
+}

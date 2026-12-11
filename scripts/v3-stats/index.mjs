@@ -12,13 +12,14 @@
 // block, so a partial backfill never replaces it.
 //
 // Env:
-//   V3_STATS_RPCS        comma-separated BNB Chain RPC URLs (two or more; rotated for calls)
-//   V3_STATS_OUT         output path (default: ../../docs/data/v3-stats.json)
+//   V3_STATS_NETWORK     bnb (default) or base. soneium, astar, and polkadot-hub exit before scanning.
+//   V3_STATS_RPCS        comma-separated RPC URLs for that network (two or more; rotated for calls)
+//   V3_STATS_OUT         output path (default: docs/data/v3-stats.json, or the network suffix)
 //   V3_STATS_STATE       checkpoint path (default: ./checkpoint.json)
 //   V3_STATS_LOG_RANGE   max blocks per eth_getLogs call (default: 5000)
 //   V3_STATS_TO_BLOCK    snapshot block (default: head minus 3 confirmations)
 //   V3_STATS_BLOCK_HASH  required hash of that block, when set
-//   V3_STATS_STEP        max new blocks in one run (default: 5000000)
+//   V3_STATS_STEP        max new blocks in one run (default: 5000000 on BNB and Base, 100000 on the pre-deploy networks)
 //   GITHUB_OUTPUT        when set, "commit=true" is appended after a checkpoint is saved
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync } from "node:fs";
@@ -26,7 +27,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Interface, formatUnits, getAddress, id as topicId } from "ethers";
 import { CHAIN_ID, FACTORY, DEPLOY as FACTORY_DEPLOY_BLOCK, OVERLAP, emptyState, loadCheckpoint, rewind, saveCheckpoint, foldAggregates } from "./checkpoint.mjs";
-import { IS_BASE, BASE_STABLES, BASE_WETH } from "./network.mjs";
+import { IS_BASE, BASE_STABLES, BASE_WETH, NETWORKS, NETWORK_ID, DEPLOYED, FILE_SUFFIX, DEFAULT_RPCS, DEFAULT_LOG_RANGE, DEFAULT_STEP, VERIFY_CHAIN_ID } from "./network.mjs";
 export { FACTORY, FACTORY_DEPLOY_BLOCK };
 import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken } from "./volume.mjs";
 
@@ -35,22 +36,6 @@ const SCHEMA_VERSION = 1;
 // Block of the factory deployment tx 0x2f5d63de…7c89 (OwnerChanged + FeeAmountEnabled logs).
 const WBNB = "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c";
 const PCS_V2_FACTORY = "0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73";
-const DEFAULT_RPCS = IS_BASE ? [
-  "https://base-rpc.publicnode.com",
-  "https://base.gateway.tenderly.co",
-  "https://mainnet.base.org",
-  "https://base.drpc.org"
-] : [
-  "https://bsc.publicnode.com",
-  "https://bsc-rpc.publicnode.com",
-  "https://bsc-dataseed.bnbchain.org",
-  "https://bsc-dataseed1.defibit.io",
-  "https://bsc-dataseed1.ninicoin.io",
-  // Keyless confirmers for eth_getLogs. No API key in the URL.
-  "https://bsc.rpc.sentio.xyz",
-  "https://bsc.api.pocket.network",
-  "https://bsc.mytokenpocket.vip"
-];
 const WINDOW_SECONDS = 24 * 3600;
 const WINDOW_7D_SECONDS = 7 * 24 * 3600;
 const CONFIRMATIONS = 3;
@@ -58,16 +43,21 @@ const REFRESH_SECONDS = 55 * 60;
 
 const RPCS = [...new Set((process.env.V3_STATS_RPCS || DEFAULT_RPCS.join(","))
   .split(",").map((s) => s.trim()).filter(Boolean))];
-const suffix = IS_BASE ? "-base" : "";
-const OUT = resolve(process.env.V3_STATS_OUT || resolve(HERE, `../../docs/data/v3-stats${suffix}.json`));
-const STATE = resolve(process.env.V3_STATS_STATE || resolve(HERE, `checkpoint${suffix}.json`));
-const other = IS_BASE ? "" : "-base";
+const ownOut = resolve(HERE, `../../docs/data/v3-stats${FILE_SUFFIX}.json`);
+const ownState = resolve(HERE, `checkpoint${FILE_SUFFIX}.json`);
+const OUT = resolve(process.env.V3_STATS_OUT || ownOut);
+const STATE = resolve(process.env.V3_STATS_STATE || ownState);
+const protectedFiles = new Set();
+for (const item of Object.values(NETWORKS)) {
+  protectedFiles.add(resolve(HERE, `../../docs/data/v3-stats${item.suffix}.json`));
+  protectedFiles.add(resolve(HERE, `checkpoint${item.suffix}.json`));
+}
 for (const file of [OUT, STATE]) {
-  if ([resolve(HERE, `../../docs/data/v3-stats${other}.json`), resolve(HERE, `checkpoint${other}.json`)].includes(file)) {
+  if (protectedFiles.has(file) && file !== ownOut && file !== ownState) {
     throw new Error("Refusing to write the other network's files");
   }
 }
-const MAX_RANGE = Math.max(50, Number(process.env.V3_STATS_LOG_RANGE) || (IS_BASE ? 900 : 5000));
+const MAX_RANGE = Math.max(50, Number(process.env.V3_STATS_LOG_RANGE) || DEFAULT_LOG_RANGE);
 const MAX_CHUNK_ATTEMPTS = 8;
 
 function integerEnv(name, fallback, min, max) {
@@ -161,7 +151,7 @@ function rateLimitDelayMs(attempt) {
 // `minHead`: skip an endpoint whose head is behind the block we need, so a lagging
 // node can never return an empty (wrong) log page.
 async function rpcAt(url, method, params, minHead) {
-  if (IS_BASE && !verifiedNetworks.has(url)) {
+  if (VERIFY_CHAIN_ID && !verifiedNetworks.has(url)) {
     if (Number(BigInt(await rpcOnce(url, "eth_chainId", []))) !== CHAIN_ID) throw new Error("Wrong network at " + endpointHost(url));
     verifiedNetworks.add(url);
   }
@@ -239,7 +229,7 @@ function sameLogKeys(a, b) {
 function logPairs() {
   if (RPCS.length < 2) throw new Error("eth_getLogs needs two distinct RPC endpoints");
   const weak = (url) => {
-    if (IS_BASE) return false;
+    if (NETWORK_ID !== "bnb") return false;
     const family = endpointFamily(url);
     return family === "publicnode" || family === "dataseed";
   };
@@ -587,6 +577,13 @@ function pricedUsd(base, pricedCount) {
 }
 
 async function main() {
+  if (!DEPLOYED || typeof FACTORY !== "string" || !FACTORY || !Number.isSafeInteger(FACTORY_DEPLOY_BLOCK)) {
+    throw new Error(NETWORK_ID + " is pre-deploy. Factory address and deployBlock are empty, so this run does not scan.");
+  }
+  // BNB and Base keep their existing valuation. Other networks must not reuse it.
+  if (NETWORK_ID !== "bnb" && NETWORK_ID !== "base") {
+    throw new Error(NETWORK_ID + " has no stablecoin valuation configured. Refusing to write stats.");
+  }
   if (STATE === OUT) throw new Error("Checkpoint and public output must be different files");
   const chainId = Number(BigInt(await rpc("eth_chainId", [])));
   if (chainId !== CHAIN_ID) throw new Error("Wrong chain: " + chainId);
@@ -594,7 +591,7 @@ async function main() {
   const safeHead = head - CONFIRMATIONS;
   if (safeHead < FACTORY_DEPLOY_BLOCK) throw new Error("Chain head is before the factory deployment");
   const target = integerEnv("V3_STATS_TO_BLOCK", safeHead, FACTORY_DEPLOY_BLOCK, head);
-  const step = integerEnv("V3_STATS_STEP", 5_000_000, OVERLAP + 1, 10_000_000);
+  const step = integerEnv("V3_STATS_STEP", DEFAULT_STEP, OVERLAP + 1, 10_000_000);
 
   let loaded = loadCheckpoint(STATE);
   if (loaded.rebuilt) console.log("Full rebuild from block", FACTORY_DEPLOY_BLOCK, "(" + loaded.reason + ")");
@@ -1184,6 +1181,10 @@ if (isDirectRun) {
   selfCheckDaily7d();
   if (process.argv.includes("--self-check")) {
     console.log("daily7d self-check ok");
+    process.exit(0);
+  }
+  if (!DEPLOYED) {
+    console.log("v3-stats: " + NETWORK_ID + " is pre-deploy (factory and deployBlock are empty). No scan and no output.");
     process.exit(0);
   }
   const started = Date.now();

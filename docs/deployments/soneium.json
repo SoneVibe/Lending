@@ -1,0 +1,33 @@
+{
+  "name": "SoneVibe V3",
+  "status": "pre-deploy",
+  "chainId": 1868,
+  "network": "Soneium",
+  "explorer": "https://soneium.blockscout.com",
+  "rpcUrls": ["https://rpc.soneium.org/"],
+  "contracts": {
+    "UniswapV3Factory": "",
+    "SwapRouter": "",
+    "NonfungiblePositionManager": "",
+    "QuoterV2": "",
+    "NonfungibleTokenPositionDescriptor": "",
+    "NFTDescriptor": "",
+    "WETH9": ""
+  },
+  "factoryOwner": "",
+  "deployBlock": null,
+  "deploymentTransactions": {},
+  "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+  "nativeCurrencyLabel": "ETH",
+  "nativeCurrencyLabelBytes": "0x4554480000000000000000000000000000000000000000000000000000000000",
+  "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+  "wrappedNative": {
+    "symbol": "WETH",
+    "address": "0x4200000000000000000000000000000000000006",
+    "decimals": 18
+  },
+  "pools": [],
+  "tokens": [],
+  "stats": "",
+  "note": "Pre-deploy template. Contract addresses and deployBlock are empty until Soneium V3 is deployed. Do not index stats or display TVL, volume, or APR from this file. The position descriptor label is ETH. WETH is the OP-stack predeploy."
+}

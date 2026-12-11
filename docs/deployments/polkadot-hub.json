@@ -1,0 +1,33 @@
+{
+  "name": "SoneVibe V3",
+  "status": "pre-deploy",
+  "chainId": 420420419,
+  "network": "Polkadot Hub",
+  "explorer": "https://blockscout.polkadot.io",
+  "rpcUrls": ["https://eth-rpc.polkadot.io/"],
+  "contracts": {
+    "UniswapV3Factory": "",
+    "SwapRouter": "",
+    "NonfungiblePositionManager": "",
+    "QuoterV2": "",
+    "NonfungibleTokenPositionDescriptor": "",
+    "NFTDescriptor": "",
+    "WETH9": ""
+  },
+  "factoryOwner": "",
+  "deployBlock": null,
+  "deploymentTransactions": {},
+  "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+  "nativeCurrencyLabel": "DOT",
+  "nativeCurrencyLabelBytes": "",
+  "nativeCurrency": { "name": "Polkadot", "symbol": "DOT", "decimals": 18 },
+  "wrappedNative": {
+    "symbol": "",
+    "address": "",
+    "decimals": null
+  },
+  "pools": [],
+  "tokens": [],
+  "stats": "",
+  "note": "Disabled placeholder. Polkadot Hub is not in the V3 deployer. WETH9 / precompile address is pending confirmation, so this file does not name a wrapped-native token. Contract addresses and deployBlock are empty. Do not index stats or display TVL, volume, or APR from this file."
+}
