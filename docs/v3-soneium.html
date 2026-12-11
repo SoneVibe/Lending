@@ -6,7 +6,7 @@
   <meta name="description" content="Swap tokens and provide concentrated liquidity on SoneVibe DEX V3, on Soneium. Swaps require active pool liquidity. Exact-amount approvals. Fees are variable, not guaranteed.">
   <link rel="canonical" href="https://sonevibe.github.io/Lending/v3-soneium.html">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow">
+  <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#07080f">
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="website">
@@ -178,8 +178,8 @@
       </section>
 
       <div id="deployBanner" class="v3-banner v3-soon" role="status">
-        <strong>Soneium V3 is not deployed yet.</strong>
-        <span> Swap, liquidity, and position actions stay off until the contracts are published. No on-chain data is loaded.</span>
+        <strong>Checking Soneium deployment…</strong>
+        <span> Actions require verified contracts.</span>
       </div>
       <div id="chainBanner" class="v3-banner" role="status" hidden>
         <strong>Wrong network.</strong>
@@ -252,7 +252,7 @@
 
           <div class="v3-section-label"><span id="feeLabel">Fee tier</span><span class="v3-note v3-m0" id="feeChosen"></span></div>
           <div class="v3-fees" id="feeRow" role="group" aria-label="Fee tier"></div>
-          <p class="v3-note" id="feeHint">Auto compares every enabled fee tier and two-hop routes through WETH or USDC.e, and picks the best on-chain quote.</p>
+          <p class="v3-note" id="feeHint">Auto compares every enabled fee tier and two-hop routes through WETH, USDC.e, or USDT, and picks the best on-chain quote.</p>
 
           <div class="swap-details" id="swapDetails">
             <div class="detail-row"><span>Price impact</span><span id="impactDisplay">—</span></div>
@@ -269,7 +269,7 @@
           </div>
           <div id="impactWarn" class="v3-alert warn" role="alert" hidden></div>
 
-          <button type="button" id="btnSwapAction" class="btn-primary-pro" disabled>Not deployed yet</button>
+          <button type="button" id="btnSwapAction" class="btn-primary-pro" disabled>Checking Soneium contracts…</button>
           <div id="swapStatus" class="action-status" role="status" aria-live="polite"></div>
         </div>
       </section>
@@ -425,7 +425,7 @@
           </div>
           <p class="v3-note">Trading fees earned by a position are variable, not guaranteed.</p>
 
-          <button type="button" id="btnMint" class="btn-primary-pro" disabled>Not deployed yet</button>
+          <button type="button" id="btnMint" class="btn-primary-pro" disabled>Checking Soneium contracts…</button>
           <div id="mintStatus" class="action-status" role="status" aria-live="polite"></div>
         </div>
       </section>
@@ -435,17 +435,17 @@
         <div class="v3-protocol-grid">
           <div class="v3-protocol-item">
             <span class="v3-protocol-label">Contracts</span>
-            <strong id="statVerified">Not deployed</strong>
-            <span class="v3-protocol-sub" id="statVerifiedSub">Soneium V3 contracts are not published yet. No on-chain calls are made.</span>
+            <strong id="statVerified">Checking…</strong>
+            <span class="v3-protocol-sub" id="statVerifiedSub">Checking contract code on Soneium.</span>
           </div>
           <div class="v3-protocol-item">
             <span class="v3-protocol-label">Enabled fee tiers</span>
-            <strong id="statTiers">—</strong>
-            <span class="v3-protocol-sub">Shown after the Soneium factory is deployed.</span>
+            <strong id="statTiers">Checking…</strong>
+            <span class="v3-protocol-sub">Read from the Soneium factory.</span>
           </div>
           <div class="v3-protocol-item">
             <span class="v3-protocol-label">ETH price source</span>
-            <span class="v3-protocol-sub" id="statPriceSub">Requires an active WETH/USDC.e pool.</span>
+            <span class="v3-protocol-sub" id="statPriceSub">Requires an active WETH/USDC.e or WETH/USDT pool.</span>
           </div>
         </div>
         <details class="v3-protocol-contracts">

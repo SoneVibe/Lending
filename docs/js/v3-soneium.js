@@ -53,6 +53,7 @@
   // WETH is the Soneium wrapped ETH predeploy. USDC.e is Bridged USDC (Soneium), 6 decimals.
   const WETH_ADDRESS = "0x4200000000000000000000000000000000000006";
   const USDCE_ADDRESS = "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369";
+  const USDT_ADDRESS = "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35";
   // Reference pool for the overview price card. The pool address itself is read from the factory.
   const REFERENCE_PAIR = {
     tokenA: USDCE_ADDRESS,
@@ -1337,8 +1338,36 @@
     return null;
   }
 
-  // Reads deployments/soneium.json. Chain, RPC and explorer stay the constants above.
-  // A file whose chainId is not 1868 is ignored so this page cannot point at another chain.
+  function httpsUrl(value) {
+    if (typeof value !== "string") return "";
+    const text = value.trim();
+    if (!text.startsWith("https://") || text.length > 200 || /[\s\\]/.test(text)) return "";
+    try {
+      const url = new URL(text);
+      if (url.protocol !== "https:" || url.username || url.password || !url.hostname) return "";
+      if (url.pathname === "/" && !url.search && !url.hash) return url.origin;
+      return url.href;
+    } catch (error) {
+      return "";
+    }
+  }
+
+  // Copies RPC and explorer from deployments/soneium.json. Chain id stays 1868.
+  function applyManifestEndpoints(deployment) {
+    const urls = [];
+    (Array.isArray(deployment.rpcUrls) ? deployment.rpcUrls : []).forEach((value) => {
+      const url = httpsUrl(value);
+      if (url && urls.indexOf(url) === -1) urls.push(url);
+    });
+    if (urls.length) V3_CONFIG.rpcUrls = urls;
+    const explorer = httpsUrl(deployment.explorer);
+    if (explorer) V3_CONFIG.explorer = explorer.replace(/\/$/, "");
+    if (deployment.network === "Soneium") V3_CONFIG.chainName = "Soneium";
+  }
+
+  // Reads deployments/soneium.json. A file whose chainId is not 1868 is ignored
+  // so this page cannot point at another chain. Contracts, tokens, stats, RPC,
+  // and explorer come from that file. Missing contract addresses stay closed.
   async function loadDeployment() {
     const response = await fetch("deployments/soneium.json", { cache: "no-cache" });
     if (!response.ok) throw new Error("Soneium deployment file did not load.");
@@ -1348,6 +1377,7 @@
       state.deployment = null;
       throw new Error("Expected a Soneium deployment (chain ID 1868).");
     }
+    applyManifestEndpoints(state.deployment);
     const contracts = state.deployment.contracts || {};
     ADDRESS_KEYS.forEach((key) => {
       V3_CONFIG[key] = configuredAddress(contracts[key]);
@@ -1361,12 +1391,14 @@
     const stables = [];
     const routes = [];
     const wrapped = deploymentTokenByAddress(WETH_ADDRESS);
-    const usdce = deploymentTokenByAddress(USDCE_ADDRESS);
     if (wrapped && Number(wrapped.decimals) === 18) routes.push(ethers.getAddress(wrapped.address));
-    if (usdce && Number(usdce.decimals) === 6) {
-      stables.push(normalizeAddress(usdce.address));
-      routes.push(ethers.getAddress(usdce.address));
-    }
+    [USDCE_ADDRESS, USDT_ADDRESS].forEach((address) => {
+      const token = deploymentTokenByAddress(address);
+      if (!token || Number(token.decimals) !== 6) return;
+      const checksum = ethers.getAddress(token.address);
+      stables.push(normalizeAddress(checksum));
+      routes.push(checksum);
+    });
     STABLE_ADDRESSES = stables;
     ROUTE_BASES = routes;
     STATS_URL = safeStatsPath(state.deployment.stats);
@@ -1452,7 +1484,7 @@
     image.onerror = () => { image.src = "icons/token.svg"; };
   }
 
-  const COMMON_TOKENS = [null, WETH_ADDRESS, USDCE_ADDRESS];
+  const COMMON_TOKENS = [null, WETH_ADDRESS, USDCE_ADDRESS, USDT_ADDRESS];
 
   function tokenKey(token) {
     return token.native ? "eth" : token.address.toLowerCase();
@@ -6057,7 +6089,7 @@
     state.overviewPool = null;
     value.textContent = "—";
     showPriceChip();
-    sub.textContent = "No price available from a liquid Soneium WETH/USDC.e pool.";
+    sub.textContent = "No price available from a liquid Soneium WETH/USDC.e or WETH/USDT pool.";
   }
 
   function bind() {
