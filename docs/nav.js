@@ -4,7 +4,9 @@
 (function () {
   const SITE_LINKS = [
     ['index.html', 'Home'], ['swap.html', 'Swap'], ['pools.html', 'Pools'], ['v3.html', 'DEX V3 · BNB'],
-    ['v3-base.html', 'DEX V3 · Base'], ['analytics.html', 'Analytics'], ['docs.html', 'Docs'],
+    ['v3-base.html', 'DEX V3 · Base'], ['v3-soneium.html', 'DEX V3 · Soneium'],
+    ['v3-astar.html', 'DEX V3 · Astar'], ['v3-polkadot.html', 'DEX V3 · Polkadot'],
+    ['portal.html', 'Portal'], ['analytics.html', 'Analytics'], ['docs.html', 'Docs'],
   ];
   const SITE_MORE = [];
   const here = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
@@ -18,12 +20,25 @@
       v3.textContent = 'DEX V3 · BNB';
       v3.setAttribute('aria-label', 'SoneVibe DEX V3 on BNB Chain');
     }
-    if (v3 && !sidebar.querySelector('a[href="v3-base.html"]')) {
-      const base = document.createElement('a');
-      base.className = 'nav-link';
-      base.href = 'v3-base.html';
-      base.textContent = 'DEX V3 · Base';
-      v3.after(base);
+    const extra = [
+      ['v3-base.html', 'DEX V3 · Base'],
+      ['v3-soneium.html', 'DEX V3 · Soneium'],
+      ['v3-astar.html', 'DEX V3 · Astar'],
+      ['v3-polkadot.html', 'DEX V3 · Polkadot'],
+      ['portal.html', 'Portal'],
+    ];
+    if (v3) {
+      let anchor = v3;
+      extra.forEach(([href, label]) => {
+        const found = sidebar.querySelector('a[href="' + href + '"]');
+        if (found) { anchor = found; return; }
+        const link = document.createElement('a');
+        link.className = 'nav-link';
+        link.href = href;
+        link.textContent = label;
+        anchor.after(link);
+        anchor = link;
+      });
     }
 
     const more = sidebar.querySelector('details.nav-more');

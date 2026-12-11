@@ -7,10 +7,23 @@ const script = readFileSync(new URL('../docs/landing.js', import.meta.url), 'utf
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const start = 1_800_000_000;
 const addr = '0x0000000000000000000000000000000000000001';
-const urls = { 56: 'data/v3-stats.json', 8453: 'data/v3-stats-base.json' };
+const factories = {
+  56: '0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0',
+  8453: '0xce4a761e8673928e40f9c573777590b7d7e2212d',
+  1868: '0x4f93440a790c7356715a99bfe6482e4c22cdf1bc',
+  592: '0xb9bfe0b79c1f4f3d2aca857b47270292bd827e8e',
+  420420419: '0xb9d946bf202ed69cfbb2a23faf80f10c05a79949',
+};
+const urls = {
+  56: 'data/v3-stats.json',
+  8453: 'data/v3-stats-base.json',
+  1868: 'data/v3-stats-soneium.json',
+  592: 'data/v3-stats-astar.json',
+  420420419: 'data/v3-stats-polkadot-hub.json',
+};
 
 function snapshot(chainId, n) {
-  return { chainId, factory: chainId === 56 ? '0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0' : '0xce4a761e8673928e40f9c573777590b7d7e2212d',
+  return { chainId, factory: factories[chainId],
     schemaVersion: 1, updatedAt: start, totals: { pools: 1, tvlUsd: n * 10, fees24hUsd: n,
       volume24hUsd: n * 2, swaps24h: n, volume7dUsd: n * 12, swaps7d: n * 6 },
     pools: [{ address: addr, swaps24h: n, volume24h: { usd: n * 2 }, fees24h: { usd: n } }] };
@@ -108,6 +121,32 @@ test('partial and null metrics, honest zero and chain/factory isolation without 
   assert.equal(h.val('stSwaps'), '0');
   assert.equal(h.val('stVol'), '$0');
   assert.match(h.sub('stVol'), /Base V3 unavailable/);
+});
+
+test('a 404 or a snapshot with no pools leaves BNB and Base totals unchanged', async () => {
+  const h = home({ 56: cached('56', 130, 2), 42161: cached('42161', 40, 1) });
+  const bnb = snapshot(56, 5), base = snapshot(8453, 7);
+  h.files[urls[56]] = bnb;
+  h.files[urls[8453]] = base;
+  const empty = snapshot(1868, 9);
+  empty.pools = [];
+  empty.totals.pools = 0;
+  h.files[urls[1868]] = empty;
+  const wrong = snapshot(8453, 4);
+  h.files[urls[592]] = wrong;
+  await h.boot();
+  const values = () => ['stTvl', 'stVol', 'stSwaps', 'stPairs', 'stVol7d', 'stSwaps7d'].map(h.val);
+  assert.deepEqual(values(), ['$240.00', '$33.00', '15', '4', '$144.00', '72']);
+  assert.doesNotMatch(h.sub('stVol'), /Soneium/);
+  assert.match(h.sub('stVol'), /Astar V3 unavailable/);
+  assert.match(h.sub('stVol'), /Polkadot Hub V3 unavailable/);
+  h.files[urls[1868]] = snapshot(1868, 3);
+  h.files[urls[420420419]] = snapshot(420420419, 1);
+  await h.refresh();
+  assert.deepEqual(values(), ['$280.00', '$41.00', '19', '6', '$192.00', '96']);
+  assert.match(h.sub('stTvl'), /Soneium V3 \$30\.00/);
+  assert.match(h.sub('stTvl'), /Polkadot Hub V3 \$10\.00/);
+  assert.doesNotMatch(h.sub('stTvl'), /BNB V3 \$50\.00/);
 });
 
 test('the checked-in BNB snapshot still supplies the BNB-only breakdown', async () => {

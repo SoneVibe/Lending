@@ -151,7 +151,7 @@
       .sv-empty::before { display: none; }
     }
 
-    .pl-version-wrap { width: 100%; max-width: 500px; margin: 0 auto; box-sizing: border-box; }
+    .pl-version-wrap { width: 100%; max-width: 720px; margin: 0 auto; box-sizing: border-box; }
     .pl-version {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; border-radius: 16px;
       background: #0b0c15; border: 1px solid rgba(255,255,255,.07);
@@ -170,7 +170,8 @@
     #plV2Panel, #svV3Panel { display: flex; flex-direction: column; gap: 30px; min-width: 0; }
     #plV2Panel[hidden], #svV3Panel[hidden] { display: none !important; }
     @media (max-width: 600px) {
-      .pl-version button { flex-direction: column; gap: 0; }
+      .pl-version { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pl-version button { flex-direction: column; gap: 0; min-width: 0; }
     }
 
     /* V3 analytics only. Selectors stay under #svV3Panel so V2 is unchanged. */
@@ -562,6 +563,9 @@
           <button type="button" id="plV2" role="tab" aria-selected="false" aria-controls="plV2Panel" tabindex="-1">V2 <span>Classic · full range</span></button>
           <button type="button" id="plV3" class="active" role="tab" aria-selected="true" aria-controls="svV3Panel" tabindex="0">V3 <span>BNB Chain</span></button>
           <button type="button" id="plV3Base" role="tab" aria-selected="false" aria-controls="svV3Panel" tabindex="-1">V3 <span>Base</span></button>
+          <button type="button" id="plV3Soneium" role="tab" aria-selected="false" aria-controls="svV3Panel" tabindex="-1">V3 <span>Soneium</span></button>
+          <button type="button" id="plV3Astar" role="tab" aria-selected="false" aria-controls="svV3Panel" tabindex="-1">V3 <span>Astar</span></button>
+          <button type="button" id="plV3Polkadot" role="tab" aria-selected="false" aria-controls="svV3Panel" tabindex="-1">V3 <span>Polkadot Hub</span></button>
         </div>
       </div>
 

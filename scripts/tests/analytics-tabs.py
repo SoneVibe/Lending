@@ -62,6 +62,8 @@ with sync_playwright() as pw:
     expect(el("svV3PoolsBody").locator("tr").first.locator("a").first).to_have_attribute(
         "href", "https://bscscan.com/address/" + bnb["pools"][0]["address"])
     assert "networks.json" not in requests and "data/v3-stats-base.json" not in requests
+    for extra in ("data/v3-stats-soneium.json", "data/v3-stats-astar.json", "data/v3-stats-polkadot-hub.json"):
+        assert extra not in requests
 
     def base_tab():
         expect(el("plV3Base")).to_have_attribute("aria-selected", "true")
@@ -91,14 +93,16 @@ with sync_playwright() as pw:
     expect(el("plV3")).to_have_attribute("aria-selected", "true")
     el("plV3").focus()
     page.keyboard.press("End")
-    base_tab()
-    expect(el("plV3Base")).to_be_focused()
+    expect(el("plV3Polkadot")).to_be_focused()
+    expect(el("plV3Polkadot")).to_have_attribute("aria-selected", "true")
+    expect(el("svV3Status")).to_contain_text("Polkadot Hub V3 stats unavailable")
+    expect(el("svV3Totals")).to_be_hidden()
     page.keyboard.press("ArrowRight")
     expect(el("plV2Panel")).to_be_visible()
     expect(el("networkSelect")).to_have_value("56")
     assert "v=2" in page.url
     page.keyboard.press("ArrowLeft")
-    base_tab()
+    expect(el("plV3Polkadot")).to_be_focused()
     page.keyboard.press("Home")
     expect(el("plV2")).to_be_focused()
     page.goto(URL + "analytics.html?v=2")
@@ -134,10 +138,54 @@ with sync_playwright() as pw:
         expect(el("svV3History")).to_be_hidden()
         expect(el("svV3PoolsBody").locator("tr")).to_have_count(0)
     del override[key]
-    page.set_viewport_size({"width": 375, "height": 800})
+
+    added = [
+        ("plV3Soneium", "Soneium", "v3-soneium.html", "data/v3-stats-soneium.json", 1868,
+         "0x4f93440a790c7356715a99bfe6482e4c22cdf1bc", "https://soneium.blockscout.com"),
+        ("plV3Astar", "Astar", "v3-astar.html", "data/v3-stats-astar.json", 592,
+         "0xb9bfe0b79c1f4f3d2aca857b47270292bd827e8e", "https://astar.blockscout.com"),
+        ("plV3Polkadot", "Polkadot Hub", "v3-polkadot.html", "data/v3-stats-polkadot-hub.json", 420420419,
+         "0xb9d946bf202ed69cfbb2a23faf80f10c05a79949", "https://blockscout.polkadot.io"),
+    ]
+    sample = {**bnb["pools"][0], "fee": 3000, "fees24h": {"usd": 9, "lpUsd": 6}}
+    for button, label, dex, file, chain_id, factory, scan in added:
+        el(button).click()
+        expect(el(button)).to_have_attribute("aria-selected", "true")
+        expect(el("svV3Panel")).to_have_attribute("aria-labelledby", button)
+        expect(el("svV3Dex")).to_have_attribute("href", dex)
+        expect(el("networkSelect")).to_be_hidden()
+        expect(el("svV3Status")).to_contain_text(f"{label} V3 stats unavailable")
+        expect(el("svV3Totals")).to_be_hidden()
+        expect(el("svV3PoolsBody").locator("tr")).to_have_count(0)
+        override[file] = 200, {**base, "chainId": chain_id, "factory": factory, "pools": [sample]}
+        el("svV3Refresh").click()
+        expect(el("svV3Totals")).to_be_visible()
+        expect(el("svV3Chain")).to_have_text(f"({label})")
+        row = el("svV3PoolsBody").locator("tr").first
+        expect(row.locator("a").first).to_have_attribute("href", scan + "/address/" + sample["address"])
+        override[file] = 200, {**base, "chainId": chain_id, "factory": bnb["factory"], "pools": [sample]}
+        el("svV3Refresh").click()
+        expect(el("svV3Status")).to_contain_text(f"{label} V3 stats unavailable")
+        override[file] = 404, {}
+        el("svV3Refresh").click()
+        expect(el("svV3Status")).to_contain_text(f"{label} V3 stats unavailable")
+        expect(el("svV3Totals")).to_be_hidden()
+        del override[file]
+
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(URL + "analytics.html#v3-base")
+    base_tab()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.set_viewport_size({"width": 375, "height": 812})
     page.reload()
     base_tab()
     expect(el("svV3History")).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.locator(".nav-toggle").click()
+    expect(page.locator("nav.sidebar a[href='v3-soneium.html']")).to_be_visible()
+    expect(page.locator("nav.sidebar a[href='v3-astar.html']")).to_be_visible()
+    expect(page.locator("nav.sidebar a[href='v3-polkadot.html']")).to_be_visible()
+    expect(page.locator("nav.sidebar a[href='portal.html']")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not errors, errors
     browser.close()

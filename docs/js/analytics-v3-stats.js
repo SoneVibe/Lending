@@ -7,11 +7,22 @@
   var STALE_AFTER_SEC = 2 * 60 * 60;
   var CHAINS = {
     'v3-bnb': { tab: 'plV3', chainId: '56', factory: '0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0', label: 'BNB Chain', file: 'data/v3-stats.json', dex: 'v3.html', scan: 'https://bscscan.com' },
-    'v3-base': { tab: 'plV3Base', chainId: '8453', factory: '0xce4a761e8673928e40f9c573777590b7d7e2212d', label: 'Base', file: 'data/v3-stats-base.json', dex: 'v3-base.html', scan: 'https://basescan.org' }
+    'v3-base': { tab: 'plV3Base', chainId: '8453', factory: '0xce4a761e8673928e40f9c573777590b7d7e2212d', label: 'Base', file: 'data/v3-stats-base.json', dex: 'v3-base.html', scan: 'https://basescan.org' },
+    'v3-soneium': { tab: 'plV3Soneium', chainId: '1868', factory: '0x4f93440a790c7356715a99bfe6482e4c22cdf1bc', label: 'Soneium', file: 'data/v3-stats-soneium.json', dex: 'v3-soneium.html', scan: 'https://soneium.blockscout.com' },
+    'v3-astar': { tab: 'plV3Astar', chainId: '592', factory: '0xb9bfe0b79c1f4f3d2aca857b47270292bd827e8e', label: 'Astar', file: 'data/v3-stats-astar.json', dex: 'v3-astar.html', scan: 'https://astar.blockscout.com' },
+    'v3-polkadot': { tab: 'plV3Polkadot', chainId: '420420419', factory: '0xb9d946bf202ed69cfbb2a23faf80f10c05a79949', label: 'Polkadot Hub', file: 'data/v3-stats-polkadot-hub.json', dex: 'v3-polkadot.html', scan: 'https://blockscout.polkadot.io' }
   };
+  var VERSIONS = ['v2', 'v3-bnb', 'v3-base', 'v3-soneium', 'v3-astar', 'v3-polkadot'];
+  var V_PARAM = { v2: '2', 'v3-base': 'base', 'v3-soneium': 'soneium', 'v3-astar': 'astar', 'v3-polkadot': 'polkadot' };
   var activeTab;
   var pending;
-  var TAB_ALIASES = { base: 'v3-base', 'v3-base': 'v3-base', '3-base': 'v3-base', v2: 'v2', '2': 'v2', v3: 'v3-bnb', bnb: 'v3-bnb', 'v3-bnb': 'v3-bnb' };
+  var TAB_ALIASES = {
+    base: 'v3-base', 'v3-base': 'v3-base', '3-base': 'v3-base',
+    soneium: 'v3-soneium', 'v3-soneium': 'v3-soneium', '3-soneium': 'v3-soneium',
+    astar: 'v3-astar', 'v3-astar': 'v3-astar', '3-astar': 'v3-astar',
+    polkadot: 'v3-polkadot', 'v3-polkadot': 'v3-polkadot', 'polkadot-hub': 'v3-polkadot', 'v3-polkadot-hub': 'v3-polkadot',
+    v2: 'v2', '2': 'v2', v3: 'v3-bnb', bnb: 'v3-bnb', 'v3-bnb': 'v3-bnb'
+  };
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var APR_LABEL = 'LP fee APR (variable, not guaranteed)';
   var NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -779,17 +790,17 @@
     document.body.dataset.analyticsTab = version;
     showBlock('plV2Panel', !chain);
     showBlock('svV3Panel', !!chain);
-    ['plV2', 'plV3', 'plV3Base'].forEach(function (id) {
-      var button = document.getElementById(id);
-      var on = id === selected;
+    VERSIONS.forEach(function (id) {
+      var button = versionButton(id);
+      if (!button) return;
+      var on = button.id === selected;
       button.classList.toggle('active', on);
       button.setAttribute('aria-selected', on ? 'true' : 'false');
       button.tabIndex = on ? 0 : -1;
     });
     if (push) {
       var url = new URL(window.location.href);
-      if (version === 'v2') url.searchParams.set('v', '2');
-      else if (version === 'v3-base') url.searchParams.set('v', 'base');
+      if (V_PARAM[version]) url.searchParams.set('v', V_PARAM[version]);
       else url.searchParams.delete('v');
       // Keep existing anchors (e.g. #svV3History); only replace a tab fragment.
       if (!url.hash || Object.hasOwn(TAB_ALIASES, url.hash.slice(1).toLowerCase())) url.hash = version;
@@ -807,10 +818,16 @@
     }
   }
 
+  function versionButton(version) {
+    if (version === 'v2') return document.getElementById('plV2');
+    var chain = CHAINS[version];
+    return chain ? document.getElementById(chain.tab) : null;
+  }
+
   function initTabs() {
     var list = document.getElementById('plVersion');
-    var versions = ['v2', 'v3-bnb', 'v3-base'];
-    var buttons = versions.map(function (version) { return document.getElementById(CHAINS[version] ? CHAINS[version].tab : 'plV2'); });
+    var versions = VERSIONS;
+    var buttons = versions.map(versionButton);
     buttons.forEach(function (button, index) {
       button.addEventListener('click', function () { setVersion(versions[index], true); });
     });

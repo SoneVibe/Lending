@@ -46,10 +46,10 @@
 
     /* nav */
     .lp-nav { position: sticky; top: 0; z-index: 50; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); background: rgba(7,8,15,.78); border-bottom: 1px solid var(--lp-line-soft); }
-    .lp-nav .lp-wrap { display: flex; align-items: center; height: 68px; gap: 28px; }
-    .lp-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.2rem; color: #fff; letter-spacing: -.02em; }
-    .lp-links { display: flex; gap: 4px; font-size: .92rem; font-weight: 500; color: var(--lp-dim); margin-right: auto; }
-    .lp-links a { padding: 8px 12px; border-radius: 10px; transition: color .15s, background .15s; }
+    .lp-nav .lp-wrap { display: flex; align-items: center; flex-wrap: wrap; max-width: 1480px; height: auto; min-height: 68px; gap: 12px 16px; padding-top: 10px; padding-bottom: 10px; }
+    .lp-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.2rem; color: #fff; letter-spacing: -.02em; flex: none; }
+    .lp-links { display: flex; flex-wrap: wrap; gap: 2px; font-size: .84rem; font-weight: 500; color: var(--lp-dim); margin-right: auto; min-width: 0; }
+    .lp-links a { padding: 8px 8px; border-radius: 10px; transition: color .15s, background .15s; white-space: nowrap; }
     .lp-links a:hover { color: #fff; background: rgba(255,255,255,.05); }
     .lp-nav .lp-btn { margin-left: auto; }
 
@@ -339,6 +339,10 @@
         <a href="pools.html">Pools</a>
         <a href="v3.html" title="SoneVibe DEX V3 on BNB Chain">DEX V3 · BNB</a>
         <a href="v3-base.html">DEX V3 · Base</a>
+        <a href="v3-soneium.html">DEX V3 · Soneium</a>
+        <a href="v3-astar.html">DEX V3 · Astar</a>
+        <a href="v3-polkadot.html">DEX V3 · Polkadot</a>
+        <a href="portal.html">Portal</a>
         <a href="analytics.html">Analytics</a>
         <a href="docs.html">Docs</a>
       </div>
@@ -351,7 +355,7 @@
       <div class="lp-hero-copy">
         <div class="lp-live"><img src="icons/bnb.png" alt="" width="20" height="20"> Live on BNB Chain <i aria-hidden="true"></i><span id="liveBlock"></span></div>
         <h1>Swap and earn.<br><em>Built on BNB Chain.</em></h1>
-        <p>On SoneVibe V2, swaps have a <b>flat 0.25% fee</b> and liquidity providers receive <b>5/6 of each swap fee</b>. On V3, choose a pool and fee tier on BNB Chain or Base. Stats combine live contract reads with V3 snapshots from both chains.</p>
+        <p>On SoneVibe V2, swaps have a <b>flat 0.25% fee</b> and liquidity providers receive <b>5/6 of each swap fee</b>. On V3, choose a pool and fee tier on BNB Chain, Base, Soneium, Astar, or Polkadot Hub. Stats combine live contract reads with V3 snapshots from those networks.</p>
         <div class="lp-cta">
           <a href="swap.html" class="lp-btn primary">Start trading</a>
           <a href="pools.html" class="lp-btn ghost">Add liquidity</a>
@@ -378,8 +382,8 @@
         <div class="lp-stat loading" id="stVol"><div class="k">Volume 24h</div><div class="v">—</div><div class="s"></div></div>
         <div class="lp-stat loading" id="stSwaps"><div class="k">Swaps 24h</div><div class="v">—</div><div class="s"></div></div>
         <div class="lp-stat loading" id="stPairs"><div class="k">Trading pools</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="stVol7d"><div class="k">V3 volume (7d)</div><div class="v">—</div><div class="s">BNB Chain and Base</div></div>
-        <div class="lp-stat loading" id="stSwaps7d"><div class="k">V3 swaps (7d)</div><div class="v">—</div><div class="s">BNB Chain and Base</div></div>
+        <div class="lp-stat loading" id="stVol7d"><div class="k">V3 volume (7d)</div><div class="v">—</div><div class="s">BNB Chain, Base, Soneium, Astar, and Polkadot Hub</div></div>
+        <div class="lp-stat loading" id="stSwaps7d"><div class="k">V3 swaps (7d)</div><div class="v">—</div><div class="s">BNB Chain, Base, Soneium, Astar, and Polkadot Hub</div></div>
       </div>
       <div class="lp-verified">
         <span>Live contract reads and V3 snapshots · USD figures exclude unpriced activity · <span id="liveUpdated">Reading the chain…</span></span>
@@ -474,6 +478,10 @@
       <div class="lp-v3-cta">
         <a class="lp-btn primary" href="v3.html">Open V3 on BNB Chain</a>
         <a class="lp-btn ghost" href="v3-base.html">Open V3 on Base</a>
+        <a class="lp-btn ghost" href="v3-soneium.html">Open V3 on Soneium</a>
+        <a class="lp-btn ghost" href="v3-astar.html">Open V3 on Astar</a>
+        <a class="lp-btn ghost" href="v3-polkadot.html">Open V3 on Polkadot Hub</a>
+        <a class="lp-btn ghost" href="portal.html">Portal</a>
         <a class="lp-btn ghost" href="v3.html?tab=new">New position</a>
         <button type="button" class="lp-btn ghost" id="v3CalcCta" data-v3-calc="" hidden>Fee calculator</button>
         <a class="lp-more" href="docs.html">How V3 works →</a>
@@ -559,6 +567,7 @@
       <div>
         <h4>Products</h4>
         <a href="swap.html">Swap</a><a href="pools.html">Pools</a><a href="v3.html">SoneVibe DEX V3</a>
+        <a href="v3-base.html">V3 · Base</a><a href="v3-soneium.html">V3 · Soneium</a><a href="v3-astar.html">V3 · Astar</a><a href="v3-polkadot.html">V3 · Polkadot Hub</a><a href="portal.html">Portal</a>
       </div>
       <div>
         <h4>Resources</h4>
