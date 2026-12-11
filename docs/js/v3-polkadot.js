@@ -82,7 +82,7 @@
     decimalsB: 18
   };
   // DOT kept back by Max so the transaction can still pay gas.
-  const GAS_RESERVE_WEI = 200000000000000n; // 0.0002 DOT
+  const GAS_RESERVE_WEI = 20000000000000000n; // 0.02 DOT
   // Native DOT value is the exact amount plus 1 gwei. refundETH() returns the unused buffer in the same multicall.
   const NATIVE_VALUE_BUFFER = 1000000000n;
   const IMPACT_WARN_PPM = 30000n; // 3%
