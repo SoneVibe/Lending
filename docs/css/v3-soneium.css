@@ -1,0 +1,11 @@
+/* SoneVibe DEX V3 on Soneium only. Loaded by v3-soneium.html after v3.css.
+   Author `display` rules must not override the coming-soon [hidden] sections. */
+
+body.v3-soneium-page [hidden] {
+  display: none !important;
+}
+
+body.v3-soneium-page .v3-banner.v3-soon {
+  border-color: rgba(124, 58, 237, .45);
+  background: rgba(124, 58, 237, .14);
+}
