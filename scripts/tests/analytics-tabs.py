@@ -182,6 +182,7 @@ with sync_playwright() as pw:
     expect(el("svV3History")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.locator(".nav-toggle").click()
+    page.locator("nav.sidebar details.nav-v3-group > summary").click()
     expect(page.locator("nav.sidebar a[href='v3-soneium.html']")).to_be_visible()
     expect(page.locator("nav.sidebar a[href='v3-astar.html']")).to_be_visible()
     expect(page.locator("nav.sidebar a[href='v3-polkadot.html']")).to_be_visible()

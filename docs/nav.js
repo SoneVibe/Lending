@@ -1,44 +1,91 @@
 // Shared SoneVibe navigation:
-//  1. App pages: mobile drawer for nav.sidebar (≤900px) and "More" group state.
-//  2. Landing / Docs: mobile menu for the top bar when its links are hidden.
+//  1. App pages: sidebar DEX V3 network group, mobile drawer (≤900px), and "More" state.
+//  2. Landing / Docs / Portal: desktop DEX V3 dropdown and the mobile menu.
 (function () {
-  const SITE_LINKS = [
-    ['index.html', 'Home'], ['swap.html', 'Swap'], ['pools.html', 'Pools'], ['v3.html', 'DEX V3 · BNB'],
-    ['v3-base.html', 'DEX V3 · Base'], ['v3-soneium.html', 'DEX V3 · Soneium'],
-    ['v3-astar.html', 'DEX V3 · Astar'], ['v3-polkadot.html', 'DEX V3 · Polkadot'],
-    ['portal.html', 'Portal'], ['analytics.html', 'Analytics'], ['docs.html', 'Docs'],
+  const V3_NETWORKS = [
+    ['v3.html', 'BNB Chain'],
+    ['v3-base.html', 'Base'],
+    ['v3-soneium.html', 'Soneium'],
+    ['v3-astar.html', 'Astar'],
+    ['v3-polkadot.html', 'Polkadot Hub'],
   ];
-  const SITE_MORE = [];
+  const MENU_BEFORE = [
+    ['index.html', 'Home'],
+    ['swap.html', 'Swap'],
+    ['pools.html', 'Pools'],
+  ];
+  const MENU_AFTER = [
+    ['portal.html', 'Portal'],
+    ['analytics.html', 'Analytics'],
+    ['docs.html', 'Docs'],
+  ];
+  const DISCLOSURE = 'details.nav-dropdown[open], details.nav-v3-group[open], details.site-menu-v3[open]';
   const here = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
+  const onV3 = V3_NETWORKS.some(([href]) => href.toLowerCase() === here);
+  let disclosureTookEscape = false;
+
+  function linkHtml(href, label) {
+    const current = href.toLowerCase() === here;
+    return '<a href="' + href + '"' + (current ? ' class="active" aria-current="page"' : '') + '>' + label + '</a>';
+  }
+
+  function markNetworkLink(link, href, label) {
+    link.classList.add('nav-link');
+    link.href = href;
+    link.textContent = label;
+    link.removeAttribute('title');
+    link.removeAttribute('aria-label');
+    const current = href.toLowerCase() === here;
+    link.classList.toggle('active', current);
+    if (current) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
 
   function initSidebar() {
     const sidebar = document.querySelector('nav.sidebar');
     if (!sidebar) return;
 
-    const v3 = sidebar.querySelector('a[href="v3.html"]');
-    if (v3 && v3.textContent.trim() === 'DEX V3') {
-      v3.textContent = 'DEX V3 · BNB';
-      v3.setAttribute('aria-label', 'SoneVibe DEX V3 on BNB Chain');
+    const stray = V3_NETWORKS
+      .map(([href]) => sidebar.querySelector(':scope > a[href="' + href + '"]'))
+      .filter(Boolean);
+    let group = sidebar.querySelector('details.nav-v3-group');
+    if (!group) {
+      const anchor = stray[0] || sidebar.querySelector('a.nav-link[href="v3.html"]');
+      if (!anchor) return;
+      group = document.createElement('details');
+      group.className = 'nav-v3-group';
+      const summary = document.createElement('summary');
+      summary.textContent = 'DEX V3';
+      group.appendChild(summary);
+      anchor.before(group);
     }
-    const extra = [
-      ['v3-base.html', 'DEX V3 · Base'],
-      ['v3-soneium.html', 'DEX V3 · Soneium'],
-      ['v3-astar.html', 'DEX V3 · Astar'],
-      ['v3-polkadot.html', 'DEX V3 · Polkadot'],
-      ['portal.html', 'Portal'],
-    ];
-    if (v3) {
-      let anchor = v3;
-      extra.forEach(([href, label]) => {
-        const found = sidebar.querySelector('a[href="' + href + '"]');
-        if (found) { anchor = found; return; }
-        const link = document.createElement('a');
-        link.className = 'nav-link';
-        link.href = href;
-        link.textContent = label;
-        anchor.after(link);
-        anchor = link;
-      });
+
+    let summary = group.querySelector(':scope > summary');
+    if (!summary) {
+      summary = document.createElement('summary');
+      group.prepend(summary);
+    }
+    summary.textContent = 'DEX V3';
+    summary.classList.toggle('active', onV3);
+    if (onV3) group.open = true;
+
+    V3_NETWORKS.forEach(([href, label]) => {
+      const link = group.querySelector(':scope > a[href="' + href + '"]')
+        || sidebar.querySelector('a[href="' + href + '"]')
+        || document.createElement('a');
+      markNetworkLink(link, href, label);
+      group.appendChild(link);
+    });
+
+    let portal = sidebar.querySelector('a[href="portal.html"]');
+    if (!portal) {
+      portal = document.createElement('a');
+      portal.className = 'nav-link';
+      portal.href = 'portal.html';
+      portal.textContent = 'Portal';
+      group.after(portal);
+    } else if (group.contains(portal)) {
+      group.after(portal);
     }
 
     const more = sidebar.querySelector('details.nav-more');
@@ -74,16 +121,22 @@
       toggle.setAttribute('aria-expanded', String(open));
       toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
       if (open) {
-        const first = sidebar.querySelector('.nav-link');
+        const first = sidebar.querySelector('.nav-link, summary');
         if (first) requestAnimationFrame(() => first.focus());
       }
     }
 
-    toggle.addEventListener('click', () => setOpen(!sidebar.classList.contains('is-open')));
+    toggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setOpen(!sidebar.classList.contains('is-open'));
+    });
     backdrop.addEventListener('click', () => setOpen(false));
     sidebar.addEventListener('click', (e) => { if (e.target.closest('a') && mq.matches) setOpen(false); });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && sidebar.classList.contains('is-open')) { setOpen(false); toggle.focus(); }
+      if (e.key === 'Escape' && sidebar.classList.contains('is-open') && !disclosureTookEscape) {
+        setOpen(false);
+        toggle.focus();
+      }
     });
     mq.addEventListener('change', (e) => { if (!e.matches) setOpen(false); });
   }
@@ -94,9 +147,6 @@
     if (!found) return;
     const [nav, links] = found;
     const wrap = links.parentElement;
-
-    const item = ([href, label]) =>
-      '<a href="' + href + '"' + (href.toLowerCase() === here ? ' aria-current="page"' : '') + '>' + label + '</a>';
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -112,10 +162,12 @@
     panel.className = 'site-menu';
     panel.hidden = true;
     panel.innerHTML =
-      '<div class="site-menu-grid">' + SITE_LINKS.map(item).join('') + '</div>' +
-      (SITE_MORE.length
-        ? '<div class="site-menu-label">More</div><div class="site-menu-grid">' + SITE_MORE.map(item).join('') + '</div>'
-        : '') +
+      '<div class="site-menu-grid">' + MENU_BEFORE.map(([href, label]) => linkHtml(href, label)).join('') + '</div>' +
+      '<details class="site-menu-v3"' + (onV3 ? ' open' : '') + '>' +
+        '<summary' + (onV3 ? ' class="active"' : '') + '>DEX V3</summary>' +
+        '<div class="site-menu-grid">' + V3_NETWORKS.map(([href, label]) => linkHtml(href, label)).join('') + '</div>' +
+      '</details>' +
+      '<div class="site-menu-grid">' + MENU_AFTER.map(([href, label]) => linkHtml(href, label)).join('') + '</div>' +
       '<a class="site-menu-cta" href="swap.html">Launch App</a>';
     nav.appendChild(panel);
 
@@ -123,22 +175,95 @@
       panel.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
       btn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
-      if (open) requestAnimationFrame(() => { const a = panel.querySelector('a'); if (a) a.focus(); });
+      if (open) requestAnimationFrame(() => { const a = panel.querySelector('a, summary'); if (a) a.focus(); });
     }
     function sync() {
       const collapsed = getComputedStyle(links).display === 'none';
       btn.hidden = !collapsed;
       if (!collapsed) setOpen(false);
+      if (collapsed) links.querySelectorAll('details.nav-dropdown[open]').forEach((el) => { el.open = false; });
     }
 
     btn.addEventListener('click', (e) => { e.stopPropagation(); setOpen(panel.hidden); });
     panel.addEventListener('click', (e) => { if (e.target.closest('a')) setOpen(false); });
     document.addEventListener('click', (e) => { if (!panel.hidden && !nav.contains(e.target)) setOpen(false); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) { setOpen(false); btn.focus(); } });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !panel.hidden && !disclosureTookEscape) { setOpen(false); btn.focus(); }
+    });
     window.addEventListener('resize', sync);
     sync();
   }
 
+  function initTopDropdowns() {
+    document.querySelectorAll('.lp-links, .dc-links, .pt-links').forEach((bar) => {
+      const flat = V3_NETWORKS
+        .map(([href]) => bar.querySelector(':scope > a[href="' + href + '"]'))
+        .filter(Boolean);
+      let dropdown = bar.querySelector(':scope > details.nav-dropdown');
+      if (!dropdown && !flat.length) return;
+      if (!dropdown) {
+        dropdown = document.createElement('details');
+        dropdown.className = 'nav-dropdown';
+        const summary = document.createElement('summary');
+        summary.textContent = 'DEX V3';
+        const panel = document.createElement('div');
+        panel.className = 'nav-dropdown-panel';
+        dropdown.append(summary, panel);
+        flat[0].before(dropdown);
+      }
+      let summary = dropdown.querySelector(':scope > summary');
+      if (!summary) {
+        summary = document.createElement('summary');
+        summary.textContent = 'DEX V3';
+        dropdown.prepend(summary);
+      }
+      summary.textContent = 'DEX V3';
+      summary.classList.toggle('active', onV3);
+      let panel = dropdown.querySelector(':scope > .nav-dropdown-panel');
+      if (!panel) {
+        panel = document.createElement('div');
+        panel.className = 'nav-dropdown-panel';
+        dropdown.appendChild(panel);
+      }
+      V3_NETWORKS.forEach(([href, label]) => {
+        const link = panel.querySelector(':scope > a[href="' + href + '"]')
+          || bar.querySelector('a[href="' + href + '"]')
+          || document.createElement('a');
+        link.href = href;
+        link.textContent = label;
+        link.removeAttribute('title');
+        link.removeAttribute('aria-label');
+        const current = href.toLowerCase() === here;
+        link.classList.toggle('active', current);
+        if (current) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+        panel.appendChild(link);
+      });
+    });
+  }
+
+  function installDismiss() {
+    document.addEventListener('click', (e) => {
+      const summary = e.target.closest('details.nav-dropdown > summary, details.nav-v3-group > summary, details.site-menu-v3 > summary');
+      document.querySelectorAll(DISCLOSURE).forEach((el) => {
+        if (summary && el === summary.parentElement) return;
+        if (!el.contains(e.target)) el.open = false;
+      });
+    });
+    document.addEventListener('keydown', (e) => {
+      disclosureTookEscape = false;
+      if (e.key !== 'Escape') return;
+      const open = document.querySelector(DISCLOSURE);
+      if (!open) return;
+      open.open = false;
+      const summary = open.querySelector('summary');
+      if (summary) summary.focus();
+      disclosureTookEscape = true;
+    }, true);
+  }
+
   initSidebar();
   initTopMenu();
+  initTopDropdowns();
+  installDismiss();
 })();
