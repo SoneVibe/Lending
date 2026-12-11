@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SoneVibe DEX V3 — Swap &amp; Concentrated Liquidity on Polkadot Hub</title>
+  <meta name="description" content="Swap tokens and provide concentrated liquidity on SoneVibe DEX V3, on Polkadot Hub. Swaps require active pool liquidity. Exact-amount approvals. Fees are variable, not guaranteed.">
+  <link rel="canonical" href="https://sonevibe.github.io/Lending/v3-polkadot.html">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#07080f">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SoneVibe">
+  <meta property="og:title" content="SoneVibe DEX V3 — Swap &amp; Concentrated Liquidity on Polkadot Hub">
+  <meta property="og:description" content="Swap and provide concentrated liquidity on Polkadot Hub. Swaps require active pool liquidity.">
+  <meta property="og:url" content="https://sonevibe.github.io/Lending/v3-polkadot.html">
+  <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
+  <meta property="og:image:width" content="500">
+  <meta property="og:image:height" content="500">
+  <meta property="og:image:alt" content="SoneVibe logo">
+  <meta property="og:locale" content="en_US">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:site" content="@Sonevibe">
+  <meta name="twitter:creator" content="@Real_Dennis_S_F">
+  <meta name="twitter:title" content="SoneVibe DEX V3 — Swap &amp; Concentrated Liquidity on Polkadot Hub">
+  <meta name="twitter:description" content="Swap and provide concentrated liquidity on Polkadot Hub. Swaps require active pool liquidity.">
+  <meta name="twitter:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
+  <meta name="twitter:image:alt" content="SoneVibe logo">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/svg+xml" href="icons/vibe.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "@id": "https://sonevibe.github.io/Lending/v3-polkadot.html#app",
+        "name": "SoneVibe DEX V3",
+        "url": "https://sonevibe.github.io/Lending/v3-polkadot.html",
+        "description": "Decentralized exchange on Polkadot Hub for token swaps and concentrated liquidity. Pool availability is read from the Polkadot Hub factory. Fees are variable, not guaranteed.",
+        "applicationCategory": "FinanceApplication",
+        "applicationSubCategory": "Decentralized exchange",
+        "operatingSystem": "Web browser with an EVM wallet",
+        "inLanguage": "en",
+        "isAccessibleForFree": true,
+        "image": "https://sonevibe.github.io/Lending/icons/sonevibe.png",
+        "publisher": { "@id": "https://sonevibe.github.io/Lending/#org" }
+      },
+      {
+        "@type": "Organization",
+        "@id": "https://sonevibe.github.io/Lending/#org",
+        "name": "SoneVibe",
+        "url": "https://sonevibe.github.io/Lending/",
+        "logo": "https://sonevibe.github.io/Lending/icons/sonevibe.png",
+        "sameAs": [
+          "https://x.com/Sonevibe",
+          "https://t.me/SoneVibe",
+          "https://github.com/SoneVibe/Lending"
+        ]
+      },
+      {
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+          { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://sonevibe.github.io/Lending/" },
+          { "@type": "ListItem", "position": 2, "name": "SoneVibe DEX V3", "item": "https://sonevibe.github.io/Lending/v3-polkadot.html" }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/swap-responsive.css">
+  <link rel="stylesheet" href="css/swap-pro.css">
+  <link rel="stylesheet" href="css/v3.css">
+  <link rel="stylesheet" href="css/v3-apr-calc.css">
+  <link rel="stylesheet" href="css/v3-polkadot.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&amp;display=swap" rel="stylesheet">
+</head>
+<body class="v3-polkadot-page">
+  <div class="app-container">
+    <nav class="sidebar glass-panel">
+      <div class="logo-area">
+        <a class="brand-mark" href="index.html" aria-label="SoneVibe home"><img src="icons/vibe.svg" alt="" width="32" height="32"><span>SoneVibe</span></a>
+      </div>
+      <div class="nav-section-label">App</div>
+      <a href="index.html" class="nav-link">Home</a>
+      <a href="swap.html" class="nav-link">Swap</a>
+      <a href="pools.html" class="nav-link">Liquidity Pools</a>
+      <a href="v3.html" class="nav-link" title="SoneVibe DEX V3" aria-label="SoneVibe DEX V3">DEX V3 · BNB</a>
+      <a href="v3-base.html" class="nav-link">DEX V3 · Base</a>
+      <a href="v3-soneium.html" class="nav-link">DEX V3 · Soneium</a>
+      <a href="v3-astar.html" class="nav-link">DEX V3 · Astar</a>
+      <a href="v3-polkadot.html" class="nav-link active" aria-current="page">DEX V3 · Polkadot</a>
+      <a href="analytics.html" class="nav-link">Analytics</a>
+      <a href="docs.html" class="nav-link">Docs</a>
+      <details class="nav-more">
+        <summary>More</summary>
+        <a href="https://sonevibe-ai.onrender.com/" class="nav-link" target="_blank" rel="noopener noreferrer">AI Control Center<span class="nav-ext" aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span></a>
+      </details>
+      <div class="v3-spacer"></div>
+      <div class="v3-net-status">
+        Network Status:<br>
+        <span id="statusDot" class="v3-status-dot">●</span> <span id="connStatus">Not connected · Polkadot Hub</span>
+      </div>
+    </nav>
+
+    <main class="main-content" id="main">
+      <header>
+        <div>
+          <h1 class="v3-page-title">SoneVibe DEX V3</h1>
+          <p class="v3-page-sub">Swap and concentrated liquidity on Polkadot Hub</p>
+        </div>
+        <div class="nav-group">
+          <select id="networkSelect" class="network-select" aria-label="Network">
+            <option value="420420419">Polkadot Hub</option>
+          </select>
+          <div class="btn-account-wrapper">
+            <button type="button" id="btnConnect" class="btn-primary">Connect Wallet</button>
+            <div id="accountDropdown" class="account-dropdown">
+              <div class="v3-dd-label">Connected Wallet</div>
+              <div class="v3-dd-addr" id="dropdownAddress">0x00...000</div>
+              <div class="menu-divider"></div>
+              <div class="menu-item" id="btnCopyAddress"><span>📋</span> Copy Address</div>
+              <div class="menu-item" id="btnViewExplorer"><span>🔍</span> View on Explorer</div>
+              <div class="menu-divider"></div>
+              <div class="menu-item v3-dd-danger" id="btnDisconnect"><span>🚪</span> Disconnect</div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section class="v3-hero glass-panel" id="heroSection" aria-labelledby="heroTitle" hidden>
+        <div class="v3-hero-top">
+          <h2 class="v3-hero-title" id="heroTitle">Protocol overview <span class="v3-hero-age" id="heroAge"></span></h2>
+          <div class="v3-price-chip" id="bnbChip" title="On-chain price" hidden>
+            <img src="icons/polkadot.svg" alt="" width="18" height="18">
+            <span class="v3-chip-label">DOT</span>
+            <strong id="statPrice"></strong>
+          </div>
+        </div>
+        <div class="v3-hero-grid" id="heroGrid" hidden>
+          <div class="v3-metric">
+            <div class="v3-metric-label">TVL <i class="v3-info" tabindex="0" role="img" aria-label="About TVL" title="Total value locked: tokens held by the SoneVibe DEX V3 pool contracts, valued with on-chain prices. Tokens that cannot be priced on-chain are not counted.">i</i></div>
+            <div class="v3-metric-value" id="heroTvl"></div>
+            <div class="v3-metric-sub" id="heroTvlSub">&nbsp;</div>
+          </div>
+          <div class="v3-metric">
+            <div class="v3-metric-label">24h volume <i class="v3-info" tabindex="0" role="img" aria-label="About 24h volume" title="Sum of SoneVibe DEX V3 swaps in the last 24 hours, read from Polkadot Hub swap logs and valued using the stablecoin side when available.">i</i></div>
+            <div class="v3-metric-value" id="heroVol"></div>
+            <div class="v3-metric-sub" id="heroVolSub">&nbsp;</div>
+          </div>
+          <div class="v3-metric">
+            <div class="v3-metric-label">24h fees <i class="v3-info" tabindex="0" role="img" aria-label="About 24h fees" title="Trading fees paid in the last 24 hours: swap volume × pool fee tier. The LP share excludes any protocol fee set on the pool.">i</i></div>
+            <div class="v3-metric-value" id="heroFees"></div>
+            <div class="v3-metric-sub" id="heroFeesSub">&nbsp;</div>
+          </div>
+          <div class="v3-metric">
+            <div class="v3-metric-label">Fee APR <i class="v3-info" tabindex="0" role="img" aria-label="About fee APR" id="heroAprInfo" title="Variable, not guaranteed.">i</i></div>
+            <div class="v3-metric-value" id="heroApr"></div>
+            <div class="v3-metric-sub" id="heroAprSub">Variable, not guaranteed</div>
+            <div class="v3-small v3-muted">APR = 24h LP fees × 365 ÷ TVL × 100%</div>
+            <button type="button" class="v3c-btn v3c-hero-btn" id="heroCalc" data-v3-calc="" hidden>Fee calculator</button>
+          </div>
+          <div class="v3-metric">
+            <div class="v3-metric-label">Volume (7d) <i class="v3-info" tabindex="0" role="img" aria-label="About 7d volume" title="Sum of SoneVibe DEX V3 swaps in the last 7 days, read from Polkadot Hub swap logs and valued using the stablecoin side when available.">i</i></div>
+            <div class="v3-metric-value" id="heroVol7d"></div>
+            <div class="v3-metric-sub" id="heroVol7dSub">&nbsp;</div>
+          </div>
+          <div class="v3-metric">
+            <div class="v3-metric-label">Fees (7d) <i class="v3-info" tabindex="0" role="img" aria-label="About 7d fees" title="Trading fees paid in the last 7 days: priced swap volume multiplied by the pool fee tier. The LP share excludes any protocol fee set on the pool.">i</i></div>
+            <div class="v3-metric-value" id="heroFees7d"></div>
+            <div class="v3-metric-sub" id="heroFees7dSub">&nbsp;</div>
+          </div>
+        </div>
+        <p class="v3-hero-note" id="heroNote" hidden></p>
+      </section>
+
+      <div id="deployBanner" class="v3-banner v3-soon" role="status">
+        <strong>Checking Polkadot Hub deployment…</strong>
+        <span> Actions require verified contracts.</span>
+      </div>
+      <div id="chainBanner" class="v3-banner" role="status" hidden>
+        <strong>Wrong network.</strong>
+        <span> This page uses Polkadot Hub (chain id 420420419).</span>
+        <button type="button" id="btnSwitchChain" class="btn-primary v3-switch-btn">Switch to Polkadot Hub</button>
+      </div>
+
+      <div class="v3-tabs" role="tablist">
+        <button type="button" class="btn-ghost" id="tabSwap" role="tab" aria-selected="true" aria-controls="panelSwap">Swap</button>
+        <button type="button" class="btn-ghost" id="tabPositions" role="tab" aria-selected="false" aria-controls="panelPositions">Positions</button>
+        <button type="button" class="btn-ghost" id="tabNew" role="tab" aria-selected="false" aria-controls="panelNew">New position</button>
+        <button type="button" class="btn-ghost" id="tabPools" role="tab" aria-selected="false" aria-controls="panelPools">Pools</button>
+      </div>
+
+      <section id="panelSwap" class="v3-panel" role="tabpanel">
+        <div class="swap-card-pro">
+          <div class="swap-header-pro v3-card-head">
+            <h3>Swap</h3>
+            <div class="v3-head-tools">
+              <button type="button" class="v3-clock" id="quoteClock" aria-label="Refresh quote now" title="Quotes refresh every 12 seconds. Click to refresh now." hidden><span class="v3-clock-ring" aria-hidden="true"></span></button>
+              <button type="button" class="v3-gear" id="btnRecent" aria-label="Recent transactions" title="Recent transactions">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span class="v3-dot-badge" id="recentBadge" hidden></span>
+              </button>
+              <button type="button" class="v3-slip-pill" id="slippageSmall" data-open-settings aria-label="Slippage settings">0.5% slippage</button>
+              <button type="button" class="v3-gear" data-open-settings aria-label="Transaction settings">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="token-input-box-pro v3-box">
+            <div class="token-flex"><label for="amountIn">You pay</label><span class="v3-exact-tag" id="exactInTag" hidden>Exact</span></div>
+            <div class="token-flex-main">
+              <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="amountIn" class="swap-input-pro" placeholder="0">
+              <button type="button" class="token-badge-pro v3-token-btn" id="tokenInBtn" aria-label="Select token to pay">
+                <img alt="" id="imgIn" src="icons/polkadot.svg" width="24" height="24"> <span id="symIn">DOT</span> <span class="v3-caret" aria-hidden="true">▾</span>
+              </button>
+            </div>
+            <div class="v3-box-foot">
+              <span class="v3-usd" id="usdIn" title="Approximate value from an on-chain price"></span>
+              <span class="v3-bal">
+                <span class="balance-label">Balance: <span id="balIn">—</span></span>
+                <button type="button" class="sp-chip" id="btnHalf">50%</button>
+                <button type="button" class="sp-chip" id="btnMax">MAX</button>
+              </span>
+            </div>
+          </div>
+
+          <div class="swap-arrow-pro v3-arrow">
+            <button type="button" class="btn-arrow-pro" id="btnSwitchTokens" aria-label="Switch tokens">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+            </button>
+          </div>
+
+          <div class="token-input-box-pro v3-box">
+            <div class="token-flex"><label for="amountOut">You receive</label><span class="v3-exact-tag" id="exactOutTag" hidden>Exact</span></div>
+            <div class="token-flex-main">
+              <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="amountOut" class="swap-input-pro" placeholder="0">
+              <button type="button" class="token-badge-pro v3-token-btn" id="tokenOutBtn" aria-label="Select token to receive">
+                <img alt="" id="imgOut" src="icons/usdt.svg" width="24" height="24"> <span id="symOut">USDt</span> <span class="v3-caret" aria-hidden="true">▾</span>
+              </button>
+            </div>
+            <div class="v3-box-foot">
+              <span class="v3-usd"><span id="usdOut" title="Approximate value from an on-chain price"></span> <span id="usdImpact"></span></span>
+              <span class="v3-bal"><span class="balance-label">Balance: <span id="balOut">—</span></span></span>
+            </div>
+          </div>
+
+          <button type="button" class="v3-rate-line" id="rateDisplay" aria-label="Invert rate">—</button>
+
+          <div class="v3-section-label"><span id="feeLabel">Fee tier</span><span class="v3-note v3-m0" id="feeChosen"></span></div>
+          <div class="v3-fees" id="feeRow" role="group" aria-label="Fee tier"></div>
+          <p class="v3-note" id="feeHint">Auto compares every enabled fee tier and two-hop routes through WDOT, USDt, USDC, or dotUSD, and picks the best on-chain quote.</p>
+          <p class="v3-note" id="wudHintSwap" hidden>WUD (Gavun Wud) is not a sufficient asset. Keep at least 0.001 WUD in the account. The account also needs a native DOT existential deposit. A swap or mint that would leave less than either minimum reverts.</p>
+
+          <div class="swap-details" id="swapDetails">
+            <div class="detail-row"><span>Price impact</span><span id="impactDisplay">—</span></div>
+            <div class="detail-row"><span id="limitLabel">Minimum received</span><span id="minReceivedDisplay">—</span></div>
+            <div class="detail-row"><span>Route</span><span id="routeDisplay" class="v3-route">—</span></div>
+            <div class="detail-row" id="tvlRow" hidden><span>Pool TVL</span><span id="tvlDisplay" class="v3-tvl-val"></span></div>
+            <div class="detail-row" id="pairStatsRow" hidden><span>Pool 24h</span><span id="pairStatsDisplay" class="v3-tvl-val"></span></div>
+            <div class="detail-row"><span>Max slippage</span><span id="slipDetail">0.5%</span></div>
+            <div class="detail-row"><span>Deadline</span><span>20 minutes</span></div>
+            <details class="v3-more">
+              <summary>Details</summary>
+              <div class="detail-row"><span title="The contract that receives your exact-amount token approval.">Approval goes to ⓘ</span><span id="spenderDisplay" class="v3-small">—</span></div>
+            </details>
+          </div>
+          <div id="impactWarn" class="v3-alert warn" role="alert" hidden></div>
+
+          <button type="button" id="btnSwapAction" class="btn-primary-pro" disabled>Checking Polkadot Hub contracts…</button>
+          <div id="swapStatus" class="action-status" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="panelPositions" class="v3-panel wide" role="tabpanel" hidden>
+        <div class="glass-panel">
+          <div class="v3-split">
+            <h3 class="v3-section-title">Your positions</h3>
+            <button type="button" class="btn-ghost" id="btnRefreshPositions">Refresh</button>
+          </div>
+          <p class="v3-subtitle">Your SoneVibe DEX V3 liquidity on Polkadot Hub, read from the Polkadot Hub position manager. Fees are variable, not guaranteed.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Each position is an NFT on Polkadot Hub. Token amounts come from the position's liquidity, the current pool price and its price range. Unclaimed fees are simulated on-chain. No indexer is used.">i</i></p>
+          <div class="v3-watch-row" id="watchRow">
+            <input type="text" id="watchAddress" placeholder="View any address (read-only), e.g. 0x…" autocomplete="off" spellcheck="false" aria-label="Wallet address to view (read-only)">
+            <button type="button" class="btn-ghost" id="btnWatch">View</button>
+          </div>
+          <p class="v3-note" id="watchNote" role="status"></p>
+          <div id="positionList" class="v3-pos v3-mt-14"></div>
+          <div id="positionStatus" class="action-status" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section id="panelPools" class="v3-panel wide" role="tabpanel" hidden>
+        <div class="glass-panel">
+          <div class="v3-split">
+            <h3 class="v3-section-title">SoneVibe DEX V3 pools</h3>
+            <button type="button" class="btn-ghost" id="btnRefreshPools">Refresh</button>
+          </div>
+          <p class="v3-subtitle">Pools on the SoneVibe DEX V3 factory for the listed tokens, read live from Polkadot Hub.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Every listed token pair is checked on every enabled fee tier with factory.getPool. TVL is the tokens held by the pool contract, valued with on-chain prices.">i</i></p>
+          <div id="poolList" class="v3-pool-list v3-mt-14" aria-live="polite"></div>
+          <p class="v3-note" id="poolNote">Swaps need active liquidity. Prices and TVL use Polkadot Hub pool data; volume and fees use Polkadot Hub swap logs. Fee APR is variable, not guaranteed.</p>
+          <p class="v3-note">Prefer a simple full-range pool with a flat 0.25% fee? <a href="pools.html">Open V2 liquidity pools on other networks →</a></p>
+        </div>
+      </section>
+
+      <section id="panelNew" class="v3-panel" role="tabpanel" hidden>
+        <div class="swap-card-pro">
+          <div class="swap-header-pro v3-card-head">
+            <h3>New position</h3>
+            <div class="v3-head-tools">
+              <button type="button" class="v3-slip-pill" id="mintSlipPill" data-open-settings aria-label="Slippage settings">0.5% slippage</button>
+              <button type="button" class="v3-gear" data-open-settings aria-label="Transaction settings">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="v3-section-label"><span>Select pair</span></div>
+          <div class="v3-pair-row">
+            <button type="button" class="token-badge-pro" id="mintTokenABtn" aria-label="Select token A">
+              <img alt="" id="imgMintA" src="icons/polkadot.svg" width="24" height="24"> <span id="symMintA">DOT</span>
+            </button>
+            <button type="button" class="token-badge-pro" id="mintTokenBBtn" aria-label="Select token B">
+              <img alt="" id="imgMintB" src="icons/usdt.svg" width="24" height="24"> <span id="symMintB">USDt</span>
+            </button>
+          </div>
+
+          <div class="v3-section-label"><span>Fee tier</span></div>
+          <div class="v3-fees" id="mintFeeRow" role="group" aria-label="New position fee tier"></div>
+
+          <div class="v3-pool-info" id="mintPoolInfo" role="status">Select two tokens to check the pool price.</div>
+
+          <div class="token-input-box-pro v3-mt-10" id="initPriceBox" hidden>
+            <div class="token-flex"><label for="initPrice" id="initPriceLabel">Starting price</label></div>
+            <div class="token-flex-main">
+              <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="initPrice" class="swap-input-pro" placeholder="0">
+            </div>
+            <p class="v3-note">This tier has no initialized pool. Enter the starting market price. The position manager creates the pool if needed, initializes it and adds your liquidity in one transaction.</p>
+          </div>
+
+          <div class="v3-section-label">
+            <span>Set price range</span>
+            <button type="button" class="v3-mini" id="mintInvertBtn" aria-label="Invert price direction">⇄ <span id="mintDirLabel">Select a pair</span></button>
+          </div>
+          <div class="v3-fees" id="rangePresetRow" role="group" aria-label="Price range presets">
+            <button type="button" class="btn-ghost" data-range="full" aria-pressed="false">Full range</button>
+            <button type="button" class="btn-ghost" data-range="2" aria-pressed="false">±2%</button>
+            <button type="button" class="btn-ghost" data-range="5" aria-pressed="false">±5%</button>
+            <button type="button" class="btn-ghost" data-range="10" aria-pressed="false">±10%</button>
+            <button type="button" class="btn-ghost" data-range="25" aria-pressed="false">±25%</button>
+            <button type="button" class="btn-ghost" data-range="50" aria-pressed="false">±50%</button>
+          </div>
+          <div class="v3-rangebar" id="mintRangeBar" aria-hidden="true"></div>
+          <div class="v3-range-grid">
+            <div class="v3-price-box">
+              <label for="priceMin">Min price</label>
+              <div class="v3-price-row">
+                <button type="button" class="v3-step" data-step="min" data-dir="-1" aria-label="Lower min price">−</button>
+                <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="priceMin" placeholder="0">
+                <button type="button" class="v3-step" data-step="min" data-dir="1" aria-label="Raise min price">+</button>
+              </div>
+              <div class="v3-price-unit" id="priceMinUnit">—</div>
+              <span class="v3-pct" id="priceMinPct"></span>
+            </div>
+            <div class="v3-price-box">
+              <label for="priceMax">Max price</label>
+              <div class="v3-price-row">
+                <button type="button" class="v3-step" data-step="max" data-dir="-1" aria-label="Lower max price">−</button>
+                <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="priceMax" placeholder="∞">
+                <button type="button" class="v3-step" data-step="max" data-dir="1" aria-label="Raise max price">+</button>
+              </div>
+              <div class="v3-price-unit" id="priceMaxUnit">—</div>
+              <span class="v3-pct" id="priceMaxPct"></span>
+            </div>
+          </div>
+          <p class="v3-note" id="priceHelp">Prices snap to the nearest allowed step for this fee tier. Full range covers every price (0 to ∞).</p>
+
+          <div class="v3-section-label"><span>Deposit amounts</span></div>
+          <div class="token-input-box-pro" id="depBoxA">
+            <div class="token-flex-main">
+              <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="mintAmountA" class="swap-input-pro" placeholder="0" aria-label="Token A amount">
+              <span class="v3-dep-token"><img alt="" id="imgDepA" src="icons/polkadot.svg" width="24" height="24"> <span id="symDepA">DOT</span></span>
+            </div>
+            <div class="v3-box-foot">
+              <span class="v3-usd" id="usdMintA" title="Approximate value from an on-chain price"></span>
+              <span class="v3-bal">
+              <span class="balance-label">Balance: <span id="balMintA">—</span></span>
+                <button type="button" class="sp-chip" data-fill="A" data-pct="25">25%</button>
+                <button type="button" class="sp-chip" data-fill="A" data-pct="50">50%</button>
+                <button type="button" class="sp-chip" data-fill="A" data-pct="75">75%</button>
+                <button type="button" class="sp-chip" data-fill="A" data-pct="100">MAX</button>
+              </span>
+            </div>
+          </div>
+          <div class="token-input-box-pro v3-mt-10" id="depBoxB">
+            <div class="token-flex-main">
+              <input type="text" inputmode="decimal" autocomplete="off" spellcheck="false" id="mintAmountB" class="swap-input-pro" placeholder="0" aria-label="Token B amount">
+              <span class="v3-dep-token"><img alt="" id="imgDepB" src="icons/usdt.svg" width="24" height="24"> <span id="symDepB">USDt</span></span>
+            </div>
+            <div class="v3-box-foot">
+              <span class="v3-usd" id="usdMintB" title="Approximate value from an on-chain price"></span>
+              <span class="v3-bal">
+              <span class="balance-label">Balance: <span id="balMintB">—</span></span>
+                <button type="button" class="sp-chip" data-fill="B" data-pct="25">25%</button>
+                <button type="button" class="sp-chip" data-fill="B" data-pct="50">50%</button>
+                <button type="button" class="sp-chip" data-fill="B" data-pct="75">75%</button>
+                <button type="button" class="sp-chip" data-fill="B" data-pct="100">MAX</button>
+              </span>
+            </div>
+          </div>
+          <p class="v3-note" id="mintSideNote" role="status"></p>
+
+          <div class="swap-details" id="mintDetails">
+            <div class="detail-row"><span>Deposit value</span><span id="mintUsdTotal" title="Approximate value from on-chain prices">—</span></div>
+            <div class="detail-row"><span>Range</span><span id="rangePreview">—</span></div>
+            <div class="detail-row"><span>Minimum amounts</span><span id="mintMinPreview">—</span></div>
+            <div class="detail-row"><span>Max slippage</span><span id="mintSlipDetail">0.5%</span></div>
+            <div class="detail-row"><span>Deadline</span><span>20 minutes</span></div>
+            <details class="v3-more">
+              <summary>Details</summary>
+              <div class="detail-row"><span title="Price range limits in the pool contract format.">Range ticks ⓘ</span><span id="tickPreview">—</span></div>
+              <div class="detail-row"><span title="The contract that receives your exact-amount token approvals.">Approval goes to ⓘ</span><span id="mintSpender" class="v3-small">—</span></div>
+            </details>
+          </div>
+          <p class="v3-note">Trading fees earned by a position are variable, not guaranteed.</p>
+          <p class="v3-note" id="wudHintMint" hidden>WUD (Gavun Wud) is not a sufficient asset. Keep at least 0.001 WUD in the account. The account also needs a native DOT existential deposit. A swap or mint that would leave less than either minimum reverts.</p>
+
+          <button type="button" id="btnMint" class="btn-primary-pro" disabled>Checking Polkadot Hub contracts…</button>
+          <div id="mintStatus" class="action-status" role="status" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="v3-protocol" aria-labelledby="protoTitle">
+        <h2 class="v3-protocol-title" id="protoTitle">Protocol info &amp; security</h2>
+        <div class="v3-protocol-grid">
+          <div class="v3-protocol-item">
+            <span class="v3-protocol-label">Contracts</span>
+            <strong id="statVerified">Checking…</strong>
+            <span class="v3-protocol-sub" id="statVerifiedSub">Checking contract code on Polkadot Hub.</span>
+          </div>
+          <div class="v3-protocol-item">
+            <span class="v3-protocol-label">Enabled fee tiers</span>
+            <strong id="statTiers">Checking…</strong>
+            <span class="v3-protocol-sub">Read from the Polkadot Hub factory.</span>
+          </div>
+          <div class="v3-protocol-item">
+            <span class="v3-protocol-label">DOT price source</span>
+            <span class="v3-protocol-sub" id="statPriceSub">Requires an active WDOT pool against USDt, USDC, or dotUSD.</span>
+          </div>
+        </div>
+        <details class="v3-protocol-contracts">
+          <summary>Contract addresses</summary>
+          <ul id="contractLinks"></ul>
+        </details>
+      </section>
+    </main>
+  </div>
+
+  <div id="walletModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="walletTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="walletTitle">Connect Wallet</h2>
+        <button type="button" class="btn-close" id="closeWallet" aria-label="Close">×</button>
+      </div>
+      <p class="v3-note v3-warn" id="walletHint" hidden></p>
+      <div id="walletList" class="wallet-grid"></div>
+      <p class="v3-note">MetaMask, Trust Wallet and other browser wallets connect through the wallet in this browser. This page never asks for a private key or a seed phrase.</p>
+    </div>
+  </div>
+
+  <div id="tokenModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="tokenTitle">
+    <div class="modal-card v3-token-modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="tokenTitle">Select Token</h2>
+        <button type="button" class="btn-close" id="closeToken" aria-label="Close">×</button>
+      </div>
+      <div class="v3-token-search-wrap">
+        <input type="text" id="tokenSearch" placeholder="Search name or paste address" autocomplete="off" spellcheck="false" aria-label="Search tokens">
+        <div class="v3-common" id="tokenCommon" aria-label="Common tokens"></div>
+      </div>
+      <div id="tokenImport" class="v3-import" hidden></div>
+      <div id="tokenList" class="v3-token-list" role="listbox" aria-label="Tokens"></div>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-card v3-settings-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="settingsTitle">Transaction settings</h2>
+        <button type="button" class="btn-close" id="closeSettings" aria-label="Close">×</button>
+      </div>
+      <div class="v3-set-block">
+        <div class="v3-split"><label for="slippageInput" class="v3-set-label">Max slippage</label><span id="slippageDisplay" class="sp-slip-val">0.5%</span></div>
+        <div class="v3-seg" role="group" aria-label="Slippage presets">
+          <button type="button" data-slip="auto">Auto</button>
+          <button type="button" data-slip="0.1">0.1%</button>
+          <button type="button" data-slip="0.5">0.5%</button>
+          <button type="button" data-slip="1">1%</button>
+          <span class="v3-seg-input"><input id="slippageInput" inputmode="decimal" autocomplete="off" value="0.5" aria-label="Custom slippage percent"><span>%</span></span>
+        </div>
+        <p class="v3-note" id="slippageMsg" role="status"></p>
+        <p class="v3-note">Your transaction reverts if the price moves against you by more than this. Auto uses 0.5%. Maximum 5%.</p>
+      </div>
+      <div class="v3-set-block">
+        <div class="v3-split"><span class="v3-set-label">Transaction deadline</span><span class="sp-slip-val">20 minutes</span></div>
+        <p class="v3-note">Fixed for safety. A transaction that is not mined within 20 minutes reverts.</p>
+      </div>
+      <button type="button" class="btn-primary-pro" id="settingsDone">Done</button>
+    </div>
+  </div>
+
+  <div id="reviewModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="reviewTitle">
+    <div class="modal-card v3-review-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="reviewTitle">Review swap</h2>
+        <button type="button" class="btn-close" id="closeReview" aria-label="Close">×</button>
+      </div>
+      <div class="v3-review-leg">
+        <span class="v3-review-k">You pay</span>
+        <div class="v3-review-amt"><strong id="revInAmt">—</strong><span id="revInSym"></span></div>
+        <span class="v3-usd" id="revInUsd"></span>
+      </div>
+      <div class="v3-review-arrow" aria-hidden="true">↓</div>
+      <div class="v3-review-leg">
+        <span class="v3-review-k">You receive (estimated)</span>
+        <div class="v3-review-amt"><strong id="revOutAmt">—</strong><span id="revOutSym"></span></div>
+        <span class="v3-usd" id="revOutUsd"></span>
+      </div>
+      <div class="swap-details">
+        <div class="detail-row"><span>Rate</span><span id="revRate">—</span></div>
+        <div class="detail-row"><span>Price impact</span><span id="revImpact">—</span></div>
+        <div class="detail-row"><span id="revMinLabel">Minimum received</span><span id="revMin">—</span></div>
+        <div class="detail-row"><span>Fee tier</span><span id="revFee">—</span></div>
+        <div class="detail-row"><span>Route</span><span id="revRoute" class="v3-route">—</span></div>
+        <div class="detail-row"><span>Network fee</span><span id="revGas">—</span></div>
+        <div class="detail-row"><span>Max slippage · Deadline</span><span id="revSlip">—</span></div>
+      </div>
+      <div id="revUpdated" class="v3-alert warn v3-updated" role="alert" hidden><span id="revUpdatedText">Price updated</span><button type="button" class="btn-primary v3-accept-btn" id="revAccept">Accept</button></div>
+      <div id="revWarn" class="v3-alert bad" role="alert" hidden></div>
+      <label class="v3-check" id="revAckRow" hidden><input type="checkbox" id="revAck"> I understand that I will receive much less than the pool price.</label>
+      <p class="v3-note" id="revApproveNote" hidden></p>
+      <button type="button" id="reviewConfirm" class="btn-primary-pro">Confirm swap</button>
+      <button type="button" id="reviewCancel" class="btn-ghost v3-cancel-btn">Cancel</button>
+    </div>
+  </div>
+
+  <div id="recentModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="recentTitle">
+    <div class="modal-card v3-recent-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="recentTitle">Recent transactions</h2>
+        <button type="button" class="btn-close" id="closeRecent" aria-label="Close">×</button>
+      </div>
+      <div id="recentList" class="v3-recent-list"></div>
+      <p class="v3-note">Saved only in this browser. Status is checked on Polkadot Hub.</p>
+      <button type="button" id="recentClear" class="btn-ghost v3-cancel-btn">Clear history</button>
+    </div>
+  </div>
+
+  <div id="toastStack" class="v3-toasts" aria-live="polite"></div>
+
+  <div id="approveModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="approveTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="approveTitle">Approve exact amount</h2>
+        <button type="button" class="btn-close" id="closeApprove" aria-label="Close">×</button>
+      </div>
+      <p class="v3-note">Only the amount below will be approved. This page does not approve unlimited spending.</p>
+      <div class="swap-details">
+        <div class="detail-row"><span>Token</span><span id="approveToken">—</span></div>
+        <div class="detail-row"><span>Amount</span><span id="approveAmount">—</span></div>
+        <div class="detail-row"><span>Approved contract</span><span id="approveSpender" class="mono">—</span></div>
+      </div>
+      <p class="v3-note" id="approveExtra"></p>
+      <button type="button" id="approveConfirm" class="btn-primary-pro">Approve</button>
+      <button type="button" id="approveCancel" class="btn-ghost v3-cancel-btn">Cancel</button>
+    </div>
+  </div>
+
+  <div id="incModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="incTitle">
+    <div class="modal-card v3-review-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="incTitle">Review add liquidity</h2>
+        <button type="button" class="btn-close" id="closeInc" aria-label="Close">×</button>
+      </div>
+      <p class="v3-note" id="incPool">—</p>
+      <div id="incLegs"></div>
+      <div class="swap-details">
+        <div class="detail-row"><span>Current price</span><span id="incPrice">—</span></div>
+        <div class="detail-row"><span>Range</span><span id="incRange">—</span></div>
+        <div class="detail-row"><span>Position after</span><span id="incAfter" class="v3-amt">—</span></div>
+        <div class="detail-row"><span title="The deposit reverts if the contract would take less than this. Nothing is deposited and only the network fee is spent.">Minimum deposited ⓘ</span><span id="incMin">—</span></div>
+        <div class="detail-row"><span>Network fee</span><span id="incGas">—</span></div>
+        <div class="detail-row"><span>Max slippage · Deadline</span><span id="incSlip">—</span></div>
+      </div>
+      <p class="v3-section-label">Wallet prompts</p>
+      <ol id="incSteps" class="v3-steps"></ol>
+      <p class="v3-note" id="incNow" role="status" hidden></p>
+      <p class="v3-note">If the price moves past the minimums before the deposit runs, the transaction reverts: nothing is deposited and only the network fee is spent. The contract never takes more than the amounts shown.</p>
+      <div id="incUpdated" class="v3-alert warn v3-updated" role="alert" hidden><span id="incUpdatedText">Price updated — review amounts</span><button type="button" class="btn-primary v3-accept-btn" id="incAccept">Accept</button></div>
+      <div id="incWarn" class="v3-alert bad" role="alert" hidden></div>
+      <button type="button" id="incConfirm" class="btn-primary-pro">Add liquidity</button>
+      <button type="button" id="incCancel" class="btn-ghost v3-cancel-btn">Cancel</button>
+    </div>
+  </div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
+  <script defer src="config.js"></script>
+  <script defer src="js/v3-polkadot.js"></script>
+  <script defer src="js/v3-polkadot-apr-calc.js"></script>
+
+  <footer class="site-footer">
+    <span class="sf-fine">© 2026 SoneVibe · DeFi carries risk. Nothing on this site is financial advice.</span>
+    <div class="sf-links">
+      <a href="docs.html">Docs</a>
+      <a href="https://x.com/Sonevibe" target="_blank" rel="noopener noreferrer">X · @Sonevibe</a>
+      <a href="https://x.com/Real_Dennis_S_F" target="_blank" rel="noopener noreferrer">X · @Real_Dennis_S_F</a>
+      <a href="https://t.me/SoneVibe" target="_blank" rel="noopener noreferrer">Telegram</a>
+      <a href="https://github.com/SoneVibe/Lending" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+  </footer>
+  <script src="nav.js"></script>
+</body>
+</html>
