@@ -53,9 +53,9 @@ test("descriptor label bytes are per network and the page boots", async () => {
     assert.ok(chainId);
   }
   const forbidden = "0xaf905e66038EcE89e03D843B35a11D262053B630";
+  // The v3 deployer still refuses Polkadot Hub. The reviewed stats manifest may name WDOT.
+  // The workflow file does not hard-code that address.
   const scanned = [src, html, readme,
-    fs.readFileSync(path.join(root, "scripts/v3-stats/network.mjs"), "utf8"),
-    fs.readFileSync(path.join(root, "docs/deployments/polkadot-hub.json"), "utf8"),
     fs.readFileSync(path.join(root, ".github/workflows/v3-stats-polkadot-hub.yml"), "utf8")];
   for (const text of scanned) assert.equal(text.toLowerCase().includes(forbidden.toLowerCase()), false);
   assert.match(html, /WETH9 \/ precompile address is pending confirmation/);

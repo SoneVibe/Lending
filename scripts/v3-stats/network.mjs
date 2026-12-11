@@ -1,7 +1,5 @@
 // One process indexes one network. Preserve the legacy BNB defaults and files.
-// Base, Soneium, and Astar use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
-// Polkadot Hub stays pre-deploy until factory and deployBlock are filled in.
-// Polkadot Hub has no wrapped-native address yet. WETH9 / precompile confirmation is still open.
+// Base, Soneium, Astar, and Polkadot Hub use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
 
 const BNB_RPCS = [
   "https://bsc.publicnode.com",
@@ -39,6 +37,13 @@ const ASTAR_USDT = "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283"; // cBridge Teth
 const ASTAR_USDT_XC20 = "0xfFFfffFF000000000000000000000001000007C0"; // Statemint Tether USD, 6 decimals
 const ASTAR_WASTR = "0x37795FdD8C165CaB4D6c05771D564d80439CD093"; // canonical WASTR
 const ASTAR_STABLES = [ASTAR_USDC, ASTAR_USDT, ASTAR_USDT_XC20];
+
+// Polkadot Hub Asset Hub native ERC-20 precompiles, checked with eth_call on
+// https://eth-rpc.polkadot.io (symbol, name, decimals, totalSupply). Not the Base, BNB, Soneium, or Astar addresses.
+const POLKADOT_HUB_USDT = "0x000007c000000000000000000000000001200000"; // asset 1984, USDt, Tether USD, 6 decimals
+const POLKADOT_HUB_USDC = "0x0000053900000000000000000000000001200000"; // asset 1337, USDC, USD Coin, 6 decimals
+const POLKADOT_HUB_WDOT = "0xaf905e66038EcE89e03D843B35a11D262053B630"; // Wrapped DOT, 18 decimals
+const POLKADOT_HUB_STABLES = [POLKADOT_HUB_USDT, POLKADOT_HUB_USDC];
 
 export const NETWORKS = {
   bnb: {
@@ -105,21 +110,23 @@ export const NETWORKS = {
   },
   "polkadot-hub": {
     chainId: 420420419,
-    factory: "",
-    deployBlock: null,
+    factory: "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+    deployBlock: 24275693,
     suffix: "-polkadot-hub",
-    deployed: false,
+    deployed: true,
+    valuation: "stable-anchor",
+    stables: POLKADOT_HUB_STABLES,
     rpcs: [
-      "https://eth-rpc.polkadot.io/",
+      "https://eth-rpc.polkadot.io",
+      // Second confirmer. eth_getLogs is kept only when both endpoints agree.
       "https://blockscout.polkadot.io/api/eth-rpc"
     ],
-    logRange: 900,
-    // Public getLogs windows on this RPC are small. Keep the same cap the Base workflow uses.
+    // On 2026-12-11 both RPCs accepted eth_getLogs spans of 1_000_000 blocks
+    // (factory address filter). 10000 stays inside that cap.
+    logRange: 10000,
     step: 100_000,
-    // Disabled. Do not fill this until the wrapped native / precompile address is confirmed.
-    wrappedNative: "",
+    wrappedNative: POLKADOT_HUB_WDOT,
     nativeCurrencyLabel: "DOT",
-    note: "Polkadot Hub is not selectable in the deployer. WETH9 / precompile address is pending confirmation.",
   },
 };
 

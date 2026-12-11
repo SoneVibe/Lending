@@ -1,6 +1,6 @@
 // SoneVibe V3 stats builder.
 //
-// Reads BNB Chain, Base, Soneium, or Astar directly (no third-party indexer) and writes chain-specific stats:
+// Reads BNB Chain, Base, Soneium, Astar, or Polkadot Hub directly (no third-party indexer) and writes chain-specific stats:
 // pools from factory PoolCreated logs, TVL from pool token balances, and 24h / 7d volume
 // and fees from pool Swap logs. totals.daily7d splits the 7d window into UTC days.
 // Volume is the stablecoin side of each swap, counted once. Fees are the input amount
@@ -12,14 +12,14 @@
 // block, so a partial backfill never replaces it.
 //
 // Env:
-//   V3_STATS_NETWORK     bnb (default), base, soneium, or astar. polkadot-hub exits before scanning.
+//   V3_STATS_NETWORK     bnb (default), base, soneium, astar, or polkadot-hub.
 //   V3_STATS_RPCS        comma-separated RPC URLs for that network (two or more; rotated for calls)
 //   V3_STATS_OUT         output path (default: docs/data/v3-stats.json, or the network suffix)
 //   V3_STATS_STATE       checkpoint path (default: ./checkpoint.json)
 //   V3_STATS_LOG_RANGE   max blocks per eth_getLogs call (default: 5000)
 //   V3_STATS_TO_BLOCK    snapshot block (default: head minus 3 confirmations)
 //   V3_STATS_BLOCK_HASH  required hash of that block, when set
-//   V3_STATS_STEP        max new blocks in one run (default: 5000000 on BNB and Base, 100000 on Soneium, Astar, and the pre-deploy networks)
+//   V3_STATS_STEP        max new blocks in one run (default: 5000000 on BNB and Base, 100000 on Soneium, Astar, and Polkadot Hub)
 //   GITHUB_OUTPUT        when set, "commit=true" is appended after a checkpoint is saved
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync } from "node:fs";
@@ -28,6 +28,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Interface, formatUnits, getAddress, id as topicId } from "ethers";
 import { CHAIN_ID, FACTORY, DEPLOY as FACTORY_DEPLOY_BLOCK, OVERLAP, emptyState, loadCheckpoint, rewind, saveCheckpoint, foldAggregates } from "./checkpoint.mjs";
 import { STABLE_ANCHOR, NETWORK_STABLES, WRAPPED_NATIVE, NETWORKS, NETWORK_ID, DEPLOYED, FILE_SUFFIX, DEFAULT_RPCS, DEFAULT_LOG_RANGE, DEFAULT_STEP, VERIFY_CHAIN_ID } from "./network.mjs";
+import { POLKADOT_HUB_FEES, ZERO_ADDRESS, REVIVE_DISCOVERY_NOTE, WDOT_MINT_BURN_NOTE, TOPIC_TRANSFER, TOPIC_DEPOSIT, TOPIC_WITHDRAWAL, discoveryCalls, accountWdotMintBurnLogs, discardWdotMintBurn, loadPolkadotHubManifest } from "./polkadot-hub.mjs";
 export { FACTORY, FACTORY_DEPLOY_BLOCK };
 import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken } from "./volume.mjs";
 
@@ -77,6 +78,12 @@ const poolIface = new Interface([
   "event Swap(address indexed sender, address indexed recipient, int256 amount0, int256 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick)",
   "function slot0() view returns (uint160 sqrtPriceX96, int24 tick, uint16 observationIndex, uint16 observationCardinality, uint16 observationCardinalityNext, uint8 feeProtocol, bool unlocked)",
   "function liquidity() view returns (uint128)"
+]);
+const poolMetaIface = new Interface([
+  "function token0() view returns (address)",
+  "function token1() view returns (address)",
+  "function fee() view returns (uint24)",
+  "function tickSpacing() view returns (int24)"
 ]);
 const erc20Iface = new Interface([
   "function balanceOf(address) view returns (uint256)",
@@ -586,17 +593,75 @@ function tvlNote() {
   if (NETWORK_ID === "astar") {
     return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to Astar USDC and USDT at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
   }
+  if (NETWORK_ID === "polkadot-hub") {
+    return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to Polkadot Hub USDt and USDC at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
+  }
   if (STABLE_ANCHOR) {
     return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to that network's stablecoins at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
   }
   return "TVL = token balances held by each pool contract, valued with on-chain prices. ETH uses pool 0x60fD05b76425779c134EF7e2A9A8695D957a102e only when its liquidity and sqrtPriceX96 are non-zero and the USDT-per-ETH spot is finite and positive. That spot is not manipulation-proof. When it is not usable, ETH balances stay unpriced.";
 }
 
+// Polkadot Hub only. PoolCreated logs miss pools opened through Substrate Revive.call.
+// getPool across the configured tokens and fee tiers, plus pools named in the
+// deployment file, fills those in. A pool already found in logs keeps its log row.
+async function discoverPolkadotHubPools(known, state, blockTag) {
+  const manifest = loadPolkadotHubManifest();
+  const tokens = [];
+  for (const token of manifest.tokens || []) tokens.push(token.address);
+  for (const stable of NETWORK_STABLES) tokens.push(stable);
+  if (WRAPPED_NATIVE) tokens.push(WRAPPED_NATIVE);
+  const calls = discoveryCalls(tokens, POLKADOT_HUB_FEES);
+  let found = 0;
+  for (const query of calls) {
+    const [pool] = await call(factoryIface, FACTORY, "getPool", [query.tokenA, query.tokenB, query.fee], blockTag);
+    if (!pool || lc(pool) === lc(ZERO_ADDRESS) || known.has(lc(pool))) continue;
+    const row = await readPolkadotHubPool(pool, blockTag);
+    if (row.fee !== query.fee) throw new Error("factory.getPool fee mismatch for " + row.address);
+    known.set(lc(row.address), row);
+    found++;
+  }
+  for (const listed of manifest.pools || []) {
+    const addr = listed && listed.address;
+    if (!addr || known.has(lc(addr))) continue;
+    const row = await readPolkadotHubPool(addr, blockTag);
+    if (listed.token0 && lc(row.token0) !== lc(listed.token0)) throw new Error("listed pool token0 mismatch for " + row.address);
+    if (listed.token1 && lc(row.token1) !== lc(listed.token1)) throw new Error("listed pool token1 mismatch for " + row.address);
+    if (listed.fee != null && row.fee !== Number(listed.fee)) throw new Error("listed pool fee mismatch for " + row.address);
+    known.set(lc(row.address), row);
+    found++;
+  }
+  for (const fee of POLKADOT_HUB_FEES) {
+    if (state.feeTiers.some((row) => row.fee === fee)) continue;
+    const [spacing] = await call(factoryIface, FACTORY, "feeAmountTickSpacing", [fee], blockTag);
+    if (Number(spacing) === 0) continue;
+    state.feeTiers.push({ fee, tickSpacing: Number(spacing), block: FACTORY_DEPLOY_BLOCK });
+  }
+  console.log("Polkadot Hub state discovery:", calls.length, "getPool calls,", found, "pools absent from PoolCreated logs.", REVIVE_DISCOVERY_NOTE);
+}
+
+async function readPolkadotHubPool(address, blockTag) {
+  const [token0] = await call(poolMetaIface, address, "token0", [], blockTag);
+  const [token1] = await call(poolMetaIface, address, "token1", [], blockTag);
+  const [fee] = await call(poolMetaIface, address, "fee", [], blockTag);
+  const [tickSpacing] = await call(poolMetaIface, address, "tickSpacing", [], blockTag);
+  const [onFactory] = await call(factoryIface, FACTORY, "getPool", [token0, token1, fee], blockTag);
+  if (lc(onFactory) !== lc(address)) throw new Error("state-discovered pool is not on the factory: " + address);
+  return {
+    address: getAddress(address),
+    token0: getAddress(token0),
+    token1: getAddress(token1),
+    fee: Number(fee),
+    tickSpacing: Number(tickSpacing),
+    createdBlock: FACTORY_DEPLOY_BLOCK
+  };
+}
+
 async function main() {
   if (!DEPLOYED || typeof FACTORY !== "string" || !FACTORY || !Number.isSafeInteger(FACTORY_DEPLOY_BLOCK)) {
     throw new Error(NETWORK_ID + " is pre-deploy. Factory address and deployBlock are empty, so this run does not scan.");
   }
-  // BNB keeps its stablecoin list. Base, Soneium, and Astar each have their own stable-anchor list.
+  // BNB keeps its stablecoin list. Base, Soneium, Astar, and Polkadot Hub each have their own stable-anchor list.
   // Other networks must not reuse either list, so a scan cannot publish an invented TVL.
   if (NETWORK_ID !== "bnb" && !STABLE_ANCHOR) {
     throw new Error(NETWORK_ID + " has no stablecoin valuation configured. Refusing to write stats.");
@@ -674,6 +739,9 @@ async function main() {
       fee: Number(ev.args.fee), tickSpacing: Number(ev.args.tickSpacing), createdBlock: Number(BigInt(log.blockNumber))
     });
   }
+  if (NETWORK_ID === "polkadot-hub") {
+    await discoverPolkadotHubPools(known, state, "0x" + toBlock.toString(16));
+  }
   state.pools = [...known.values()].sort((a, b) => a.createdBlock - b.createdBlock || a.address.localeCompare(b.address));
   console.log("Pools:", state.pools.length, "(factory", factoryFrom, "→", toBlock + ", swaps from", scanFrom + ")");
 
@@ -706,6 +774,22 @@ async function main() {
         });
       }
     }
+  }
+
+  // WDOT emits Transfer(0x0 -> user) alongside Deposit, and Transfer(user -> 0x0)
+  // alongside Withdrawal. accountWdotMintBurnLogs counts each mint or burn once.
+  // discardWdotMintBurn drops that total so it is not added to TVL or volume.
+  // Pool balances below come only from balanceOf.
+  if (NETWORK_ID === "polkadot-hub" && scanFrom <= toBlock) {
+    const wdotLogs = await getLogs({
+      address: WRAPPED_NATIVE,
+      topics: [[TOPIC_TRANSFER, TOPIC_DEPOSIT, TOPIC_WITHDRAWAL]]
+    }, scanFrom, toBlock);
+    const accounted = accountWdotMintBurnLogs(wdotLogs);
+    if (discardWdotMintBurn(accounted) !== null) {
+      throw new Error("WDOT mint/burn events must not be added to TVL or volume");
+    }
+    console.log("WDOT mint/burn counted once: mints", accounted.mints.toString(), "burns", accounted.burns.toString(), "dropped Deposit/Withdrawal duplicates", accounted.droppedDuplicates + ".", WDOT_MINT_BURN_NOTE);
   }
 
   const anchorNumber = Math.max(FACTORY_DEPLOY_BLOCK - 1, toBlock - OVERLAP);
@@ -993,6 +1077,17 @@ async function main() {
     unpricedFeesByToken: unpricedFeesByToken(historyFeesByToken)
   };
   const anyPriced = totals.pricedPools > 0;
+  const notes = [
+    tvlNote(),
+    "Volume = the stablecoin side of each swap, counted once, at $1 of that stablecoin (by address and decimals). It does not use a snapshot or spot price.",
+    "Fee USD = that stable-leg volume × the pool fee tier from PoolCreated / 1000000. The fee token amount is the input × the same tier. lpUsd excludes the protocol share (slot0.feeProtocol) at the snapshot.",
+    "A swap with no stablecoin leg is counted once in unpricedSwaps. Its volumeUsd and feesUsd are omitted, not reported as zero. history.unpricedFeesByToken keeps those fees in each input token's own units.",
+    "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
+    "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
+    "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
+    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals."
+  ];
+  if (NETWORK_ID === "polkadot-hub") notes.push(REVIVE_DISCOVERY_NOTE, WDOT_MINT_BURN_NOTE);
   const result = {
     schemaVersion: SCHEMA_VERSION,
     chainId: CHAIN_ID,
@@ -1003,16 +1098,7 @@ async function main() {
     window7d: { seconds: WINDOW_7D_SECONDS, fromBlock: fromBlock7d, toBlock, fromTimestamp: start7d.timestamp, toTimestamp: end.timestamp },
     discovery: { deployBlock: FACTORY_DEPLOY_BLOCK, scannedToBlock: toBlock, ...(STABLE_ANCHOR ? { blockHash: end.hash, feeTiers: [...state.feeTiers].sort((a,b) => a.fee-b.fee) } : {}) },
     prices: Object.fromEntries([...prices.entries()].map(([a, v]) => [getAddress(a), { usd: round(v.usd, 8), source: v.source }])),
-    notes: [
-      tvlNote(),
-      "Volume = the stablecoin side of each swap, counted once, at $1 of that stablecoin (by address and decimals). It does not use a snapshot or spot price.",
-      "Fee USD = that stable-leg volume × the pool fee tier from PoolCreated / 1000000. The fee token amount is the input × the same tier. lpUsd excludes the protocol share (slot0.feeProtocol) at the snapshot.",
-      "A swap with no stablecoin leg is counted once in unpricedSwaps. Its volumeUsd and feesUsd are omitted, not reported as zero. history.unpricedFeesByToken keeps those fees in each input token's own units.",
-      "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
-      "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
-      "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
-      "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals."
-    ],
+    notes,
     history,
     totals: {
       tvlUsd: anyPriced || (STABLE_ANCHOR && states.length === 0) ? round(totals.tvlUsd, 2) : null,

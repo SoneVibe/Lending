@@ -111,37 +111,38 @@ test("astar is deployed with its own factory, WASTR, and stable anchors", () => 
   }
 });
 
-for (const [id, chainId, suffix, rpc, wrapped] of [
-  ["polkadot-hub", 420420419, "-polkadot-hub", "https://eth-rpc.polkadot.io/", ""],
-]) {
-  test(id + " is configured and does not scan before deploy", () => {
-    const cfg = networkConfig(id);
-    assert.equal(cfg.NETWORK_ID, id);
-    assert.equal(cfg.CHAIN_ID, chainId);
-    assert.equal(cfg.FACTORY, "");
-    assert.equal(cfg.DEPLOY, null);
-    assert.equal(cfg.FILE_SUFFIX, suffix);
-    assert.equal(cfg.DEFAULT_STEP, 100_000);
-    assert.equal(cfg.DEFAULT_LOG_RANGE, 900);
-    assert.equal(cfg.DEPLOYED, false);
-    assert.equal(cfg.STABLE_ANCHOR, false);
-    assert.deepEqual(cfg.stables, []);
-    assert.equal(cfg.wrappedNative, wrapped);
-    assert.equal(cfg.DEFAULT_RPCS[0], rpc);
-    assert.ok(cfg.DEFAULT_RPCS.length >= 2);
+test("polkadot-hub is deployed with its own factory, WDOT, and stable anchors", () => {
+  const cfg = networkConfig("polkadot-hub");
+  assert.equal(cfg.NETWORK_ID, "polkadot-hub");
+  assert.equal(cfg.CHAIN_ID, 420420419);
+  assert.equal(cfg.FACTORY, "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949");
+  assert.equal(cfg.DEPLOY, 24275693);
+  assert.equal(cfg.FILE_SUFFIX, "-polkadot-hub");
+  assert.equal(cfg.DEFAULT_STEP, 100_000);
+  assert.equal(cfg.DEFAULT_LOG_RANGE, 10000);
+  assert.equal(cfg.DEPLOYED, true);
+  assert.equal(cfg.STABLE_ANCHOR, true);
+  assert.equal(cfg.wrappedNative, "0xaf905e66038EcE89e03D843B35a11D262053B630");
+  assert.deepEqual(cfg.stables, [
+    "0x000007c000000000000000000000000001200000",
+    "0x0000053900000000000000000000000001200000",
+  ]);
+  assert.equal(cfg.DEFAULT_RPCS[0], "https://eth-rpc.polkadot.io");
+  assert.ok(cfg.DEFAULT_RPCS.includes("https://blockscout.polkadot.io/api/eth-rpc"));
+  assert.ok(cfg.DEFAULT_RPCS.length >= 2);
+  assert.notEqual(cfg.FACTORY, "0xCe4a761e8673928E40F9C573777590b7d7e2212D");
+  assert.notEqual(cfg.FACTORY, "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0");
+  assert.equal(cfg.stables.includes("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"), false);
+  assert.equal(cfg.stables.includes("0x55d398326f99059fF775485246999027B3197955"), false);
+  assert.equal(cfg.stables.includes("0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369"), false);
+  assert.equal(cfg.stables.includes("0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98"), false);
 
-    const scan = run(["index.mjs"], { V3_STATS_NETWORK: id });
-    assert.equal(scan.status, 0, scan.stderr);
-    assert.match(scan.stdout, /pre-deploy/);
-    assert.match(scan.stdout, /No scan and no output/);
-
-    for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-soneium.json"], ["V3_STATS_STATE", "./checkpoint-soneium.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-astar.json"], ["V3_STATS_STATE", "./checkpoint-astar.json"]]) {
-      const blocked = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: id, [key]: value });
-      assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
-      assert.match(blocked.stderr, /other network's files/);
-    }
-  });
-}
+  for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-soneium.json"], ["V3_STATS_STATE", "./checkpoint-soneium.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-astar.json"], ["V3_STATS_STATE", "./checkpoint-astar.json"]]) {
+    const blocked = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "polkadot-hub", [key]: value });
+    assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+    assert.match(blocked.stderr, /other network's files/);
+  }
+});
 
 test("an unknown stats network is rejected", () => {
   const runResult = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "ethereum" });
