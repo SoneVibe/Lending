@@ -7,12 +7,12 @@
 import { Interface, formatUnits, getAddress, id as topicId } from "ethers";
 import { readFileSync } from "node:fs";
 import { FACTORY, FACTORY_DEPLOY_BLOCK, confirmedHeader, windowStartBlock, getLogs, rpc } from "./index.mjs";
-import { CHAIN_ID, IS_BASE, BASE_STABLES } from "./network.mjs";
+import { CHAIN_ID, STABLE_ANCHOR, NETWORK_STABLES } from "./network.mjs";
 
 const USDT = "0x55d398326f99059ff775485246999027b3197955";
 const ETH = "0x2170ed0880ac9a755fd29b2688956bd959f933f8";
 const ETH_USDT_POOL = "0x60fd05b76425779c134ef7e2a9a8695d957a102e";
-const STABLES = new Set(IS_BASE ? BASE_STABLES.map(a => a.toLowerCase()) : [
+const STABLES = new Set(STABLE_ANCHOR ? NETWORK_STABLES.map(a => a.toLowerCase()) : [
   "0x55d398326f99059ff775485246999027b3197955",
   "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
   "0xe9e7cea3dedca5984780bafc599bd69add087d56",
@@ -126,7 +126,7 @@ async function main() {
     });
   }
   let ethPrice = null;
-  const ethPool = !IS_BASE && pools.get(ETH_USDT_POOL);
+  const ethPool = !STABLE_ANCHOR && pools.get(ETH_USDT_POOL);
   if (ethPool) {
     const slot0 = poolIface.decodeFunctionResult("slot0", await ethCall(ethPool.address, poolIface.encodeFunctionData("slot0"), tag));
     const [liquidity] = poolIface.decodeFunctionResult("liquidity", await ethCall(ethPool.address, poolIface.encodeFunctionData("liquidity"), tag));

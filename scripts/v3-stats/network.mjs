@@ -1,5 +1,6 @@
 // One process indexes one network. Preserve the legacy BNB defaults and files.
-// Soneium, Astar, and Polkadot Hub stay pre-deploy until factory and deployBlock are filled in.
+// Soneium uses the same stable-anchor scan as Base, with its own factory, WETH, and stablecoins.
+// Astar and Polkadot Hub stay pre-deploy until factory and deployBlock are filled in.
 // Polkadot Hub has no wrapped-native address yet. WETH9 / precompile confirmation is still open.
 
 const BNB_RPCS = [
@@ -21,6 +22,16 @@ const BASE_RPCS = [
   "https://base.drpc.org"
 ];
 
+export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+export const BASE_USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"; // Base standard bridge, 6 decimals
+export const BASE_STABLES = [BASE_USDC, BASE_USDT];
+export const BASE_WETH = "0x4200000000000000000000000000000000000006";
+
+// Soneium docs (docs.soneium.org): bridged USDC and USDT. Not the Base or BNB addresses.
+const SONEIUM_USDC = "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369"; // Bridged USDC (USDC.e), 6 decimals
+const SONEIUM_USDT = "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35"; // Tether USD, 6 decimals
+const SONEIUM_WETH = "0x4200000000000000000000000000000000000006"; // OP Stack WETH9 predeploy
+
 export const NETWORKS = {
   bnb: {
     chainId: 56,
@@ -38,24 +49,30 @@ export const NETWORKS = {
     deployBlock: 0x4113a3a,
     suffix: "-base",
     deployed: true,
+    valuation: "stable-anchor",
+    stables: BASE_STABLES,
+    wrappedNative: BASE_WETH,
     rpcs: BASE_RPCS,
     logRange: 900,
     step: 5_000_000,
   },
   soneium: {
     chainId: 1868,
-    factory: "",
-    deployBlock: null,
+    factory: "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+    deployBlock: 31935876,
     suffix: "-soneium",
-    deployed: false,
+    deployed: true,
+    valuation: "stable-anchor",
+    stables: [SONEIUM_USDC, SONEIUM_USDT],
     rpcs: [
-      "https://rpc.soneium.org/",
-      "https://soneium.drpc.org",
-      "https://soneium-rpc.publicnode.com"
+      "https://rpc.soneium.org",
+      "https://soneium-rpc.publicnode.com",
+      // drpc's free plan rejects eth_getLogs ranges over 100 blocks, so it stays last.
+      "https://soneium.drpc.org"
     ],
     logRange: 900,
     step: 100_000,
-    wrappedNative: "0x4200000000000000000000000000000000000006",
+    wrappedNative: SONEIUM_WETH,
     nativeCurrencyLabel: "ETH",
   },
   astar: {
@@ -99,7 +116,9 @@ const selected = NETWORKS[network];
 if (!selected) throw new Error("Unknown V3_STATS_NETWORK: " + network);
 
 export const NETWORK_ID = network;
-export const IS_BASE = network === "base";
+export const STABLE_ANCHOR = selected.valuation === "stable-anchor";
+export const NETWORK_STABLES = Array.isArray(selected.stables) ? selected.stables : [];
+export const WRAPPED_NATIVE = selected.wrappedNative || "";
 export const DEPLOYED = selected.deployed === true;
 export const CHAIN_ID = selected.chainId;
 export const FACTORY = selected.factory;
@@ -110,8 +129,3 @@ export const DEFAULT_LOG_RANGE = selected.logRange;
 export const DEFAULT_STEP = selected.step;
 // Base already checks eth_chainId per endpoint. BNB keeps its previous path.
 export const VERIFY_CHAIN_ID = network !== "bnb";
-
-export const BASE_USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-export const BASE_USDT = "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2"; // Base standard bridge, 6 decimals
-export const BASE_STABLES = [BASE_USDC, BASE_USDT];
-export const BASE_WETH = "0x4200000000000000000000000000000000000006";
