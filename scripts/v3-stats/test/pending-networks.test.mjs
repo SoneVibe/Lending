@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const cwd = fileURLToPath(new URL("../", import.meta.url));
+
+function run(args, env) {
+  return spawnSync(process.execPath, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+}
+
+function networkConfig(id) {
+  const runResult = run(["--input-type=module", "-e", `
+    import { NETWORK_ID, CHAIN_ID, FACTORY, DEPLOY, FILE_SUFFIX, DEFAULT_STEP, DEFAULT_LOG_RANGE, DEFAULT_RPCS, DEPLOYED, NETWORKS } from "./network.mjs";
+    console.log(JSON.stringify({ NETWORK_ID, CHAIN_ID, FACTORY, DEPLOY, FILE_SUFFIX, DEFAULT_STEP, DEFAULT_LOG_RANGE, DEFAULT_RPCS, DEPLOYED, wrappedNative: NETWORKS[NETWORK_ID].wrappedNative || "" }));
+  `], { V3_STATS_NETWORK: id });
+  assert.equal(runResult.status, 0, runResult.stderr);
+  return JSON.parse(runResult.stdout);
+}
+
+test("BNB and Base network defaults are unchanged", () => {
+  const bnb = networkConfig("bnb");
+  assert.equal(bnb.CHAIN_ID, 56);
+  assert.equal(bnb.FACTORY, "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0");
+  assert.equal(bnb.DEPLOY, 137120115);
+  assert.equal(bnb.FILE_SUFFIX, "");
+  assert.equal(bnb.DEFAULT_STEP, 5_000_000);
+  assert.equal(bnb.DEFAULT_LOG_RANGE, 5000);
+  assert.equal(bnb.DEPLOYED, true);
+  assert.ok(bnb.DEFAULT_RPCS.includes("https://bsc-dataseed.bnbchain.org"));
+
+  const base = networkConfig("base");
+  assert.equal(base.CHAIN_ID, 8453);
+  assert.equal(base.FACTORY, "0xCe4a761e8673928E40F9C573777590b7d7e2212D");
+  assert.equal(base.DEPLOY, 0x4113a3a);
+  assert.equal(base.FILE_SUFFIX, "-base");
+  assert.equal(base.DEFAULT_STEP, 5_000_000);
+  assert.equal(base.DEFAULT_LOG_RANGE, 900);
+  assert.equal(base.DEPLOYED, true);
+  assert.ok(base.DEFAULT_RPCS.includes("https://mainnet.base.org"));
+});
+
+for (const [id, chainId, suffix, rpc, wrapped] of [
+  ["soneium", 1868, "-soneium", "https://rpc.soneium.org/", "0x4200000000000000000000000000000000000006"],
+  ["astar", 592, "-astar", "https://evm.astar.network", "0x37795FdD8C165CaB4D6c05771D564d80439CD093"],
+  ["polkadot-hub", 420420419, "-polkadot-hub", "https://eth-rpc.polkadot.io/", ""],
+]) {
+  test(id + " is configured and does not scan before deploy", () => {
+    const cfg = networkConfig(id);
+    assert.equal(cfg.NETWORK_ID, id);
+    assert.equal(cfg.CHAIN_ID, chainId);
+    assert.equal(cfg.FACTORY, "");
+    assert.equal(cfg.DEPLOY, null);
+    assert.equal(cfg.FILE_SUFFIX, suffix);
+    assert.equal(cfg.DEFAULT_STEP, 100_000);
+    assert.equal(cfg.DEFAULT_LOG_RANGE, 900);
+    assert.equal(cfg.DEPLOYED, false);
+    assert.equal(cfg.wrappedNative, wrapped);
+    assert.equal(cfg.DEFAULT_RPCS[0], rpc);
+    assert.ok(cfg.DEFAULT_RPCS.length >= 2);
+
+    const scan = run(["index.mjs"], { V3_STATS_NETWORK: id });
+    assert.equal(scan.status, 0, scan.stderr);
+    assert.match(scan.stdout, /pre-deploy/);
+    assert.match(scan.stdout, /No scan and no output/);
+
+    for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"]]) {
+      const blocked = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: id, [key]: value });
+      assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+      assert.match(blocked.stderr, /other network's files/);
+    }
+  });
+}
+
+test("an unknown stats network is rejected", () => {
+  const runResult = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "ethereum" });
+  assert.equal(runResult.status, 1);
+  assert.match(runResult.stderr, /Unknown V3_STATS_NETWORK/);
+});
