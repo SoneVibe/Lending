@@ -74,15 +74,44 @@ test("soneium is deployed with its own factory, WETH, and stable anchors", () =>
   assert.equal(cfg.stables.includes("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"), false);
   assert.equal(cfg.stables.includes("0x55d398326f99059fF775485246999027B3197955"), false);
 
-  for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"]]) {
+  for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-astar.json"], ["V3_STATS_STATE", "./checkpoint-astar.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-polkadot-hub.json"], ["V3_STATS_STATE", "./checkpoint-polkadot-hub.json"]]) {
     const blocked = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "soneium", [key]: value });
     assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
     assert.match(blocked.stderr, /other network's files/);
   }
 });
 
+test("astar is deployed with its own factory, WASTR, and stable anchors", () => {
+  const cfg = networkConfig("astar");
+  assert.equal(cfg.NETWORK_ID, "astar");
+  assert.equal(cfg.CHAIN_ID, 592);
+  assert.equal(cfg.FACTORY, "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E");
+  assert.equal(cfg.DEPLOY, 15857659);
+  assert.equal(cfg.FILE_SUFFIX, "-astar");
+  assert.equal(cfg.DEFAULT_STEP, 100_000);
+  assert.equal(cfg.DEFAULT_LOG_RANGE, 900);
+  assert.equal(cfg.DEPLOYED, true);
+  assert.equal(cfg.STABLE_ANCHOR, true);
+  assert.equal(cfg.wrappedNative, "0x37795FdD8C165CaB4D6c05771D564d80439CD093");
+  assert.deepEqual(cfg.stables, [
+    "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98",
+    "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283",
+    "0xfFFfffFF000000000000000000000001000007C0",
+  ]);
+  assert.equal(cfg.DEFAULT_RPCS[0], "https://evm.astar.network");
+  assert.ok(cfg.DEFAULT_RPCS.length >= 2);
+  assert.notEqual(cfg.FACTORY, "0xCe4a761e8673928E40F9C573777590b7d7e2212D");
+  assert.equal(cfg.stables.includes("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"), false);
+  assert.equal(cfg.stables.includes("0x55d398326f99059fF775485246999027B3197955"), false);
+
+  for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-soneium.json"], ["V3_STATS_STATE", "./checkpoint-soneium.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-polkadot-hub.json"], ["V3_STATS_STATE", "./checkpoint-polkadot-hub.json"]]) {
+    const blocked = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "astar", [key]: value });
+    assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+    assert.match(blocked.stderr, /other network's files/);
+  }
+});
+
 for (const [id, chainId, suffix, rpc, wrapped] of [
-  ["astar", 592, "-astar", "https://evm.astar.network", "0x37795FdD8C165CaB4D6c05771D564d80439CD093"],
   ["polkadot-hub", 420420419, "-polkadot-hub", "https://eth-rpc.polkadot.io/", ""],
 ]) {
   test(id + " is configured and does not scan before deploy", () => {
@@ -106,7 +135,7 @@ for (const [id, chainId, suffix, rpc, wrapped] of [
     assert.match(scan.stdout, /pre-deploy/);
     assert.match(scan.stdout, /No scan and no output/);
 
-    for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-soneium.json"], ["V3_STATS_STATE", "./checkpoint-soneium.json"]]) {
+    for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-soneium.json"], ["V3_STATS_STATE", "./checkpoint-soneium.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-astar.json"], ["V3_STATS_STATE", "./checkpoint-astar.json"]]) {
       const blocked = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: id, [key]: value });
       assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
       assert.match(blocked.stderr, /other network's files/);

@@ -1,6 +1,6 @@
 // SoneVibe V3 stats builder.
 //
-// Reads BNB Chain, Base, or Soneium directly (no third-party indexer) and writes chain-specific stats:
+// Reads BNB Chain, Base, Soneium, or Astar directly (no third-party indexer) and writes chain-specific stats:
 // pools from factory PoolCreated logs, TVL from pool token balances, and 24h / 7d volume
 // and fees from pool Swap logs. totals.daily7d splits the 7d window into UTC days.
 // Volume is the stablecoin side of each swap, counted once. Fees are the input amount
@@ -12,14 +12,14 @@
 // block, so a partial backfill never replaces it.
 //
 // Env:
-//   V3_STATS_NETWORK     bnb (default), base, or soneium. astar and polkadot-hub exit before scanning.
+//   V3_STATS_NETWORK     bnb (default), base, soneium, or astar. polkadot-hub exits before scanning.
 //   V3_STATS_RPCS        comma-separated RPC URLs for that network (two or more; rotated for calls)
 //   V3_STATS_OUT         output path (default: docs/data/v3-stats.json, or the network suffix)
 //   V3_STATS_STATE       checkpoint path (default: ./checkpoint.json)
 //   V3_STATS_LOG_RANGE   max blocks per eth_getLogs call (default: 5000)
 //   V3_STATS_TO_BLOCK    snapshot block (default: head minus 3 confirmations)
 //   V3_STATS_BLOCK_HASH  required hash of that block, when set
-//   V3_STATS_STEP        max new blocks in one run (default: 5000000 on BNB and Base, 100000 on Soneium and the pre-deploy networks)
+//   V3_STATS_STEP        max new blocks in one run (default: 5000000 on BNB and Base, 100000 on Soneium, Astar, and the pre-deploy networks)
 //   GITHUB_OUTPUT        when set, "commit=true" is appended after a checkpoint is saved
 
 import { readFileSync, writeFileSync, renameSync, mkdirSync, appendFileSync } from "node:fs";
@@ -580,8 +580,14 @@ function tvlNote() {
   if (NETWORK_ID === "base") {
     return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to native USDC or bridged USDT at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
   }
-  if (STABLE_ANCHOR) {
+  if (NETWORK_ID === "soneium") {
     return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to bridged USDC (USDC.e) or USDT at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
+  }
+  if (NETWORK_ID === "astar") {
+    return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to Astar USDC and USDT at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
+  }
+  if (STABLE_ANCHOR) {
+    return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to that network's stablecoins at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
   }
   return "TVL = token balances held by each pool contract, valued with on-chain prices. ETH uses pool 0x60fD05b76425779c134EF7e2A9A8695D957a102e only when its liquidity and sqrtPriceX96 are non-zero and the USDT-per-ETH spot is finite and positive. That spot is not manipulation-proof. When it is not usable, ETH balances stay unpriced.";
 }
@@ -590,7 +596,7 @@ async function main() {
   if (!DEPLOYED || typeof FACTORY !== "string" || !FACTORY || !Number.isSafeInteger(FACTORY_DEPLOY_BLOCK)) {
     throw new Error(NETWORK_ID + " is pre-deploy. Factory address and deployBlock are empty, so this run does not scan.");
   }
-  // BNB keeps its stablecoin list. Base and Soneium each have their own stable-anchor list.
+  // BNB keeps its stablecoin list. Base, Soneium, and Astar each have their own stable-anchor list.
   // Other networks must not reuse either list, so a scan cannot publish an invented TVL.
   if (NETWORK_ID !== "bnb" && !STABLE_ANCHOR) {
     throw new Error(NETWORK_ID + " has no stablecoin valuation configured. Refusing to write stats.");

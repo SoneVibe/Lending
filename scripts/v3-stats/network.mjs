@@ -1,6 +1,6 @@
 // One process indexes one network. Preserve the legacy BNB defaults and files.
-// Soneium uses the same stable-anchor scan as Base, with its own factory, WETH, and stablecoins.
-// Astar and Polkadot Hub stay pre-deploy until factory and deployBlock are filled in.
+// Base, Soneium, and Astar use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
+// Polkadot Hub stays pre-deploy until factory and deployBlock are filled in.
 // Polkadot Hub has no wrapped-native address yet. WETH9 / precompile confirmation is still open.
 
 const BNB_RPCS = [
@@ -31,6 +31,14 @@ export const BASE_WETH = "0x4200000000000000000000000000000000000006";
 const SONEIUM_USDC = "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369"; // Bridged USDC (USDC.e), 6 decimals
 const SONEIUM_USDT = "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35"; // Tether USD, 6 decimals
 const SONEIUM_WETH = "0x4200000000000000000000000000000000000006"; // OP Stack WETH9 predeploy
+
+// Astar stables checked with eth_call on https://evm.astar.network (symbol, name, decimals, totalSupply).
+// Not the Base or BNB addresses. DAI and BUSD are on Astar but are not anchors.
+const ASTAR_USDC = "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98"; // cBridge USD Coin, 6 decimals
+const ASTAR_USDT = "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283"; // cBridge Tether USD, 6 decimals
+const ASTAR_USDT_XC20 = "0xfFFfffFF000000000000000000000001000007C0"; // Statemint Tether USD, 6 decimals
+const ASTAR_WASTR = "0x37795FdD8C165CaB4D6c05771D564d80439CD093"; // canonical WASTR
+const ASTAR_STABLES = [ASTAR_USDC, ASTAR_USDT, ASTAR_USDT_XC20];
 
 export const NETWORKS = {
   bnb: {
@@ -77,18 +85,22 @@ export const NETWORKS = {
   },
   astar: {
     chainId: 592,
-    factory: "",
-    deployBlock: null,
+    factory: "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+    deployBlock: 15857659,
     suffix: "-astar",
-    deployed: false,
+    deployed: true,
+    valuation: "stable-anchor",
+    stables: ASTAR_STABLES,
     rpcs: [
       "https://evm.astar.network",
-      "https://1rpc.io/astr"
+      "https://astar.api.onfinality.io/public",
+      // Same 1024-block eth_getLogs cap. Slower than the two above, kept as a third confirmer.
+      "https://rpc.astar.network"
     ],
+    // https://evm.astar.network accepts eth_getLogs through 1024 blocks and rejects 1025.
     logRange: 900,
     step: 100_000,
-    // Canonical WASTR. Not the old ArthSwap WASTR.
-    wrappedNative: "0x37795FdD8C165CaB4D6c05771D564d80439CD093",
+    wrappedNative: ASTAR_WASTR,
     nativeCurrencyLabel: "ASTR",
   },
   "polkadot-hub": {
