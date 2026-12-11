@@ -1,9 +1,12 @@
 name: v3-stats-soneium
 
-# Manual rebuild of docs/data/v3-stats-soneium.json once Soneium V3 is deployed.
-# workflow_dispatch only: no cron and no self-relaunch, so nothing runs before
-# factory and deployBlock are set in scripts/v3-stats/network.mjs.
+# Rebuilds docs/data/v3-stats-soneium.json (SoneVibe V3 TVL, 24h volume, fees, fee APR) from Soneium logs.
+# Same shape as v3-stats-base.yml: hourly cron backup plus a self-relaunch chain.
+# To stop everything, Disable the workflow in the Actions tab.
 on:
+  schedule:
+    # Hourly backup if the self-relaunch chain stops. Staggered from BNB (41) and Base (17).
+    - cron: "53 * * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -39,13 +42,17 @@ jobs:
         working-directory: scripts/v3-stats
         run: npm test
 
-      # Exits 0 without writing stats while factory and deployBlock are empty.
+      # Fails the job (and keeps the last good file) on any RPC or validation error.
+      # A cold start rebuilds from the factory block. The public JSON is written only
+      # after that scan reaches the snapshot, so a partial backfill is not published.
       - name: Build stats
         id: stats
         working-directory: scripts/v3-stats
         env:
           V3_STATS_NETWORK: soneium
+          # Optional private Soneium RPCs. Empty/unset falls back to public defaults in index.mjs.
           V3_STATS_RPCS: ${{ secrets.V3_STATS_SONEIUM_RPCS }}
+          # Soneium public RPCs prefer smaller getLogs windows; keep steps modest vs BNB default 5M.
           V3_STATS_STEP: 100000
         run: node index.mjs
 
@@ -65,3 +72,18 @@ jobs:
             git push origin HEAD:main && exit 0
           done
           exit 1
+
+  relaunch:
+    needs: build
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      actions: write
+    steps:
+      - name: Sleep and dispatch next run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sleep 2700
+          gh workflow run v3-stats-soneium.yml --repo "$GITHUB_REPOSITORY" --ref main
