@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "chainId": 420420419,
+  "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+  "updatedAt": 1797069912,
+  "updatedAtIso": "2026-12-12T10:05:12.000Z",
+  "window": {
+    "seconds": 86400,
+    "fromBlock": 24275693,
+    "toBlock": 24303898,
+    "fromTimestamp": 1797012624,
+    "toTimestamp": 1797069912
+  },
+  "window7d": {
+    "seconds": 604800,
+    "fromBlock": 24275693,
+    "toBlock": 24303898,
+    "fromTimestamp": 1797012624,
+    "toTimestamp": 1797069912
+  },
+  "discovery": {
+    "deployBlock": 24275693,
+    "scannedToBlock": 24303898,
+    "blockHash": "0x4a91272ca9846b209f6ca26ca76b0443854c75558738f0e5e1bd5dcd93e252cf",
+    "feeTiers": [
+      {
+        "fee": 500,
+        "tickSpacing": 10,
+        "block": 24275693
+      },
+      {
+        "fee": 3000,
+        "tickSpacing": 60,
+        "block": 24275693
+      },
+      {
+        "fee": 10000,
+        "tickSpacing": 200,
+        "block": 24275693
+      }
+    ]
+  },
+  "prices": {
+    "0x000007c000000000000000000000000001200000": {
+      "usd": 1,
+      "source": "stablecoin"
+    },
+    "0x0000053900000000000000000000000001200000": {
+      "usd": 1,
+      "source": "stablecoin"
+    }
+  },
+  "notes": [
+    "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to Polkadot Hub USDt and USDC at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.",
+    "Volume = the stablecoin side of each swap, counted once, at $1 of that stablecoin (by address and decimals). It does not use a snapshot or spot price.",
+    "Fee USD = that stable-leg volume × the pool fee tier from PoolCreated / 1000000. The fee token amount is the input × the same tier. lpUsd excludes the protocol share (slot0.feeProtocol) at the snapshot.",
+    "A swap with no stablecoin leg is counted once in unpricedSwaps. Its volumeUsd and feesUsd are omitted, not reported as zero. history.unpricedFeesByToken keeps those fees in each input token's own units.",
+    "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
+    "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
+    "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
+    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals.",
+    "Substrate Revive.call emits no eth_getLogs. Polkadot Hub discovery calls factory.getPool for every configured token pair at fee tiers 500, 3000, and 10000, and includes pools listed in docs/deployments/polkadot-hub.json. TVL, liquidity, and price are read from balanceOf, slot0, and liquidity.",
+    "WDOT emits Transfer from 0x0 to the user alongside Deposit, and Transfer from the user to 0x0 alongside Withdrawal. Each mint or burn is counted once: the zero-address Transfer is kept and the matching Deposit or Withdrawal is dropped. Those events are not added to TVL or volume. TVL reads balanceOf."
+  ],
+  "history": {
+    "fromBlock": 24275693,
+    "toBlock": 24303898,
+    "volumeUsd": 0,
+    "feesUsd": 0,
+    "swaps": 0,
+    "unpricedSwaps": 0,
+    "unpricedFeesByToken": {}
+  },
+  "totals": {
+    "tvlUsd": 0,
+    "volume24hUsd": 0,
+    "fees24hUsd": 0,
+    "lpFees24hUsd": 0,
+    "feeApr": null,
+    "swaps24h": 0,
+    "pools": 0,
+    "pricedPools": 0,
+    "volume7dUsd": 0,
+    "fees7dUsd": 0,
+    "lpFees7dUsd": 0,
+    "swaps7d": 0,
+    "daily7d": [
+      {
+        "day": "2026-12-11",
+        "volumeUsd": 0,
+        "feesUsd": 0,
+        "swaps": 0,
+        "unpricedSwaps": 0
+      },
+      {
+        "day": "2026-12-12",
+        "volumeUsd": 0,
+        "feesUsd": 0,
+        "swaps": 0,
+        "unpricedSwaps": 0
+      }
+    ]
+  },
+  "pools": []
+}
