@@ -777,22 +777,75 @@
     const tabs = $('contractTabs');
     const list = $('contracts');
     if (!tabs || !list) return;
-    const ids = ORDER.filter((id) => state.nets[id]);
+    // V3-only networks, after the V2 tabs, in DEX V3 submenu order.
+    // Addresses and explorers are copied from docs/deployments/{base,soneium,astar,polkadot-hub}.json.
+    const v3Only = [
+      {
+        id: '8453', name: 'Base', explorer: 'https://basescan.org',
+        rows: [
+          ['V3 Factory', '0xCe4a761e8673928E40F9C573777590b7d7e2212D'],
+          ['V3 SwapRouter', '0xaf905e66038EcE89e03D843B35a11D262053B630'],
+          ['V3 NonfungiblePositionManager', '0x9b9219B3834b3E3307267EAa1E38FABCF165fC2e'],
+          ['V3 QuoterV2', '0x746A9456187aee3b6feE534046a3509cC6459a0A'],
+          ['Wrapped native token', '0x4200000000000000000000000000000000000006'],
+        ],
+      },
+      {
+        id: '1868', name: 'Soneium', explorer: 'https://soneium.blockscout.com',
+        rows: [
+          ['V3 Factory', '0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc'],
+          ['V3 SwapRouter', '0x3fCd65F764DC49A4f479399045E1adb65A2854B8'],
+          ['V3 NonfungiblePositionManager', '0x360087272Bd341fD161a9057adAfae10A1d1a011'],
+          ['V3 QuoterV2', '0x7a5c92Ed3022D9e9cb7a3A18e4427496F4cC15b5'],
+          ['Wrapped native token', '0x4200000000000000000000000000000000000006'],
+        ],
+      },
+      {
+        id: '592', name: 'Astar', explorer: 'https://astar.blockscout.com',
+        rows: [
+          ['V3 Factory', '0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E'],
+          ['V3 SwapRouter', '0x0B668f143C592841D2c84ae952956d66E84E4dc8'],
+          ['V3 NonfungiblePositionManager', '0xc6eA5207f872D0912573a84dE1B76b38bb3d98aE'],
+          ['V3 QuoterV2', '0x3a971D80eFcE0aE2fC1D3E68F785dC131590C3F1'],
+          ['Wrapped native token', '0x37795FdD8C165CaB4D6c05771D564d80439CD093'],
+        ],
+      },
+      {
+        id: '420420419', name: 'Polkadot Hub', explorer: 'https://blockscout.polkadot.io',
+        rows: [
+          ['V3 Factory', '0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949'],
+          ['V3 SwapRouter', '0x6F835FDC5629Ff3Bc79E9E7de13D014eA7F7Cb4B'],
+          ['V3 NonfungiblePositionManager', '0xD07e6a8fE9b5c5355d29C1D32427728Bff019df9'],
+          ['V3 QuoterV2', '0x02caF2C6bedF15970Fbab828B696D5C804d442dE'],
+          ['Wrapped native token', '0xaf905e66038EcE89e03D843B35a11D262053B630'],
+        ],
+      },
+    ];
+    const ids = [...ORDER.filter((id) => state.nets[id]), ...v3Only.map((n) => n.id)];
     if (!ids.length) return;
     let active = ids.includes(FLAGSHIP) ? FLAGSHIP : ids[0];
     const draw = () => {
-      const net = state.nets[active];
-      const base = (net.blockExplorerUrls?.[0] || '').replace(/\/$/, '');
-      const rows = [['DEX Factory', net.factory], ['DEX Router', net.router], ['Wrapped native token', net.swapTokens?.base?.underlyingAddress]].filter(([, a]) => isAddr(a));
-      if (String(active) === '56') {
-        [
-          ['V3 Factory', '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0'],
-          ['V3 SwapRouter', '0xfb1c199B8C6F906F86961E9b6943edE918Bf454c'],
-          ['V3 NonfungiblePositionManager', '0x15E861a0b6f6AD1646a3002cfA924D59b114663C'],
-          ['V3 QuoterV2', '0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94'],
-        ].forEach((row) => { if (isAddr(row[1])) rows.push(row); });
+      const extra = v3Only.find((n) => n.id === String(active));
+      let base;
+      let rows;
+      if (extra) {
+        base = extra.explorer.replace(/\/$/, '');
+        rows = extra.rows.filter(([, a]) => isAddr(a));
+      } else {
+        const net = state.nets[active];
+        base = (net.blockExplorerUrls?.[0] || '').replace(/\/$/, '');
+        rows = [['DEX Factory', net.factory], ['DEX Router', net.router], ['Wrapped native token', net.swapTokens?.base?.underlyingAddress]].filter(([, a]) => isAddr(a));
+        if (String(active) === '56') {
+          [
+            ['V3 Factory', '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0'],
+            ['V3 SwapRouter', '0xfb1c199B8C6F906F86961E9b6943edE918Bf454c'],
+            ['V3 NonfungiblePositionManager', '0x15E861a0b6f6AD1646a3002cfA924D59b114663C'],
+            ['V3 QuoterV2', '0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94'],
+          ].forEach((row) => { if (isAddr(row[1])) rows.push(row); });
+        }
       }
-      tabs.innerHTML = ids.map((id) => `<button type="button" role="tab" aria-selected="${id === active}" data-chain="${id}">${esc(chainOf(id).name)}</button>`).join('');
+      const nameOf = (id) => v3Only.find((n) => n.id === String(id))?.name || chainOf(id).name;
+      tabs.innerHTML = ids.map((id) => `<button type="button" role="tab" aria-selected="${id === active}" data-chain="${id}">${esc(nameOf(id))}</button>`).join('');
       list.innerHTML = rows.map(([name, a]) => `
         <div class="lp-contract">
           <span>${esc(name)}</span>
