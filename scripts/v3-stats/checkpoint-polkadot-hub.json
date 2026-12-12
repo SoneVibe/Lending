@@ -1,18 +1,18 @@
 {
-  "checksum": "4aba15b520cd3747edda2776c4927f1f2d3fd4e2f8a899cbb20c99bb40a2425b",
+  "checksum": "b39ba2addb6501a5faf1f125d82bdcef1a45be6564e9c565c71fd6918de21e80",
   "body": {
     "version": 4,
     "chainId": 420420419,
     "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
     "deployBlock": 24275693,
-    "cursor": 24310451,
+    "cursor": 24313137,
     "anchor": {
-      "number": 24310387,
-      "hash": "0x3031264e29f45096ea38edc021728dd420fe6f01909e7eba5cb5f158def8c592"
+      "number": 24313073,
+      "hash": "0x1fc15538f4be7c007a8b4be11dab386ac83878d0ebfb7f9f7a11c3a2191d9b56"
     },
     "counts": {
-      "pools": 0,
-      "swaps": 0
+      "pools": 1,
+      "swaps": 1
     },
     "aggregates": {
       "aggregatedThroughBlock": 24275692,
@@ -39,7 +39,27 @@
         "block": 24275693
       }
     ],
-    "pools": [],
-    "swaps": []
+    "pools": [
+      {
+        "address": "0x6DCe7A17Db15200B8Fb4687Bd9705517A42E32F5",
+        "token0": "0x000007c000000000000000000000000001200000",
+        "token1": "0xaf905e66038EcE89e03D843B35a11D262053B630",
+        "fee": 500,
+        "tickSpacing": 10,
+        "createdBlock": 24311328
+      }
+    ],
+    "swaps": [
+      {
+        "block": 24311606,
+        "pool": "0x6DCe7A17Db15200B8Fb4687Bd9705517A42E32F5",
+        "tx": "0xee79ad3aa05cab09b7a3494201afd0b41e1769b945b9423452de0f338e25f077",
+        "logIndex": 11,
+        "amount0": "-106859",
+        "amount1": "200000000000000000",
+        "stable0": "106859",
+        "stable1": "0"
+      }
+    ]
   }
 }
