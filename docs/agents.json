@@ -1,14 +1,14 @@
 {
   "name": "SoneVibe",
   "v3Deployments": [
-    { "chainId": 56, "network": "BNB Chain", "app": "https://sonevibe.github.io/Lending/v3.html", "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json" },
-    { "chainId": 8453, "network": "Base", "app": "https://sonevibe.github.io/Lending/v3-base.html", "manifest": "https://sonevibe.github.io/Lending/deployments/base.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-base" },
-    { "chainId": 1868, "network": "Soneium", "app": "https://sonevibe.github.io/Lending/v3-soneium.html", "manifest": "https://sonevibe.github.io/Lending/deployments/soneium.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-soneium.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-soneium" },
-    { "chainId": 592, "network": "Astar", "app": "https://sonevibe.github.io/Lending/v3-astar.html", "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-astar" },
-    { "chainId": 420420419, "network": "Polkadot Hub", "app": "https://sonevibe.github.io/Lending/v3-polkadot.html", "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-polkadot" }
+    { "chainId": 56, "network": "BNB Chain", "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0", "app": "https://sonevibe.github.io/Lending/v3.html", "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json" },
+    { "chainId": 8453, "network": "Base", "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D", "app": "https://sonevibe.github.io/Lending/v3-base.html", "manifest": "https://sonevibe.github.io/Lending/deployments/base.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-base" },
+    { "chainId": 1868, "network": "Soneium", "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc", "app": "https://sonevibe.github.io/Lending/v3-soneium.html", "manifest": "https://sonevibe.github.io/Lending/deployments/soneium.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-soneium" },
+    { "chainId": 592, "network": "Astar", "factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E", "app": "https://sonevibe.github.io/Lending/v3-astar.html", "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-astar" },
+    { "chainId": 420420419, "network": "Polkadot Hub", "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949", "app": "https://sonevibe.github.io/Lending/v3-polkadot.html", "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-polkadot" }
   ],
   "portal": "https://sonevibe.github.io/Lending/portal.html",
-  "description": "SoneVibe main chain is BNB Chain (chain ID 56). Arbitrum One (chain ID 42161) also runs the DEX. Yields and APR are variable, not guaranteed.",
+  "description": "SoneVibe main chain is BNB Chain (chain ID 56). SoneVibe V3 (Uniswap V3-style) is live on BNB Chain, Base, Soneium, Astar and Polkadot Hub; the V2 DEX also runs on Arbitrum One (chain ID 42161). Yields and APR are variable, not guaranteed.",
   "poolsFeed": "https://sonevibe.github.io/Lending/pools.json",
   "addLiquidityExample": "https://sonevibe.github.io/Lending/examples/add-liquidity-viem.md",
   "chainId": 56,
@@ -72,16 +72,18 @@
     }
   ],
   "yields": "variable, not guaranteed",
-  "retiredChains": [
+  "retiredV2Deployments": [
     {
       "chainId": 592,
       "network": "Astar",
-      "retired": "2026-11-23"
+      "retired": "2026-11-23",
+      "scope": "V2 only; V3 is live, see v3Deployments"
     },
     {
       "chainId": 420420419,
       "network": "Polkadot Hub",
-      "retired": "2026-11-23"
+      "retired": "2026-11-23",
+      "scope": "V2 only; V3 is live, see v3Deployments"
     }
   ],
   "chains": [
