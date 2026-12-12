@@ -69,7 +69,7 @@
     }
     if (String(contracts.WETH9).toLowerCase() !== CANONICAL_WDOT.toLowerCase()) return null;
     const statsUrl = safeStatsPath(j.stats);
-    if (statsUrl !== 'data/v3-stats-polkadot.json') return null;
+    if (statsUrl !== 'data/v3-stats-polkadot-hub.json') return null;
     return { factory: contracts.UniswapV3Factory, statsUrl, chainId: 420420419 };
   }
   function loadStats() {

@@ -1424,7 +1424,7 @@
 
     function safeStatsPath(value) {
     // Only the Polkadot Hub stats file. Never data/v3-stats.json or another chain's stats file.
-    return value === "data/v3-stats-polkadot.json" ? value : "";
+    return value === "data/v3-stats-polkadot-hub.json" ? value : "";
   }
 
 
