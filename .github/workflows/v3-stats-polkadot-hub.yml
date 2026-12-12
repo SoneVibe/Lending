@@ -47,6 +47,8 @@ jobs:
       # after that scan reaches the snapshot, so a partial backfill is not published.
       # https://eth-rpc.polkadot.io and the Blockscout eth RPC both accepted eth_getLogs
       # spans of 1_000_000 blocks. The indexer chunks at 10000.
+      # Blockscout rejects an address array ("invalid address"). index-polkadot-hub.mjs
+      # rewrites those filters to one string address per pool. index.mjs is unchanged.
       - name: Build stats
         id: stats
         working-directory: scripts/v3-stats
@@ -55,7 +57,7 @@ jobs:
           # Optional private Polkadot Hub RPCs. Empty/unset falls back to public defaults in index.mjs.
           V3_STATS_RPCS: ${{ secrets.V3_STATS_POLKADOT_HUB_RPCS }}
           V3_STATS_STEP: 100000
-        run: node index.mjs
+        run: node index-polkadot-hub.mjs
 
       - name: Commit
         if: steps.stats.outputs.commit == 'true'
