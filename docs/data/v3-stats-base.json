@@ -2,26 +2,26 @@
   "schemaVersion": 1,
   "chainId": 8453,
   "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
-  "updatedAt": 1797361628,
-  "updatedAtIso": "2026-12-15T19:07:08.000Z",
+  "updatedAt": 1797364396,
+  "updatedAtIso": "2026-12-15T19:53:16.000Z",
   "window": {
     "seconds": 86400,
-    "fromBlock": 70424262,
-    "toBlock": 70856263,
-    "fromTimestamp": 1797275228,
-    "toTimestamp": 1797361628
+    "fromBlock": 70438102,
+    "toBlock": 70870105,
+    "fromTimestamp": 1797277996,
+    "toTimestamp": 1797364396
   },
   "window7d": {
     "seconds": 604800,
     "fromBlock": 68237882,
-    "toBlock": 70856263,
+    "toBlock": 70870105,
     "fromTimestamp": 1796837952,
-    "toTimestamp": 1797361628
+    "toTimestamp": 1797364396
   },
   "discovery": {
     "deployBlock": 68237882,
-    "scannedToBlock": 70856263,
-    "blockHash": "0x7cef7288874a76efc1ef2ba2c88ebe8d29acd0533e9f29c21a8e200efaa81033",
+    "scannedToBlock": 70870105,
+    "blockHash": "0x34450c45e4075f5ce1b6b67b020fe366675c0cdd074ec45e0b462c8d946159e6",
     "feeTiers": [
       {
         "fee": 50,
@@ -60,7 +60,7 @@
       "source": "stablecoin"
     },
     "0x4200000000000000000000000000000000000006": {
-      "usd": 1405.2566256,
+      "usd": 1409.42292424,
       "source": "SoneVibe V3 pool 0xDcbA963774c6fEBf4715246256768E9a28Fad949"
     }
   },
@@ -76,26 +76,26 @@
   ],
   "history": {
     "fromBlock": 68237882,
-    "toBlock": 70856263,
-    "volumeUsd": 395.04,
-    "feesUsd": 0.0308,
-    "swaps": 740,
+    "toBlock": 70870105,
+    "volumeUsd": 398.56,
+    "feesUsd": 0.031,
+    "swaps": 747,
     "unpricedSwaps": 0,
     "unpricedFeesByToken": {}
   },
   "totals": {
-    "tvlUsd": 36.35,
-    "volume24hUsd": 47.41,
+    "tvlUsd": 36.45,
+    "volume24hUsd": 49.21,
     "fees24hUsd": 0.0037,
     "lpFees24hUsd": 0.0037,
-    "feeApr": 3.7153,
-    "swaps24h": 81,
+    "feeApr": 3.705,
+    "swaps24h": 82,
     "pools": 2,
     "pricedPools": 2,
-    "volume7dUsd": 395.04,
-    "fees7dUsd": 0.0308,
-    "lpFees7dUsd": 0.0308,
-    "swaps7d": 740,
+    "volume7dUsd": 398.56,
+    "fees7dUsd": 0.031,
+    "lpFees7dUsd": 0.031,
+    "swaps7d": 747,
     "daily7d": [
       {
         "day": "2026-12-09",
@@ -141,9 +141,9 @@
       },
       {
         "day": "2026-12-15",
-        "volumeUsd": 23.8704,
-        "feesUsd": 0.0018,
-        "swaps": 43,
+        "volumeUsd": 27.3873,
+        "feesUsd": 0.0021,
+        "swaps": 50,
         "unpricedSwaps": 0
       }
     ]
@@ -155,7 +155,7 @@
         "address": "0x4200000000000000000000000000000000000006",
         "symbol": "WETH",
         "decimals": 18,
-        "usd": 1405.2566256
+        "usd": 1409.42292424
       },
       "token1": {
         "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -166,39 +166,39 @@
       "fee": 100,
       "tickSpacing": 1,
       "createdBlock": 68253751,
-      "sqrtPriceX96": "2970006532525904024047650",
-      "tick": -203841,
+      "sqrtPriceX96": "2974406005181583362683422",
+      "tick": -203812,
       "liquidity": "11183077091674",
       "feeProtocol": 0,
       "balances": {
-        "token0": "0.013842947184437037",
-        "token1": "0.813796"
+        "token0": "0.01340171990635626",
+        "token1": "1.434877"
       },
-      "tvlUsd": 20.27,
-      "swaps24h": 46,
+      "tvlUsd": 20.32,
+      "swaps24h": 43,
       "volume24h": {
-        "token0": "0.011327757389124403",
-        "token1": "10.042251",
-        "usd": 26.1
+        "token0": "0.010902681756257949",
+        "token1": "10.188827",
+        "usd": 25.63
       },
       "fees24h": {
-        "token0": "0.000001132775738912",
-        "token1": "0.001004",
+        "token0": "0.000001090268175625",
+        "token1": "0.001018",
         "usd": 0.0026,
         "lpUsd": 0.0026
       },
-      "feeApr": 4.701,
-      "swaps7d": 404,
+      "feeApr": 4.6025,
+      "swaps7d": 407,
       "volume7d": {
-        "token0": "0.078857851716147164",
-        "token1": "105.457718",
-        "usd": 220.06
+        "token0": "0.079076465853914627",
+        "token1": "106.387114",
+        "usd": 221.3
       },
       "fees7d": {
-        "token0": "0.000007885785171614",
-        "token1": "0.010545",
-        "usd": 0.022,
-        "lpUsd": 0.022
+        "token0": "0.000007907646585391",
+        "token1": "0.010638",
+        "usd": 0.0221,
+        "lpUsd": 0.0221
       }
     },
     {
@@ -207,7 +207,7 @@
         "address": "0x4200000000000000000000000000000000000006",
         "symbol": "WETH",
         "decimals": 18,
-        "usd": 1405.2566256
+        "usd": 1409.42292424
       },
       "token1": {
         "address": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -218,39 +218,39 @@
       "fee": 50,
       "tickSpacing": 1,
       "createdBlock": 68276633,
-      "sqrtPriceX96": "2967827684776911801738262",
-      "tick": -203856,
+      "sqrtPriceX96": "2975169367559809217626667",
+      "tick": -203806,
       "liquidity": "10223023458838",
       "feeProtocol": 0,
       "balances": {
-        "token0": "0.011117301693484123",
-        "token1": "0.459883"
+        "token0": "0.010443877130798573",
+        "token1": "1.407283"
       },
-      "tvlUsd": 16.08,
-      "swaps24h": 35,
+      "tvlUsd": 16.13,
+      "swaps24h": 39,
       "volume24h": {
-        "token0": "0.009506489725300863",
-        "token1": "7.837253",
-        "usd": 21.3
+        "token0": "0.009978763363530948",
+        "token1": "9.45057",
+        "usd": 23.58
       },
       "fees24h": {
-        "token0": "0.000000475324486265",
-        "token1": "0.000391",
-        "usd": 0.0011,
-        "lpUsd": 0.0011
+        "token0": "0.000000498938168176",
+        "token1": "0.000472",
+        "usd": 0.0012,
+        "lpUsd": 0.0012
       },
-      "feeApr": 2.4174,
-      "swaps7d": 336,
+      "feeApr": 2.6686,
+      "swaps7d": 340,
       "volume7d": {
-        "token0": "0.062945134819719002",
-        "token1": "83.606704",
-        "usd": 174.98
+        "token0": "0.063417408457949087",
+        "token1": "85.220021",
+        "usd": 177.26
       },
       "fees7d": {
-        "token0": "0.000003147256740985",
-        "token1": "0.00418",
-        "usd": 0.0087,
-        "lpUsd": 0.0087
+        "token0": "0.000003170870422897",
+        "token1": "0.004261",
+        "usd": 0.0089,
+        "lpUsd": 0.0089
       }
     }
   ]
