@@ -7,8 +7,9 @@ import { join } from "node:path";
 import { NETWORKS } from "../network.mjs";
 import {
   BNB_DEPLOY_BLOCK, BNB_HEADER_FALLBACKS, BNB_STATS_LOG_RANGE, BNB_STATS_RPCS, BNB_STATS_STEP, FALLBACK_BLOCK_TIME_SEC,
-  bnbFetch, bnbHeaderBody, confirmHeaderOnTwo, headerFallbackOrder, headerNumberMatches, isRetryableStatus, isRetryableThrown,
-  measuredBlockTime, parseRetryAfter, requestedBlock, resetBnbRetryBudget, resolveBnbBoundary, retryDelayMs, rotatingHeaderFetch
+  HEADER_TIMEOUT_MS, bnbFetch, bnbHeaderBody, confirmHeaderOnTwo, headerFallbackOrder, headerNumberMatches,
+  isRetryableStatus, isRetryableThrown, measuredBlockTime, parseRetryAfter, readHeaderFromRpc,
+  requestedBlock, resetBnbRetryBudget, resolveBnbBoundary, retryDelayMs, rotatingHeaderFetch
 } from "../index-bnb.mjs";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -409,4 +410,116 @@ test("without a resolver index.mjs keeps its binary search and rejects disagreei
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /ok/);
+});
+
+test("a header read carries a 25s abort signal", async () => {
+  assert.equal(HEADER_TIMEOUT_MS, 25000);
+  let signal = null;
+  const header = await readHeaderFromRpc(async (_url, options) => {
+    signal = options.signal;
+    return Response.json({ result: { hash: "0x" + "ab".repeat(32), number: "0x5", timestamp: "0x10" } });
+  }, "https://ok.example", 5, { sleep: async () => {}, random: () => 0, budget: { remainingMs: 90_000 } });
+  assert.equal(signal instanceof AbortSignal, true);
+  assert.equal(signal.aborted, false);
+  assert.equal(header.timestamp, 16);
+});
+
+test("one lying endpoint cannot publish an early boundary", () => {
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    const deploy = 137120115;
+    const hi = deploy + 500_000;
+    const lo = hi - 400_000;
+    const lieSeconds = 7200;
+    const timeAt = (n) => 1_700_000_000 + Math.floor((n - deploy) * 45 / 100);
+    const target = timeAt(hi) - 86400;
+    const brute = (ts) => {
+      let low = lo;
+      let high = hi;
+      if (timeAt(lo) >= ts) return lo;
+      while (low + 1 < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (timeAt(mid) >= ts) high = mid;
+        else low = mid;
+      }
+      return high;
+    };
+    const right = brute(target);
+    globalThis.fetch = async (url, options) => {
+      const body = JSON.parse(options.body);
+      if (body.method === "eth_blockNumber") {
+        return Response.json({ jsonrpc: "2.0", id: 1, result: "0x" + hi.toString(16) });
+      }
+      if (body.method !== "eth_getBlockByNumber") throw new Error(body.method);
+      const n = Number(BigInt(body.params[0]));
+      const ts = timeAt(n) + (String(url).includes("liar") ? lieSeconds : 0);
+      return Response.json({ jsonrpc: "2.0", id: 1, result: {
+        number: body.params[0],
+        timestamp: "0x" + ts.toString(16),
+        hash: "0x" + n.toString(16).padStart(64, "0")
+      }});
+    };
+    const { firstBlockAfter, setBoundaryResolver } = await import("./index.mjs");
+    const { resolveBnbBoundary, rotatingHeaderFetch } = await import("./index-bnb.mjs");
+    const lied = await resolveBnbBoundary(target, lo, hi, async (n) => ({
+      number: n, timestamp: timeAt(n) + lieSeconds, hash: "0x" + n.toString(16).padStart(64, "0")
+    }));
+    if (!(right - lied >= 15990 && right - lied <= 16010)) {
+      throw new Error("lie moved the search by " + (right - lied) + " blocks, not ~16000");
+    }
+    setBoundaryResolver((ts, a, b) => resolveBnbBoundary(ts, a, b, rotatingHeaderFetch(globalThis.fetch, [
+      "https://liar.test", "https://honest.test"
+    ])));
+    let rejected = false;
+    try { await firstBlockAfter(target, lo, hi); }
+    catch (err) { rejected = /header not confirmed/.test(String(err && err.message)); }
+    if (!rejected) throw new Error("lying endpoint was accepted");
+    console.log("ok", right, lied);
+  `], {
+    cwd,
+    env: {
+      ...process.env,
+      V3_STATS_NETWORK: "bnb",
+      V3_STATS_RPCS: "https://liar.test,https://honest.test"
+    },
+    encoding: "utf8",
+    timeout: 20000
+  });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /ok/);
+});
+
+test("the resolver is installed before any boundary search", () => {
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { installBnbBoundaryResolver } from "./index-bnb.mjs";
+    import { fileURLToPath } from "node:url";
+    const events = [];
+    let release;
+    const hold = new Promise((resolve) => { release = resolve; });
+    globalThis.fetch = async (_url, options) => {
+      const method = JSON.parse(options.body).method;
+      if (method === "eth_chainId") {
+        events.push("chainId-wait");
+        await hold;
+        events.push("chainId-done");
+        return Response.json({ jsonrpc: "2.0", id: 1, result: "0x38" });
+      }
+      events.push(method);
+      throw new Error("trace:" + events.join(","));
+    };
+    process.argv[1] = fileURLToPath(new URL("./index.mjs", import.meta.url));
+    const indexMod = await import("./index.mjs");
+    installBnbBoundaryResolver(indexMod, globalThis.fetch, ["https://rpc-a.test", "https://rpc-b.test"]);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    console.log("events", events.join(","));
+  `], {
+    cwd,
+    env: { ...process.env, V3_STATS_NETWORK: "bnb", V3_STATS_RPCS: "https://rpc-a.test,https://rpc-b.test" },
+    encoding: "utf8",
+    timeout: 15000
+  });
+  const output = run.stdout + run.stderr;
+  assert.match(output, /trace:chainId-wait,chainId-done,eth_blockNumber/);
+  assert.equal(output.includes("bnb boundary"), false);
+  assert.equal(output.includes("boundary-search"), false);
 });

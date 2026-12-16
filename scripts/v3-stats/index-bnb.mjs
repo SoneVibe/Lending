@@ -26,9 +26,11 @@
 // Window boundaries use resolveBnbBoundary instead of the shared binary search.
 // It measures the tip block time (0.45s only when that sample is unusable),
 // brackets the estimate, then binary-searches inside the bracket. Intermediate
-// headers come from one RPC. index.mjs still confirms the snapshot, anchor,
-// 24h, and 7d blocks on two RPCs. A failed run throws before the public JSON
-// is replaced. Nothing here is written into the checkpoint.
+// headers come from one RPC. firstBlockAfter then confirms the chosen block
+// and its predecessor on two RPCs, including each UTC midnight. Snapshot,
+// anchor, 24h, and 7d blocks are confirmed again by the existing calls in main.
+// A failed run throws before the public JSON is replaced. Nothing here is
+// written into the checkpoint.
 
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -50,6 +52,8 @@ export const BNB_DEPLOY_BLOCK = 137120115;
 // BNB block time after the Fermi hard fork (14 Jan 2026). Used only when the
 // latest-vs-latest-1000 sample is missing or outside the sane range.
 export const FALLBACK_BLOCK_TIME_SEC = 0.45;
+// Same per-call limit as rpcOnce in index.mjs.
+export const HEADER_TIMEOUT_MS = 25000;
 const MIN_BLOCK_TIME_SEC = 0.2;
 const MAX_BLOCK_TIME_SEC = 3;
 const INITIAL_RADIUS = 32;
@@ -387,11 +391,20 @@ export async function readHeaderFromRpc(originalFetch, url, blockNumber, hooks) 
     method: "eth_getBlockByNumber",
     params: ["0x" + blockNumber.toString(16), false]
   });
-  const res = await callWithRetry(originalFetch, url, {
-    method: "POST",
-    headers: { "content-type": "application/json", "user-agent": "sonevibe-v3-stats" },
-    body
-  }, hooks);
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), HEADER_TIMEOUT_MS);
+  if (typeof timer.unref === "function") timer.unref();
+  let res;
+  try {
+    res = await callWithRetry(originalFetch, url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "sonevibe-v3-stats" },
+      body,
+      signal: ctrl.signal
+    }, hooks);
+  } finally {
+    clearTimeout(timer);
+  }
   const text = await res.text();
   let json;
   try { json = JSON.parse(text); }
@@ -441,6 +454,24 @@ export async function confirmHeaderOnTwo(originalFetch, urlA, urlB, blockNumber,
   return a;
 }
 
+// index.mjs calls main() while the module is still evaluating, and main waits
+// on eth_chainId. This runs as soon as that import returns, before eth_chainId
+// resolves and before any firstBlockAfter. Installing any earlier would mean
+// changing index.mjs so main does not start itself.
+export function installBnbBoundaryResolver(indexMod, originalFetch, rpcs) {
+  const fetchHeader = rotatingHeaderFetch(originalFetch, rpcs);
+  indexMod.setBoundaryResolver(async (ts, lo, hi) => {
+    const started = Date.now();
+    let calls = 0;
+    const block = await resolveBnbBoundary(ts, lo, hi, async (n) => {
+      calls += 1;
+      return fetchHeader(n);
+    });
+    console.log("bnb boundary", block, "target", ts, "range", lo + "-" + hi, "headers", calls, "ms", Date.now() - started);
+    return block;
+  });
+}
+
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isDirectRun) {
   if (process.env.V3_STATS_NETWORK && process.env.V3_STATS_NETWORK !== "bnb") {
@@ -460,16 +491,5 @@ if (isDirectRun) {
   globalThis.fetch = (url, options) => bnbFetch(originalFetch, url, options);
   process.argv[1] = fileURLToPath(new URL("./index.mjs", import.meta.url));
   const indexMod = await import("./index.mjs");
-  // main() is already waiting on its first RPC. Install the resolver before that returns.
-  const fetchHeader = rotatingHeaderFetch(originalFetch, rpcs);
-  indexMod.setBoundaryResolver(async (ts, lo, hi) => {
-    const started = Date.now();
-    let calls = 0;
-    const block = await resolveBnbBoundary(ts, lo, hi, async (n) => {
-      calls += 1;
-      return fetchHeader(n);
-    });
-    console.log("bnb boundary", block, "target", ts, "range", lo + "-" + hi, "headers", calls, "ms", Date.now() - started);
-    return block;
-  });
+  installBnbBoundaryResolver(indexMod, originalFetch, rpcs);
 }

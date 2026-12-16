@@ -448,6 +448,12 @@ export async function firstBlockAfter(ts, lo, hi) {
     if (!Number.isSafeInteger(block) || block < lo || block > hi) {
       throw new Error("Window boundary out of range");
     }
+    const chosen = await confirmedHeader(block);
+    if (chosen.timestamp < ts) throw new Error("Window boundary " + block + " is before " + ts);
+    if (block > FACTORY_DEPLOY_BLOCK) {
+      const prev = await confirmedHeader(block - 1);
+      if (prev.timestamp >= ts) throw new Error("Window boundary " + block + " is not the first block at or after " + ts);
+    }
     return block;
   }
   while (lo < hi) {
