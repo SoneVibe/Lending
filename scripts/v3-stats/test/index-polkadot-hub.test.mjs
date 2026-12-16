@@ -106,8 +106,9 @@ test("the shared indexer and the other four workflows still batch address arrays
   assert.doesNotMatch(workflow, /run: node index\.mjs/);
   for (const name of ["v3-stats.yml", "v3-stats-base.yml", "v3-stats-soneium.yml", "v3-stats-astar.yml"]) {
     const text = readFileSync(join(root, ".github/workflows", name), "utf8");
-    assert.match(text, /run: node index\.mjs/);
     assert.equal(text.includes("index-polkadot-hub"), false);
+    if (name === "v3-stats.yml") assert.match(text, /run: node index-bnb\.mjs/);
+    else assert.match(text, /run: node index\.mjs/);
   }
 });
 
