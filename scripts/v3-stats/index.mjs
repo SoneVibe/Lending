@@ -433,9 +433,23 @@ export async function confirmedHeader(n) {
   throw new Error("Block " + n + " header not confirmed: " + last);
 }
 
+let boundaryResolver = null;
+
+// Optional. The BNB entrypoint installs a shorter search. Unset keeps the loop below.
+export function setBoundaryResolver(fn) {
+  boundaryResolver = typeof fn === "function" ? fn : null;
+}
+
 // First block with timestamp >= ts, searched between lo and hi.
 // The chosen block and its predecessor are confirmed by two endpoints.
 export async function firstBlockAfter(ts, lo, hi) {
+  if (boundaryResolver) {
+    const block = await boundaryResolver(ts, lo, hi);
+    if (!Number.isSafeInteger(block) || block < lo || block > hi) {
+      throw new Error("Window boundary out of range");
+    }
+    return block;
+  }
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
     if ((await blockAt(mid)).timestamp >= ts) hi = mid;
