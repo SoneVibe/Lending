@@ -72,6 +72,7 @@
       '0xe9e7cea3dedca5984780bafc599bd69add087d56', // BUSD
       '0xc5f0f7b66764f6ec8c8dff7ba683102295e16409', // FDUSD
       '0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d', // USD1
+      '0x1af3f329e8be154074d8769d1ffa4ee058b1dbc3', // DAI
     ],
   };
   const coder = ethers.AbiCoder.defaultAbiCoder();
