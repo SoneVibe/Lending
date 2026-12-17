@@ -26,7 +26,8 @@ export const STABLES = STABLE_ANCHOR ? NETWORK_STABLES.map(a => a.toLowerCase())
   "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", // USDC
   "0xe9e7cea3dedca5984780bafc599bd69add087d56", // BUSD
   "0xc5f0f7b66764f6ec8c8dff7ba683102295e16409", // FDUSD
-  "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d"  // USD1
+  "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d", // USD1
+  "0x1af3f329e8be154074d8769d1ffa4ee058b1dbc3"  // DAI (Binance-Peg)
 ];
 
 const lc = (a) => String(a).toLowerCase();
