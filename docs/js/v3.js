@@ -42,6 +42,7 @@
   ];
 
   const FEE_CANDIDATES = [
+    { fee: 50, label: "0.005%" },
     { fee: 500, label: "0.05%" },
     { fee: 2500, label: "0.25%" },
     { fee: 3000, label: "0.3%" },
