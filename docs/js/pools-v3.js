@@ -16,7 +16,7 @@
   const V3 = {
     chainId: 56,
     factory: '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0',
-    fees: [500, 2500, 3000, 10000],
+    fees: [50, 500, 2500, 3000, 10000],
     usdt: '0x55d398326f99059ff775485246999027b3197955',
     wbnb: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c',
     stables: [
@@ -47,7 +47,7 @@
     if (n >= 1) return n.toLocaleString('en-US', { maximumFractionDigits: 4 });
     return n.toLocaleString('en-US', { maximumSignificantDigits: 4 });
   }
-  const feeText = (fee) => `${(fee / 10000).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
+  const feeText = (fee) => `${(fee / 10000).toLocaleString('en-US', { maximumFractionDigits: 3 })}%`;
   function agoText(ts) {
     const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
     if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} min ago`;
