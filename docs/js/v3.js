@@ -465,6 +465,12 @@
     const sqrtMax = sqrtPriceFromHuman(maxText, decimals0, decimals1);
     let lower = getTickAtSqrtRatio(sqrtMin);
     let upper = getTickAtSqrtRatio(sqrtMax);
+    // Spacing 1 cannot hide a 1-tick rounding error. Wider tiers still snap
+    // onto their existing grid, so those ranges stay the same.
+    if (spacing === 1) {
+      lower = preferLabeledTick(lower, minText, decimals0, decimals1, false);
+      upper = preferLabeledTick(upper, maxText, decimals0, decimals1, false);
+    }
     lower = Math.floor(lower / spacing) * spacing;
     upper = Math.ceil(upper / spacing) * spacing;
     const bounds = usableTicks(spacing);
@@ -537,6 +543,27 @@
   // Plain number text (no thousands separators) suitable for an input field.
   function formatPriceInput(sqrtPrice, decimals0, decimals1, invert) {
     return formatPrice(sqrtPrice, decimals0, decimals1, invert).replace(/,/g, "");
+  }
+
+  // Comparable price text: thousands separators removed, one decimal comma
+  // accepted, trailing zeros dropped. "1.000400" and "1.0004" are the same key.
+  function priceKey(text) {
+    let raw = String(text == null ? "" : text).trim();
+    if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw)) raw = raw.replace(/,/g, "");
+    else raw = raw.replace(",", ".");
+    if (!/^\d+(\.\d+)?$/.test(raw)) return raw;
+    if (raw.includes(".")) raw = raw.replace(/0+$/, "").replace(/\.$/, "");
+    return raw.replace(/^0+(?=\d)/, "");
+  }
+
+  // formatSig keeps 6 significant digits. Near 1 that rounds 1.00040006 down to
+  // 1.0004, which is still inside the previous tick. When the typed text is that
+  // label, keep the tick the label belongs to. Callers use this only for
+  // tick spacing 1; wider spacing keeps flooring and ceiling as before.
+  function preferLabeledTick(tick, text, decimals0, decimals1, invert) {
+    if (tick >= MAX_TICK) return tick;
+    const next = priceKey(formatPrice(getSqrtRatioAtTick(tick + 1), decimals0, decimals1, invert));
+    return next === priceKey(text) ? tick + 1 : tick;
   }
 
   function formatHumanPrice(tick, decimals0, decimals1, invert) {
@@ -702,6 +729,24 @@
       expect("range lower", range.tickLower === 0 && range.tickLower % 60 === 0);
       expect("range upper", range.tickUpper === 6960 && range.tickUpper % 60 === 0);
       expect("range order", range.tickLower < range.tickUpper);
+      const narrow = roundTicks("1.0004", "1.0014", 1, 18, 18);
+      expect("narrow lower", narrow.tickLower === 4);
+      expect("narrow upper", narrow.tickUpper === 14);
+      expect("narrow order", narrow.tickLower < narrow.tickUpper && narrow.tickLower % 1 === 0 && narrow.tickUpper % 1 === 0);
+      [0, 1, 4, 10, 14, 60, 6931, -4].forEach((tick) => {
+        [false, true].forEach((invert) => {
+          const text = formatPriceInput(getSqrtRatioAtTick(tick), 18, 18, invert);
+          const sqrt = sqrtPriceFromHuman(text, 18, 18, invert);
+          const parsed = preferLabeledTick(getTickAtSqrtRatio(sqrt), text, 18, 18, invert);
+          expect("label " + tick + (invert ? " inv" : ""), parsed === tick);
+        });
+      });
+      expect("typed 2", preferLabeledTick(getTickAtSqrtRatio(sqrtPriceFromHuman("2", 18, 18, false)), "2", 18, 18, false) === 6931);
+      expect("show 1.0004", fmtPrice(priceFloat(getSqrtRatioAtTick(4), 18, 18, false)) === "1.0004");
+      expect("show 1.0014", fmtPrice(priceFloat(getSqrtRatioAtTick(14), 18, 18, false)) === "1.0014");
+      expect("show 2.00", fmtPrice(priceFloat(getSqrtRatioAtTick(6931), 18, 18, false)) === "2.00");
+      expect("show 600", fmtPrice(600) === (600).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      expect("show 1.50", fmtPrice(1.5) === "1.50");
     } catch (error) {
       errors.push(error.message || "tick math threw");
     }
@@ -3378,8 +3423,19 @@
     return value.toFixed(digits);
   }
 
+  // Two decimals hide a 1-tick move when the price is within about 1% of 1
+  // (1.0004 and 1.0014 both become 1.00). Add decimals until the shown price is
+  // within half a tick. Prices outside that band, including 2.00 and 547.70, keep fmtFloat.
+  function fmtPrice(value) {
+    if (!(value >= 1 && value < 1.01)) return fmtFloat(value);
+    const halfTick = value * 0.00005;
+    let digits = 2;
+    while (digits < 8 && Math.abs(value - Number(value.toFixed(digits))) > halfTick) digits += 1;
+    return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits });
+  }
+
   function displayPrice(sqrtPrice, decimals0, decimals1, invert) {
-    return fmtFloat(priceFloat(sqrtPrice, decimals0, decimals1, invert));
+    return fmtPrice(priceFloat(sqrtPrice, decimals0, decimals1, invert));
   }
 
   function setPct(id, value) {
@@ -3445,12 +3501,12 @@
     };
     if (hasMin) make("v3-rangebar-edge").style.left = left + "%";
     if (hasMax) make("v3-rangebar-edge").style.left = right + "%";
-    label("v3-rangebar-label", "Min " + (hasMin ? fmtFloat(view.min) : "0"), hasMin ? left : 0);
-    label("v3-rangebar-label", "Max " + (hasMax ? fmtFloat(view.max) : "∞"), hasMax ? right : 100);
+    label("v3-rangebar-label", "Min " + (hasMin ? fmtPrice(view.min) : "0"), hasMin ? left : 0);
+    label("v3-rangebar-label", "Max " + (hasMax ? fmtPrice(view.max) : "∞"), hasMax ? right : 100);
     if (view.cur != null && Number.isFinite(view.cur) && view.cur > 0) {
       const at = pos(view.cur);
       make("v3-rangebar-dot").style.left = at + "%";
-      label("v3-rangebar-label cur", "Current " + fmtFloat(view.cur), at);
+      label("v3-rangebar-label cur", "Current " + fmtPrice(view.cur), at);
     }
   }
 
@@ -3490,12 +3546,23 @@
       setPct("priceMinPct", null);
       setPct("priceMaxPct", null);
       renderRangeBar(bar, null);
+      const help = $("priceHelp");
+      if (help) help.textContent = "Prices snap to the nearest allowed step for this fee tier. Full range covers every price (0 to ∞).";
       return;
     }
     const view = rangeView(pair, state.range, spacing, state.mintInvert, mintSqrtPrice(pair));
     if (!skipInputs) {
       $("priceMin").value = view.minText;
       $("priceMax").value = view.maxText;
+    }
+    const help = $("priceHelp");
+    if (help) {
+      const sqrt = mintSqrtPrice(pair);
+      const cur = sqrt ? getTickAtSqrtRatio(sqrt) : null;
+      help.textContent = spacing === 1 && !view.full
+        ? "Prices snap to tick spacing 1. Range ticks " + state.range.lower + " to " + state.range.upper
+          + (cur == null ? "." : ". Current tick " + cur + ".")
+        : "Prices snap to the nearest allowed step for this fee tier. Full range covers every price (0 to ∞).";
     }
     setPct("priceMinPct", view.minIsZero ? -100 : (view.cur ? (view.min / view.cur - 1) * 100 : null));
     setPct("priceMaxPct", view.maxIsInf ? Infinity : (view.cur ? (view.max / view.cur - 1) * 100 : null));
@@ -3533,7 +3600,8 @@
       }
       if (sqrt < MIN_SQRT_RATIO) sqrt = MIN_SQRT_RATIO;
       if (sqrt >= MAX_SQRT_RATIO) sqrt = MAX_SQRT_RATIO - 1n;
-      const tick = getTickAtSqrtRatio(sqrt);
+      let tick = getTickAtSqrtRatio(sqrt);
+      if (spacing === 1) tick = preferLabeledTick(tick, text, pair.meta0.decimals, pair.meta1.decimals, inv);
       next[rawSide] = rawSide === "lower"
         ? Math.max(bounds.min, alignTick(tick, spacing, false))
         : Math.min(bounds.max, alignTick(tick, spacing, true));
@@ -3718,9 +3786,11 @@
     const base = inv ? pair.meta1 : pair.meta0;
     const quote = inv ? pair.meta0 : pair.meta1;
     if (state.mintPool) {
+      const tickNote = mintSpacing() === 1 ? " · tick " + state.mintPool.tick : "";
       el.appendChild(document.createTextNode(
         "Current price: 1 " + base.symbol + " = "
         + displayPrice(state.mintPool.sqrtPrice, pair.meta0.decimals, pair.meta1.decimals, inv) + " " + quote.symbol
+        + tickNote
         + (state.mintPool.liquidity === 0n ? " · no active liquidity" : "") + " · "
       ));
       const link = document.createElement("a");
@@ -3888,10 +3958,13 @@
       if (!plan) return;
       const view = rangeView(pair, state.range, mintSpacing(), state.mintInvert, plan.pool.sqrtPrice);
       const unit = priceUnit(pair.meta0, pair.meta1, state.mintInvert);
+      const spacingNow = mintSpacing();
       $("rangePreview").textContent = view.full
         ? "Full range (0 – ∞)"
-        : fmtFloat(view.min) + " – " + fmtFloat(view.max) + " " + unit;
-      $("tickPreview").textContent = plan.ticks.tickLower + " to " + plan.ticks.tickUpper;
+        : fmtPrice(view.min) + " – " + fmtPrice(view.max) + " " + unit
+          + (spacingNow === 1 ? " · ticks " + plan.ticks.tickLower + " to " + plan.ticks.tickUpper : "");
+      $("tickPreview").textContent = plan.ticks.tickLower + " to " + plan.ticks.tickUpper
+        + (spacingNow === 1 ? " · current " + plan.pool.tick + " · spacing 1" : "");
       $("mintMinPreview").textContent = fmtAmount(plan.min0, pair.meta0.decimals, 6) + " " + pair.meta0.symbol
         + " + " + fmtAmount(plan.min1, pair.meta1.decimals, 6) + " " + pair.meta1.symbol;
       const short = [];
@@ -4248,6 +4321,14 @@
     const d0 = { symbol: displaySymbol(m0) };
     const d1 = { symbol: displaySymbol(m1) };
     const unit = priceUnit(d0, d1, invert);
+    const tickNote = spacing === 1
+      ? " · ticks " + position.tickLower + " to " + position.tickUpper
+        + (position.currentTick == null ? "" : " · now " + position.currentTick)
+      : "";
+    const tickDetail = position.tickLower + " to " + position.tickUpper
+      + (spacing === 1
+        ? " · current " + (position.currentTick == null ? "—" : position.currentTick) + " · spacing 1"
+        : "");
     const hasWeth = isWethAddress(m0.address) || isWethAddress(m1.address);
     const own = sameAddress(state.positionsOwner, state.user);
     const feesZero = !!(position.fees && position.fees[0] === 0n && position.fees[1] === 0n);
@@ -4268,13 +4349,13 @@
       + ' <span class="v3-badge">' + esc(feeLabel(position.fee)) + '</span>'
       + ' <span class="v3-badge muted">#' + esc(position.tokenId.toString()) + "</span></div>"
       + '<div class="v3-badges">' + badges.join("") + "</div></div>"
-      + '<div class="v3-split"><span class="v3-note" style="margin:0">Price range · ' + esc(unit) + '</span>'
+      + '<div class="v3-split"><span class="v3-note" style="margin:0">Price range · ' + esc(unit + tickNote) + '</span>'
       + '<button type="button" class="v3-mini" data-invert aria-label="Invert price direction">⇄ Invert</button></div>'
       + '<div class="v3-rangebar slim" data-bar aria-hidden="true"></div>'
       + '<div class="v3-pstats">'
-      + '<div class="v3-pstat"><span>Min</span><strong>' + esc(view.minIsZero ? "0" : fmtFloat(view.min)) + "</strong></div>"
-      + '<div class="v3-pstat cur"><span>Current</span><strong>' + esc(view.cur != null ? fmtFloat(view.cur) : "—") + "</strong></div>"
-      + '<div class="v3-pstat"><span>Max</span><strong>' + esc(view.maxIsInf ? "∞" : fmtFloat(view.max)) + "</strong></div>"
+      + '<div class="v3-pstat"><span>Min</span><strong>' + esc(view.minIsZero ? "0" : fmtPrice(view.min)) + "</strong></div>"
+      + '<div class="v3-pstat cur"><span>Current</span><strong>' + esc(view.cur != null ? fmtPrice(view.cur) : "—") + "</strong></div>"
+      + '<div class="v3-pstat"><span>Max</span><strong>' + esc(view.maxIsInf ? "∞" : fmtPrice(view.max)) + "</strong></div>"
       + "</div>"
       + '<div class="detail-row"><span>Your liquidity</span><span class="v3-amt">' + amountHtml + "</span></div>"
       + '<div class="detail-row"><span>Unclaimed fees</span><span class="v3-amt">' + feeHtml + "</span></div>"
@@ -4284,7 +4365,7 @@
       + '<div class="detail-row"><span title="Internal liquidity amount used by the pool contract. It is not a token amount.">Liquidity (contract units) ⓘ</span>'
       + '<span title="' + esc(position.liquidity.toString()) + '">' + esc(compactInt(position.liquidity)) + "</span></div>"
       + '<div class="detail-row"><span title="Price range limits in the pool contract format.">Range ticks ⓘ</span><span>'
-      + esc(position.tickLower + " to " + position.tickUpper) + "</span></div>"
+      + esc(tickDetail) + "</span></div>"
       + '<div class="v3-links">'
       + (position.poolAddress
         ? '<a href="' + esc(V3_CONFIG.explorer + "/address/" + position.poolAddress) + '" target="_blank" rel="noopener">Pool ↗</a>'
@@ -4512,7 +4593,7 @@
     const view = rangeView({ meta0: position.meta0, meta1: position.meta1 },
       { lower: position.tickLower, upper: position.tickUpper }, spacing, invert, sqrt);
     const unit = priceUnit({ symbol: displaySymbol(position.meta0) }, { symbol: displaySymbol(position.meta1) }, invert);
-    return { cur: view.cur != null ? fmtFloat(view.cur) + " " + unit : "—", view, unit };
+    return { cur: view.cur != null ? fmtPrice(view.cur) + " " + unit : "—", view, unit };
   }
 
   function incAmountsText(position, a0, a1, pay) {
@@ -4767,7 +4848,7 @@
       ? state.posInvert[position.tokenId.toString()] : positionInvert(position));
     $("incPrice").textContent = price.cur || "—";
     const view = price.view;
-    $("incRange").textContent = (view ? (view.minIsZero ? "0" : fmtFloat(view.min)) + " – " + (view.maxIsInf ? "∞" : fmtFloat(view.max)) + " " + price.unit : "—")
+    $("incRange").textContent = (view ? (view.minIsZero ? "0" : fmtPrice(view.min)) + " – " + (view.maxIsInf ? "∞" : fmtPrice(view.max)) + " " + price.unit : "—")
       + (plan.inRange ? " · In range" : " · Out of range");
     $("incRange").className = plan.inRange ? "v3-impact-ok" : "v3-impact-warn";
     $("incAfter").innerHTML = amountsHtml(position, plan.after[0], plan.after[1]);
