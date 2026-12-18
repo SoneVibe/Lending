@@ -63,7 +63,7 @@
   const V3 = {
     chainId: '56',
     factory: '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0',
-    fees: [500, 2500, 3000, 10000],
+    fees: [50, 500, 2500, 3000, 10000],
     usdt: '0x55d398326f99059ff775485246999027b3197955',
     wbnb: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c',
     stables: [
@@ -751,7 +751,7 @@
     if (!el || loading) return;
     if (!pools.length) { el.innerHTML = '<div class="lp-empty">No SoneVibe DEX V3 pools with liquidity yet.</div>'; return; }
     const cell = (label, v, cls) => `<div class="lp-cell ${cls || ''}" data-label="${label}">${v}</div>`;
-    const feeLabel = (f) => `${(f / 10000).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
+    const feeLabel = (f) => `${(f / 10000).toLocaleString('en-US', { maximumFractionDigits: 3 })}%`;
     el.innerHTML = `
       <div class="lp-pool lp-v3-row lp-pool-head" aria-hidden="true">
         <div>Pool</div><div>Price</div><div>Liquidity</div><div>Volume 24h</div><div title="${esc(V3_APR_TITLE)}">Fee APR 24h</div><div></div>
