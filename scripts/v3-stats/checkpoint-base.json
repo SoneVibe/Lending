@@ -1,24 +1,24 @@
 {
-  "checksum": "8ab67923cc686cfd5a23723f4b7355a5c373294fc55b80795cbb70a4952b89f8",
+  "checksum": "822d2ef6f047df6fe87c14f10f73897affdbc18d38cc2b5c1810a49672269d07",
   "body": {
     "version": 4,
     "chainId": 8453,
     "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
     "deployBlock": 68237882,
-    "cursor": 71820618,
+    "cursor": 71834544,
     "anchor": {
-      "number": 71820554,
-      "hash": "0x9595f0c818cd42735ef094402127acd799a2dc33259612df2b2fc93b7168a712"
+      "number": 71834480,
+      "hash": "0x4eba352e304bb9ec6bf80ceace169ca76da0d6ef8f838d0ecbea398367f29eef"
     },
     "counts": {
       "pools": 2,
-      "swaps": 921
+      "swaps": 928
     },
     "aggregates": {
-      "aggregatedThroughBlock": 68791616,
-      "volume1e18": "19860168000000000000",
-      "fees1e18": "1760413650000000",
-      "swaps": 72,
+      "aggregatedThroughBlock": 68805541,
+      "volume1e18": "20521466000000000000",
+      "fees1e18": "1812875800000000",
+      "swaps": 74,
       "unpricedSwaps": 0,
       "unpricedFeesByToken": {}
     },
@@ -68,26 +68,6 @@
       }
     ],
     "swaps": [
-      {
-        "block": 68798392,
-        "pool": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
-        "tx": "0xc8856ecdf46796cc4b1f79efe51de5869c0ba3fddb217eb0586fc1d1b5de47f5",
-        "logIndex": 185,
-        "amount0": "-266996236490827",
-        "amount1": "387945",
-        "stable0": "0",
-        "stable1": "387945"
-      },
-      {
-        "block": 68800712,
-        "pool": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
-        "tx": "0x3c5b3abaa75e9b7fcbb6c7cf939de4f14b4f7eebeb8f09bc98f90384066c88db",
-        "logIndex": 108,
-        "amount0": "-187835039068886",
-        "amount1": "273353",
-        "stable0": "0",
-        "stable1": "273353"
-      },
       {
         "block": 68816078,
         "pool": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
@@ -9277,6 +9257,96 @@
         "amount1": "-728665",
         "stable0": "0",
         "stable1": "728665"
+      },
+      {
+        "block": 71821006,
+        "pool": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
+        "tx": "0xf2c0b0b380ea6e08ce23e5262602e3a476b65439117d2c792f6617235b68787f",
+        "logIndex": 54,
+        "amount0": "-274567413429687",
+        "amount1": "397559",
+        "stable0": "0",
+        "stable1": "397559"
+      },
+      {
+        "block": 71821870,
+        "pool": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
+        "tx": "0xec31f281ea3febc5e461e0e3fc63bd23deb2ad8e3b95b487d1341647c8f24020",
+        "logIndex": 87,
+        "amount0": "-89545712613767",
+        "amount1": "129613",
+        "stable0": "0",
+        "stable1": "129613"
+      },
+      {
+        "block": 71826579,
+        "pool": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
+        "tx": "0x82e074a37a9c759aae02d26da775a76ae6aca3552bac600af72f0689a5e0ea1b",
+        "logIndex": 118,
+        "amount0": "-483740875173129",
+        "amount1": "701686",
+        "stable0": "0",
+        "stable1": "701686"
+      },
+      {
+        "block": 71826678,
+        "pool": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
+        "tx": "0xb4854626cf0b63bacb1ced593f643cd6d53c87bb34a3407be5c988403e15bf43",
+        "logIndex": 142,
+        "amount0": "-525698983203947",
+        "amount1": "763262",
+        "stable0": "0",
+        "stable1": "763262"
+      },
+      {
+        "block": 71828320,
+        "pool": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
+        "tx": "0x9c1242ba5b65832abb891c2ca9a3d03af9c8256920a0db11561ed598ee911b3e",
+        "logIndex": 109,
+        "amount0": "609502687253816",
+        "amount1": "-884505",
+        "stable0": "0",
+        "stable1": "884505"
+      },
+      {
+        "block": 71828945,
+        "pool": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
+        "tx": "0x0cdeaee48b7ac68e4dd4f510d9f4048a4a85c49d36256e17be01951ee30045ff",
+        "logIndex": 135,
+        "amount0": "287158455939734",
+        "amount1": "-416797",
+        "stable0": "0",
+        "stable1": "416797"
+      },
+      {
+        "block": 71830220,
+        "pool": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
+        "tx": "0x8a0a0f4786a4f328e612249e44b95a18e675c388b88471640c253f75a3368c06",
+        "logIndex": 101,
+        "amount0": "141679544589515",
+        "amount1": "-205313",
+        "stable0": "0",
+        "stable1": "205313"
+      },
+      {
+        "block": 71834048,
+        "pool": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
+        "tx": "0x287b53202f96116f6bf40d3b45c198e3d0b69f06ab56ce0dc1861517d69f3510",
+        "logIndex": 92,
+        "amount0": "-344745539442999",
+        "amount1": "499943",
+        "stable0": "0",
+        "stable1": "499943"
+      },
+      {
+        "block": 71834499,
+        "pool": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
+        "tx": "0xbf8b070f473c528475ded1689001ac099e18cd2578149c642e509bdecfad747b",
+        "logIndex": 65,
+        "amount0": "74704482908347",
+        "amount1": "-108411",
+        "stable0": "0",
+        "stable1": "108411"
       }
     ]
   }
