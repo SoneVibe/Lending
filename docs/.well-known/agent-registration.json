@@ -1,7 +1,7 @@
 {
   "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
   "name": "SoneVibe DeFi",
-  "description": "SoneVibe is a non-custodial DeFi protocol: a DEX with a 0.25% swap fee. BNB Chain is the main chain. Arbitrum One (chain ID 42161) also runs the DEX. Agents can read pool, router and token data from llms.txt and agents.json and interact directly with the verified contracts. SoneVibe never holds user keys or funds. Yields and APR are variable, not guaranteed.",
+  "description": "SoneVibe is a non-custodial DeFi protocol: a V2 DEX with a 0.25% swap fee and a V3 concentrated-liquidity DEX (fee tiers 0.05%, 0.3%, 1%). BNB Chain is the main chain. V3 also runs on Base, Soneium, Astar and Polkadot Hub, and the V2 DEX also runs on Arbitrum One (chain ID 42161). Agents can read pool, router and token data from llms.txt and agents.json and interact directly with the verified contracts. SoneVibe never holds user keys or funds. Yields and APR are variable, not guaranteed.",
   "image": "https://sonevibe.github.io/Lending/icons/sonevibe.png",
   "services": [
     {
@@ -15,6 +15,10 @@
     {
       "name": "agents.json",
       "endpoint": "https://sonevibe.github.io/Lending/agents.json"
+    },
+    {
+      "name": "deployments",
+      "endpoint": "https://sonevibe.github.io/Lending/deployments/bsc.json"
     }
   ],
   "x402Support": false,
