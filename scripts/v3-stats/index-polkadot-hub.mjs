@@ -2,17 +2,27 @@
 //
 // .github/workflows/v3-stats-polkadot-hub.yml runs this file. BNB Chain, Base,
 // Soneium, and Astar keep running scripts/v3-stats/index.mjs, which this file
-// does not modify. Blockscout (blockscout.polkadot.io/api/eth-rpc) rejects an
-// eth_getLogs address array with "invalid address", including a one-element
-// array. A single address string succeeds. eth-rpc.polkadot.io accepts both.
-// A chunk is kept only when both endpoints return the same logs, so every
-// address list is rewritten into one string-address request per pool before
-// it is sent. Factory and WDOT filters are already one string and pass through.
+// does not modify. Blockscout (blockscout.polkadot.io/api/eth-rpc) now returns
+// HTTP 404, and Polkadot Hub publishes one official eth-rpc. Shared index.mjs
+// still keeps a log chunk only when two RPC URLs agree, so this entrypoint
+// confirms https://eth-rpc.polkadot.io against a second URL form of that same
+// official host. Address-array filters are still rewritten to one string
+// address per pool. Factory and WDOT filters are already one string and pass
+// through.
 
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+// Two distinct URL strings for the official Polkadot Hub eth-rpc. Shared
+// index.mjs rejects a one-endpoint list, and Set() would collapse identical
+// strings. Both forms answer eth_chainId, eth_blockNumber, eth_getLogs, and
+// eth_getBlockByNumber on chain 420420419.
+export const POLKADOT_HUB_STATS_RPCS = [
+  "https://eth-rpc.polkadot.io",
+  "https://eth-rpc.polkadot.io/"
+];
 
 // null: send the body unchanged. An array: one JSON-RPC body per pool address.
 export function polkadotHubLogRequests(body) {
@@ -64,6 +74,9 @@ if (isDirectRun) {
     process.exit(1);
   }
   process.env.V3_STATS_NETWORK = "polkadot-hub";
+  if (!process.env.V3_STATS_RPCS || !process.env.V3_STATS_RPCS.trim()) {
+    process.env.V3_STATS_RPCS = POLKADOT_HUB_STATS_RPCS.join(",");
+  }
   const originalFetch = globalThis.fetch.bind(globalThis);
   globalThis.fetch = (url, options) => polkadotHubFetch(originalFetch, url, options);
   // index.mjs runs main() only when it is the process entry. Point argv at it
