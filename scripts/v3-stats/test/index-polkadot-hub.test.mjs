@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { NETWORKS } from "../network.mjs";
-import { polkadotHubFetch, polkadotHubLogRequests } from "../index-polkadot-hub.mjs";
+import { POLKADOT_HUB_STATS_RPCS, polkadotHubFetch, polkadotHubLogRequests } from "../index-polkadot-hub.mjs";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const root = fileURLToPath(new URL("../../..", import.meta.url));
@@ -92,6 +92,20 @@ test("a failing pool is not merged into a successful log page", async () => {
   assert.equal(calls, 0);
   assert.deepEqual(await empty.json(), { jsonrpc: "2.0", id: 7, result: [] });
   assert.throws(() => polkadotHubLogRequests(JSON.parse(rpcBody(["pool"]))), /20-byte hex string/);
+});
+
+test("Polkadot Hub defaults confirm the official eth-rpc without Blockscout", () => {
+  assert.deepEqual(POLKADOT_HUB_STATS_RPCS, [
+    "https://eth-rpc.polkadot.io",
+    "https://eth-rpc.polkadot.io/"
+  ]);
+  assert.equal(new Set(POLKADOT_HUB_STATS_RPCS).size, 2);
+  assert.equal(POLKADOT_HUB_STATS_RPCS.some((url) => url.includes("blockscout")), false);
+  const entry = readFileSync(new URL("../index-polkadot-hub.mjs", import.meta.url), "utf8");
+  assert.match(entry, /process\.env\.V3_STATS_RPCS = POLKADOT_HUB_STATS_RPCS\.join\(","\)/);
+  const workflow = readFileSync(join(root, ".github/workflows/v3-stats-polkadot-hub.yml"), "utf8");
+  assert.match(workflow, /official eth-rpc pair in index-polkadot-hub\.mjs/);
+  assert.equal(workflow.includes("blockscout.polkadot.io/api/eth-rpc"), false);
 });
 
 test("the shared indexer and the other four workflows still batch address arrays", () => {
