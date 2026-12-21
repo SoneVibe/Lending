@@ -63,7 +63,7 @@
   const V3 = {
     chainId: '56',
     factory: '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0',
-    fees: [50, 500, 2500, 3000, 10000],
+    fees: [10, 50, 500, 2500, 3000, 10000],
     usdt: '0x55d398326f99059ff775485246999027b3197955',
     wbnb: '0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c',
     stables: [

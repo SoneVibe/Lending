@@ -42,6 +42,7 @@
   ];
 
   const FEE_CANDIDATES = [
+    { fee: 10, label: "0.001%" },
     { fee: 50, label: "0.005%" },
     { fee: 500, label: "0.05%" },
     { fee: 2500, label: "0.25%" },
@@ -747,6 +748,11 @@
       expect("show 2.00", fmtPrice(priceFloat(getSqrtRatioAtTick(6931), 18, 18, false)) === "2.00");
       expect("show 600", fmtPrice(600) === (600).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
       expect("show 1.50", fmtPrice(1.5) === "1.50");
+      expect("fee 10 listed", FEE_CANDIDATES[0] && FEE_CANDIDATES[0].fee === 10 && FEE_CANDIDATES[0].label === "0.001%");
+      expect("fee 10 label", feeLabel(10) === "0.001%");
+      expect("fee 50 label", feeLabel(50) === "0.005%");
+      expect("fee 500 label", feeLabel(500) === "0.05%");
+      expect("fee 10 percent", (10 / 10000) + "%" === "0.001%");
     } catch (error) {
       errors.push(error.message || "tick math threw");
     }
