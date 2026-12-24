@@ -3,6 +3,7 @@
   "chainId": 56,
   "network": "BNB Smart Chain",
   "explorer": "https://bscscan.com",
+  "rpcUrls": ["https://bsc-dataseed.binance.org", "https://bsc-dataseed1.defibit.io", "https://bsc-dataseed1.ninicoin.io"],
   "source": {
     "core": "Uniswap/v3-core v1.0.0 (e3589b192d0be27e100cd0daaf6c97204fdb1899), unmodified",
     "periphery": "Uniswap/v3-periphery v1.3.0 (80f26c86c57b8a5e4b913f42844d4c8bd274d058), unmodified",
@@ -22,7 +23,10 @@
   "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
   "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
   "nativeCurrencyLabel": "BNB",
+  "nativeCurrency": { "name": "BNB", "symbol": "BNB", "decimals": 18 },
   "feeTiers": [
+    { "fee": 10, "tickSpacing": 1 },
+    { "fee": 50, "tickSpacing": 1 },
     { "fee": 500, "tickSpacing": 10 },
     { "fee": 3000, "tickSpacing": 60 },
     { "fee": 10000, "tickSpacing": 200 }
@@ -35,6 +39,7 @@
       "fee": 500
     }
   ],
+  "stats": "data/v3-stats.json",
   "abi": {
     "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
     "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",

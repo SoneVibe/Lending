@@ -151,10 +151,10 @@
         SoneVibe <small>Docs</small>
       </a>
       <div class="dc-links">
-        <a href="swap.html">Swap</a><a href="pools.html">Pools</a><details class="nav-dropdown"><summary>DEX V3</summary><div class="nav-dropdown-panel"><a href="v3.html">BNB Chain</a><a href="v3-base.html">Base</a><a href="v3-soneium.html">Soneium</a><a href="v3-astar.html">Astar</a><a href="v3-polkadot.html">Polkadot Hub</a></div></details><a href="portal.html">Portal</a><a href="analytics.html">Analytics</a><a href="docs.html" aria-current="page" style="color:#fff">Docs</a>
+        <a href="v3.html?tab=swap">Swap</a><a href="v3.html?tab=pools">Pools</a><details class="nav-dropdown"><summary>DEX V3</summary><div class="nav-dropdown-panel"><a href="v3.html">BNB Chain</a><a href="v3-base.html">Base</a><a href="v3-soneium.html">Soneium</a><a href="v3-astar.html">Astar</a><a href="v3-polkadot.html">Polkadot Hub</a></div></details><a href="portal.html">Portal</a><a href="analytics.html">Analytics</a><a href="docs.html" aria-current="page" style="color:#fff">Docs</a>
       </div>
       <button class="dc-menu" id="tocToggle" type="button" aria-expanded="false" aria-controls="side">Contents</button>
-      <a class="dc-btn" href="swap.html">Launch App</a>
+      <a class="dc-btn" href="v3.html">Launch App</a>
     </div>
   </nav>
 
@@ -284,7 +284,7 @@ APY     = (1 + APR / 365)^365 − 1</pre>
           <thead><tr><th></th><th>DEX V2</th><th>DEX V3</th></tr></thead>
           <tbody>
             <tr><td>Price range</td><td>Full range, always</td><td>You choose (full range is also possible)</td></tr>
-            <tr><td>Swap fee</td><td class="num">0.25%</td><td class="num">0.05%, 0.3% or 1% (fee tier of the pool)</td></tr>
+            <tr><td>Swap fee</td><td class="num">0.25%</td><td class="num">0.001% to 1% (fee tier of the pool)</td></tr>
             <tr><td>Your position</td><td>LP tokens (ERC-20)</td><td>An NFT, one per position</td></tr>
             <tr><td>Fees</td><td>Auto-compounded in the pool</td><td>Accrue separately; you <b>Collect</b> them</td></tr>
             <tr><td>Management</td><td>Set and forget</td><td>Active: re-range when the price leaves your range</td></tr>
@@ -296,6 +296,8 @@ APY     = (1 + APR / 365)^365 − 1</pre>
         <div class="dc-table-wrap"><table class="dc-table">
           <thead><tr><th>Fee tier</th><th>Tick spacing</th><th>Typical use</th></tr></thead>
           <tbody>
+            <tr><td class="num"><b>0.001%</b></td><td class="num">1</td><td>Stablecoin pairs (BNB Chain)</td></tr>
+            <tr><td class="num"><b>0.005%</b></td><td class="num">1</td><td>Stablecoin pairs (BNB Chain, Base)</td></tr>
             <tr><td class="num"><b>0.05%</b></td><td class="num">10</td><td>Stable or highly correlated pairs</td></tr>
             <tr><td class="num"><b>0.3%</b></td><td class="num">60</td><td>Most pairs</td></tr>
             <tr><td class="num"><b>1%</b></td><td class="num">200</td><td>Volatile or exotic pairs</td></tr>
@@ -392,7 +394,7 @@ APY     = (1 + APR / 365)^365 − 1</pre>
           <thead><tr><th>Action</th><th>Fee</th><th>Goes to</th></tr></thead>
           <tbody>
             <tr><td>Swap (DEX V2)</td><td class="num"><b>0.25%</b></td><td>0.2083% liquidity providers · 0.0417% treasury</td></tr>
-            <tr><td>Swap (DEX V3)</td><td class="num"><b>0.05% · 0.3% · 1%</b></td><td>Fee tier of the pool. 100% to in-range liquidity providers (protocol share off)</td></tr>
+            <tr><td>Swap (DEX V3)</td><td class="num"><b>0.001% to 1%</b></td><td>Fee tier of the pool. 100% to in-range liquidity providers (protocol share off)</td></tr>
             <tr><td>Wrap / unwrap</td><td class="num">0%</td><td>—</td></tr>
             <tr><td>Add / remove liquidity</td><td class="num">0%</td><td>—</td></tr>
             <tr><td>Collect V3 fees</td><td class="num">0%</td><td>—</td></tr>

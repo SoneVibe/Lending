@@ -13,7 +13,7 @@ Machine-readable copy: [`docs/deployments/bsc.json`](../../docs/deployments/bsc.
 | WBNB (WETH9) | [`0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c`](https://bscscan.com/address/0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c) | canonical WBNB, not deployed by SoneVibe |
 
 - Factory owner: [`0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE`](https://bscscan.com/address/0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE). The owner can enable fee tiers and set the protocol fee share. It cannot move pool funds.
-- Fee tiers: 0.05% (tick spacing 10), 0.3% (60), 1% (200).
+- Fee tiers: 0.001% (tick spacing 1), 0.005% (1), 0.05% (10), 0.3% (60), 1% (200).
 - Pool init code hash: `0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54` (upstream constant).
 
 ## Pools

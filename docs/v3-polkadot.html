@@ -77,10 +77,9 @@
   <link rel="stylesheet" href="css/swap-pro.css">
   <link rel="stylesheet" href="css/v3.css">
   <link rel="stylesheet" href="css/v3-apr-calc.css">
-  <link rel="stylesheet" href="css/v3-polkadot.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&amp;display=swap" rel="stylesheet">
 </head>
-<body class="v3-polkadot-page">
+<body data-chain="polkadot">
   <div class="app-container">
     <nav class="sidebar glass-panel">
       <div class="logo-area">
@@ -88,8 +87,8 @@
       </div>
       <div class="nav-section-label">App</div>
       <a href="index.html" class="nav-link">Home</a>
-      <a href="swap.html" class="nav-link">Swap</a>
-      <a href="pools.html" class="nav-link">Liquidity Pools</a>
+      <a href="v3-polkadot.html?tab=swap" class="nav-link">Swap</a>
+      <a href="v3-polkadot.html?tab=pools" class="nav-link">Pools</a>
       <details class="nav-v3-group" open>
         <summary class="active">DEX V3</summary>
         <a href="v3.html" class="nav-link">BNB Chain</a>
@@ -103,6 +102,8 @@
       <a href="docs.html" class="nav-link">Docs</a>
       <details class="nav-more">
         <summary>More</summary>
+        <a href="swap.html" class="nav-link">Legacy V2 swap</a>
+        <a href="pools.html" class="nav-link">Legacy V2 pools</a>
         <a href="https://sonevibe-ai.onrender.com/" class="nav-link" target="_blank" rel="noopener noreferrer">AI Control Center<span class="nav-ext" aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span></a>
       </details>
       <div class="v3-spacer"></div>
@@ -117,6 +118,7 @@
         <div>
           <h1 class="v3-page-title">SoneVibe DEX V3</h1>
           <p class="v3-page-sub">Swap and concentrated liquidity on Polkadot Hub</p>
+          <a id="verifiedChip" class="v3-verified" href="#protoTitle" hidden>✓ Contracts verified on-chain</a>
         </div>
         <div class="nav-group">
           <select id="networkSelect" class="network-select" aria-label="Network">
@@ -259,7 +261,7 @@
           <div class="v3-section-label"><span id="feeLabel">Fee tier</span><span class="v3-note v3-m0" id="feeChosen"></span></div>
           <div class="v3-fees" id="feeRow" role="group" aria-label="Fee tier"></div>
           <p class="v3-note" id="feeHint">Auto compares every enabled fee tier and two-hop routes through WDOT, USDt, USDC, or dotUSD, and picks the best on-chain quote.</p>
-          <p class="v3-note" id="wudHintSwap" hidden>WUD (Gavun Wud) is not a sufficient asset. Keep at least 0.001 WUD in the account. The account also needs a native DOT existential deposit. A swap or mint that would leave less than either minimum reverts.</p>
+          <p class="v3-note" id="tokenHintSwap" hidden>WUD (Gavun Wud) is not a sufficient asset. Keep at least 0.001 WUD in the account. The account also needs a native DOT existential deposit. A swap or mint that would leave less than either minimum reverts.</p>
 
           <div class="swap-details" id="swapDetails">
             <div class="detail-row"><span>Price impact</span><span id="impactDisplay">—</span></div>
@@ -302,7 +304,15 @@
         <div class="glass-panel">
           <div class="v3-split">
             <h3 class="v3-section-title">SoneVibe DEX V3 pools</h3>
-            <button type="button" class="btn-ghost" id="btnRefreshPools">Refresh</button>
+            <div class="v3-head-tools">
+              <label class="sr-only" for="poolSort">Sort pools by</label>
+              <select id="poolSort" class="v3-pool-sort">
+                <option value="tvl">TVL</option>
+                <option value="volume24h">24h volume</option>
+                <option value="volume7d">7d volume</option>
+              </select>
+              <button type="button" class="btn-ghost" id="btnRefreshPools">Refresh</button>
+            </div>
           </div>
           <p class="v3-subtitle">Pools on the SoneVibe DEX V3 factory for the listed tokens, read live from Polkadot Hub.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Every listed token pair is checked on every enabled fee tier with factory.getPool. TVL is the tokens held by the pool contract, valued with on-chain prices.">i</i></p>
           <div id="poolList" class="v3-pool-list v3-mt-14" aria-live="polite"></div>
@@ -431,7 +441,7 @@
             </details>
           </div>
           <p class="v3-note">Trading fees earned by a position are variable, not guaranteed.</p>
-          <p class="v3-note" id="wudHintMint" hidden>WUD (Gavun Wud) is not a sufficient asset. Keep at least 0.001 WUD in the account. The account also needs a native DOT existential deposit. A swap or mint that would leave less than either minimum reverts.</p>
+          <p class="v3-note" id="tokenHintMint" hidden>WUD (Gavun Wud) is not a sufficient asset. Keep at least 0.001 WUD in the account. The account also needs a native DOT existential deposit. A swap or mint that would leave less than either minimum reverts.</p>
 
           <button type="button" id="btnMint" class="btn-primary-pro" disabled>Checking Polkadot Hub contracts…</button>
           <div id="mintStatus" class="action-status" role="status" aria-live="polite"></div>
@@ -613,8 +623,8 @@
 
   <script defer src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
   <script defer src="config.js"></script>
-  <script defer src="js/v3-polkadot.js"></script>
-  <script defer src="js/v3-polkadot-apr-calc.js"></script>
+  <script type="module" src="js/v3/app.js"></script>
+  <script defer src="js/v3-apr-calc.js" data-manifest="deployments/polkadot-hub.json"></script>
 
   <footer class="site-footer">
     <span class="sf-fine">© 2026 SoneVibe · DeFi carries risk. Nothing on this site is financial advice.</span>

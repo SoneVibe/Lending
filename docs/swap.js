@@ -392,7 +392,7 @@ async function updateBalances() {
     getEl('balIn').textContent = balIn === null ? '—' : fmtWei(balIn, tokenInObj.decimals, 4);
     getEl('balOut').textContent = balOut === null ? '—' : fmtWei(balOut, tokenOutObj.decimals, 4);
     refreshActionButton();
-    // A wallet that connects after the quote still needs the approve label (v3.js runQuote).
+    // A wallet that connects after the quote still needs the approve label (js/v3/app.js runQuote).
     syncNeedsApproval(quoteSeq, tokenIn(), lastQuote && lastQuote.inWei).then(() => refreshActionButton()).catch(() => {});
 }
 
@@ -418,7 +418,7 @@ let quoteTimer = null;
 let quoteLoading = false;
 let quoteError = null;
 let lastQuote = null;      // { inWei, outWei, impact }
-let needsApproval = false; // exact allowance missing for the current input (v3.js needsApproval)
+let needsApproval = false; // exact allowance missing for the current input (js/v3/app.js needsApproval)
 let swapBusy = false;
 let rawBal = { in: null, out: null };
 let rateInverted = false;
@@ -756,7 +756,7 @@ function refreshActionButton() {
 
     if (isWrapAction) return set("Wrap", false);
     if (isUnwrapAction) return set("Unwrap", false);
-    // v3.js swapButtonState: approval is the next action, so the label says so.
+    // js/v3/app.js swapButtonState: approval is the next action, so the label says so.
     if (needsApproval) {
         if (lastQuote.impact > 15) btn.classList.add('is-danger');
         else if (lastQuote.impact > 5) btn.classList.add('is-warning');
@@ -904,7 +904,7 @@ if(btnSwap) {
                 const amountOutMin = (amountOutExpected * (BPS_MAX - slippageBps)) / BPS_MAX;
                 const deadline = Math.floor(Date.now() / 1000) + 1200;
 
-                // Exact-amount approval, same flow as v3.js ensureAllowance. Native input needs no approval.
+                // Exact-amount approval, same flow as js/v3/app.js ensureAllowance. Native input needs no approval.
                 if(!(tokenInObj.isNative || tokenInObj.address === 'NATIVE')) {
                     const ok = await ensureAllowance(tokenInObj, amountInWei, ACTIVE.router, statusDiv);
                     if (!ok) {
@@ -967,7 +967,7 @@ if(btnSwap) {
     };
 }
 
-// Exact-amount approvals. Mirrors docs/js/v3.js askApproval / approveNeedsReset / ensureAllowance.
+// Exact-amount approvals. Mirrors docs/js/v3/app.js askApproval / approveNeedsReset / ensureAllowance.
 // The approved amount is the trade amount. It is never unlimited.
 const RPC_TIMEOUT_MS = 20000;
 const TX_WAIT_TIMEOUT_MS = 180000;
@@ -1057,7 +1057,7 @@ async function approveNeedsReset(tokenAddress, spender, amount) {
 }
 
 // Wallet must be on the network selected in the header before any approval or swap.
-// Same steps as v3.js ensureChain / switchToBnb: eth_chainId, then wallet_switchEthereumChain.
+// Same steps as js/v3/app.js ensureChain / switchChain: eth_chainId, then wallet_switchEthereumChain.
 function connectedEth() {
     return selectedProvider || window.ethereum || null;
 }

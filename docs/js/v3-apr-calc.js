@@ -1,9 +1,10 @@
 /*
  * SoneVibe DEX V3 fee calculator (shared by Home, Liquidity Pools and the V3 page).
  *
- * Opens from any element with data-v3-calc="<pool address>". Reads data/v3-stats.json (built from
- * BNB Chain swap logs by .github/workflows/v3-stats.yml) and never shows an estimate when the file
- * is missing, invalid or older than 2 hours.
+ * Opens from any element with data-v3-calc="<pool address>". The script tag names the network with
+ * data-manifest="deployments/<network>.json" (default BNB Chain). That file gives the factory and the
+ * stats file; a stats file for another chain or factory is rejected. No estimate is shown when either
+ * file is missing or invalid, or when the stats are older than 2 hours.
  *
  * Models (all use the last 24h of fees earned by liquidity providers):
  *  - Pool average: fees × deposit ÷ (pool TVL + deposit). Your share of everything the pool holds.
@@ -14,8 +15,7 @@
 (function () {
   'use strict';
 
-  const STATS_URL = 'data/v3-stats.json';
-  const FACTORY = '0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0';
+  const DEPLOYMENT_URL = (document.currentScript && document.currentScript.dataset.manifest) || 'deployments/bsc.json';
   const MAX_AGE = 2 * 3600e3;
   const MAX_DEPOSIT = 1e9;
   const MAX_TICK = 887272;
@@ -52,18 +52,32 @@
 
   // ---------- stats file ----------
   let statsPromise = null;
+  const REQUIRED = ['UniswapV3Factory', 'SwapRouter', 'NonfungiblePositionManager', 'QuoterV2', 'WETH9'];
+  function deploymentSpec(j) {
+    const contracts = (j && j.contracts) || {};
+    if (!j || j.status === 'pre-deploy' || !Number.isInteger(j.chainId)) return null;
+    if (!REQUIRED.every((k) => isAddr(contracts[k]) && !/^0x0{40}$/i.test(contracts[k]))) return null;
+    if (!/^data\/v3-stats[a-z-]*\.json$/.test(String(j.stats))) return null;
+    return { factory: contracts.UniswapV3Factory, statsUrl: j.stats, chainId: j.chainId };
+  }
   function loadStats() {
     if (!statsPromise) {
-      statsPromise = fetch(STATS_URL, { cache: 'no-cache' })
+      statsPromise = fetch(DEPLOYMENT_URL, { cache: 'no-cache' })
         .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-        .then(parseStats)
+        .then(async (deploy) => {
+          const spec = deploymentSpec(deploy);
+          if (!spec) return { status: 'missing' };
+          const res = await fetch(spec.statsUrl, { cache: 'no-cache' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return parseStats(await res.json(), spec);
+        })
         .catch(() => ({ status: 'missing' }));
     }
     return statsPromise;
   }
-  function parseStats(j) {
+  function parseStats(j, spec) {
     const at = Number(j && j.updatedAt) * 1000;
-    if (!j || j.schemaVersion !== 1 || j.chainId !== 56 || String(j.factory || '').toLowerCase() !== FACTORY.toLowerCase()
+    if (!j || j.schemaVersion !== 1 || j.chainId !== spec.chainId || String(j.factory || '').toLowerCase() !== spec.factory.toLowerCase()
       || !Number.isFinite(at) || at <= 0 || at > Date.now() + 600e3 || !Array.isArray(j.pools)) return { status: 'invalid' };
     const pools = j.pools.filter((p) => p && isAddr(p.address) && num(p.tvlUsd) && p.tvlUsd > 0 && p.fees24h && num(p.fees24h.lpUsd)
       && p.fees24h.lpUsd >= 0 && Number.isInteger(p.swaps24h) && p.token0 && p.token1);

@@ -58,7 +58,7 @@
   };
 
   // SoneVibe V3 on BNB Chain. Pools are found with factory.getPool() for every token-list pair and
-  // fee tier, and valued with the V3 page's price rules (v3.js). They are separate contracts from
+  // fee tier, and valued with the V3 page's price rules (js/v3/app.js). They are separate contracts from
   // the V2 pairs above, so nothing is counted twice.
   const V3 = {
     chainId: '56',
