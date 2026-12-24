@@ -14,6 +14,9 @@ import {
   getLiquidityForAmount0, getLiquidityForAmount1, liquidityForAmounts, amountsForLiquidity, applySlippage
 } from "./math.js";
 import { exposureOf } from "./markets.js";
+import {
+  isTransientQuoteError, isQuoteRevert, isInsufficientLiquidityError, noQuoteError
+} from "./quote-errors.js";
 
 (function () {
   "use strict";
@@ -2114,12 +2117,8 @@ import { exposureOf } from "./markets.js";
         .catch((error) => ({ error }))
     )));
     let best = null;
-    let shortLiquidity = false;
     quotes.forEach((item) => {
-      if (item.error) {
-        if (/Insufficient liquidity/i.test(item.error.message || "")) shortLiquidity = true;
-        return;
-      }
+      if (item.error) return;
       const q = item.quote;
       if (!q) return;
       if (exactOut ? q.amountIn === 0n : q.amountOut === 0n) return;
@@ -2129,9 +2128,23 @@ import { exposureOf } from "./markets.js";
       if (better || (tie && q.hops.length < best.hops.length)) best = q;
     });
     if (!best) {
-      throw new Error(shortLiquidity
-        ? "Insufficient liquidity for the full amount."
-        : "QuoterV2 could not quote this amount on the available " + CHAIN.name + " routes.");
+      const errors = quotes.filter((item) => item.error).map((item) => item.error);
+      // Exact-output QuoterV2 reverts when a usable pool cannot fill the size
+      // (callback require → "Unexpected error"). A 1-wei probe tells that apart
+      // from a dead route. Exact-input already flags a price-boundary partial fill.
+      let probeOk = false;
+      if (exactOut && amount > 1n && !errors.some(isInsufficientLiquidityError)) {
+        for (let i = 0; i < usable.length; i++) {
+          if (!quotes[i].error || !isQuoteRevert(quotes[i].error)) continue;
+          try {
+            const probe = await withTimeout(quoteRoute(usable[i], 1n, true), RPC_TIMEOUT_MS, "Quote timed out.");
+            if (probe && probe.amountIn > 0n) { probeOk = true; break; }
+          } catch (error) {
+            if (isTransientQuoteError(error)) errors.push(error);
+          }
+        }
+      }
+      throw noQuoteError({ exactOut, errors, probeOk, chainName: CHAIN.name });
     }
     best.pool = best.hops[0].pool;
     best.candidates = usable.length;
@@ -4188,7 +4201,6 @@ import { exposureOf } from "./markets.js";
         await runMintPreview();
         return;
       }
-      const npm = new ethers.Contract(V3_CONFIG.NonfungiblePositionManager, NPM_ABI, state.signer);
       const mintArgs = [
         plan.pair.token0,
         plan.pair.token1,
@@ -4204,6 +4216,10 @@ import { exposureOf } from "./markets.js";
       ];
       // Native value always travels with refundETH() in the same multicall, never as a bare mint.
       await ensureChain();
+      if (!state.user || !state.signer) {
+        throw new Error("Wallet disconnected. Reconnect and submit again. An approval already confirmed stays at the exact amount.");
+      }
+      const npm = new ethers.Contract(V3_CONFIG.NonfungiblePositionManager, NPM_ABI, state.signer);
       const calls = [];
       if (again.isNewPool) {
         calls.push(npm.interface.encodeFunctionData("createAndInitializePoolIfNecessary", [
@@ -5298,7 +5314,7 @@ import { exposureOf } from "./markets.js";
     document.querySelectorAll("#positionList [data-sign]").forEach((button) => {
       if (button.getAttribute("data-act") === "confirm-add") return;
       button.disabled = !signOk;
-      button.title = signOk ? "" : (own ? "Connect a wallet on " + CHAIN.name + " to sign." : "Read-only view.");
+      button.title = signOk ? "" : (state.busy ? "Transaction in progress…" : (own ? "Connect a wallet on " + CHAIN.name + " to sign." : "Read-only view."));
     });
   }
 
@@ -6516,6 +6532,7 @@ import { exposureOf } from "./markets.js";
     buildSwapCalls: buildSwapCalls,
     encodePath: encodePath,
     quoteRoute: quoteRoute,
+    findRoute: findRoute,
     nativeMsgValue: nativeMsgValue,
     NATIVE_VALUE_BUFFER: NATIVE_VALUE_BUFFER,
     assertNativeBundle: assertNativeBundle,
