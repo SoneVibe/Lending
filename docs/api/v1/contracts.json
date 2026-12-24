@@ -1,0 +1,192 @@
+{
+  "schemaVersion": 1,
+  "protocol": "SoneVibe DEX V3",
+  "sources": [
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json",
+      "status": "indexed",
+      "block": 141205139,
+      "updatedAt": 1798110119,
+      "expiresAt": 1798117319
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/base.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json",
+      "status": "indexed",
+      "block": 74594971,
+      "updatedAt": 1798109369,
+      "expiresAt": 1798116569
+    },
+    {
+      "chainId": 1868,
+      "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/soneium.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-soneium.json",
+      "status": "missing",
+      "block": null,
+      "updatedAt": null,
+      "expiresAt": null
+    },
+    {
+      "chainId": 592,
+      "factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json",
+      "status": "empty",
+      "block": 16030767,
+      "updatedAt": 1798108854,
+      "expiresAt": 1798116054
+    },
+    {
+      "chainId": 420420419,
+      "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json",
+      "status": "indexed",
+      "block": 24813653,
+      "updatedAt": 1798111272,
+      "expiresAt": 1798118472
+    }
+  ],
+  "contracts": [
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "addresses": {
+        "UniswapV3Factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+        "SwapRouter": "0xfb1c199B8C6F906F86961E9b6943edE918Bf454c",
+        "NonfungiblePositionManager": "0x15E861a0b6f6AD1646a3002cfA924D59b114663C",
+        "QuoterV2": "0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94",
+        "NonfungibleTokenPositionDescriptor": "0xBC18B814b5230a2F25f4D4118E21F343510c83D3",
+        "NFTDescriptor": "0xFA86B4BFc333eB7aCCa21E1099f72628076756C3",
+        "WETH9": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+      },
+      "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+      "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+      "abi": {
+        "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+        "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+        "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+        "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+        "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+        "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+      },
+      "rpcUrls": [
+        "https://bsc-dataseed.binance.org",
+        "https://bsc-dataseed1.defibit.io",
+        "https://bsc-dataseed1.ninicoin.io"
+      ]
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "addresses": {
+        "UniswapV3Factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+        "SwapRouter": "0xaf905e66038EcE89e03D843B35a11D262053B630",
+        "NonfungiblePositionManager": "0x9b9219B3834b3E3307267EAa1E38FABCF165fC2e",
+        "QuoterV2": "0x746A9456187aee3b6feE534046a3509cC6459a0A",
+        "NonfungibleTokenPositionDescriptor": "0xa8Fe305C6eD662313362cb0685ff3C4A690A950e",
+        "NFTDescriptor": "0x7532b23DFB30ac22b2a74E3B81cC288de19379BA",
+        "WETH9": "0x4200000000000000000000000000000000000006"
+      },
+      "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+      "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+      "abi": {
+        "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+        "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+        "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+        "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+        "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+        "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+      },
+      "rpcUrls": [
+        "https://mainnet.base.org"
+      ]
+    },
+    {
+      "chainId": 1868,
+      "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+      "addresses": {
+        "UniswapV3Factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+        "SwapRouter": "0x3fCd65F764DC49A4f479399045E1adb65A2854B8",
+        "NonfungiblePositionManager": "0x360087272Bd341fD161a9057adAfae10A1d1a011",
+        "QuoterV2": "0x7a5c92Ed3022D9e9cb7a3A18e4427496F4cC15b5",
+        "NonfungibleTokenPositionDescriptor": "0x6Eb893864992B256e9a5e11E0c90A310A85EB74f",
+        "NFTDescriptor": "0x451B3A97F1B8f2F6B3f16B7F4a76F003b3866dcc",
+        "WETH9": "0x4200000000000000000000000000000000000006"
+      },
+      "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+      "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+      "abi": {
+        "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+        "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+        "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+        "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+        "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+        "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+      },
+      "rpcUrls": [
+        "https://rpc.soneium.org",
+        "https://soneium-rpc.publicnode.com",
+        "https://soneium.drpc.org"
+      ]
+    },
+    {
+      "chainId": 592,
+      "factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+      "addresses": {
+        "UniswapV3Factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+        "SwapRouter": "0x0B668f143C592841D2c84ae952956d66E84E4dc8",
+        "NonfungiblePositionManager": "0xc6eA5207f872D0912573a84dE1B76b38bb3d98aE",
+        "QuoterV2": "0x3a971D80eFcE0aE2fC1D3E68F785dC131590C3F1",
+        "NonfungibleTokenPositionDescriptor": "0xC7312dcA80B1bC80A32d167795e2b48C194b6496",
+        "NFTDescriptor": "0x821C0fd55b9172f0F4bEBcDa99bC02fE6bFEbd34",
+        "WETH9": "0x37795FdD8C165CaB4D6c05771D564d80439CD093"
+      },
+      "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+      "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+      "abi": {
+        "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+        "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+        "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+        "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+        "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+        "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+      },
+      "rpcUrls": [
+        "https://evm.astar.network"
+      ]
+    },
+    {
+      "chainId": 420420419,
+      "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+      "addresses": {
+        "UniswapV3Factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+        "SwapRouter": "0x6F835FDC5629Ff3Bc79E9E7de13D014eA7F7Cb4B",
+        "NonfungiblePositionManager": "0xD07e6a8fE9b5c5355d29C1D32427728Bff019df9",
+        "QuoterV2": "0x02caF2C6bedF15970Fbab828B696D5C804d442dE",
+        "NonfungibleTokenPositionDescriptor": "0x3fc792024874eD7244856D839659864de869d013",
+        "NFTDescriptor": "0xD3CD24385B035090c8e27aCdd056d7480d242e0c",
+        "WETH9": "0xaf905e66038EcE89e03D843B35a11D262053B630"
+      },
+      "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+      "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+      "abi": {
+        "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+        "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+        "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+        "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+        "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+        "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+      },
+      "rpcUrls": [
+        "https://eth-rpc.polkadot.io"
+      ]
+    }
+  ]
+}

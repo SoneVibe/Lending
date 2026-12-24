@@ -4,12 +4,12 @@
 [![v3-stats](https://github.com/SoneVibe/Lending/actions/workflows/v3-stats.yml/badge.svg)](https://github.com/SoneVibe/Lending/actions/workflows/v3-stats.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-SoneVibe is a decentralized exchange on **BNB Chain** (chainId 56). It has two parts:
+SoneVibe is a decentralized exchange. The home page is **SoneVibe DEX V3**: concentrated liquidity on BNB Chain, Base, Soneium, Astar and Polkadot Hub. Legacy V2 remains available and is labeled as V2.
 
-- **SoneVibe DEX V3**: concentrated-liquidity swaps and positions (Uniswap V3-style core, fee tiers 0.001%, 0.005%, 0.05%, 0.3% and 1%).
-- **SoneVibe V2**: a constant-product DEX with a flat 0.25% swap fee.
+- **SoneVibe DEX V3**: concentrated-liquidity swaps and positions (Uniswap V3-style core). Enabled fee tiers are listed per network in the deployment files.
+- **Legacy V2**: a constant-product DEX with a flat 0.25% swap fee on BNB Chain. It is not the default home experience.
 
-**Live app:** https://sonevibe.github.io/Lending/ · **V3:** https://sonevibe.github.io/Lending/v3.html
+**Live app:** https://sonevibe.github.io/Lending/ · **V3:** https://sonevibe.github.io/Lending/v3.html · **Agent feeds:** https://sonevibe.github.io/Lending/api/v1/networks.json
 
 | Desktop | Mobile |
 | --- | --- |
@@ -19,7 +19,7 @@ SoneVibe is a decentralized exchange on **BNB Chain** (chainId 56). It has two p
 
 - **Swap:** best route across enabled fee tiers and multi-hop paths through WBNB/USDT, exact-input and exact-output modes, live price impact from pool prices, BNB ⇄ WBNB wrap and unwrap.
 - **Liquidity:** create positions with a range bar and presets, linked deposit amounts, increase and remove liquidity, collect fees, and receive native BNB.
-- **Positions:** read directly from the position manager NFT, with token amounts, range status and uncollected fees.
+- **Positions:** read directly from the position manager NFT, with token amounts, range status and uncollected fees. LP performance can compare a reconciled position with holding the deposited tokens. Missing history stays unavailable.
 - **Pools and stats:** pools found through the factory, on-chain TVL, plus 24h volume, fees and fee APR from a static file built by a GitHub Actions indexer ([`scripts/v3-stats`](scripts/v3-stats)), and a fee calculator that estimates earnings for a USD amount and price range.
 - **Wallets:** MetaMask, Trust Wallet, other EIP-6963 browser wallets, and WalletConnect. Mobile browsers get "Open in app" deep links.
 - **Safety:** exact-amount approvals only, minimum-received checks with editable slippage (default 0.5%), a 20-minute deadline, a chain check before every transaction, and contract bytecode verification on page load.

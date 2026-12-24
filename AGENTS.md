@@ -28,6 +28,8 @@ cd docs && python3 -m http.server 8765     # then open http://127.0.0.1:8765/v3.
 cd scripts/v3-stats && npm ci && npm run build   # rebuild docs/data/v3-stats.json
 npm run verify-deployment                        # deployed V3 bytecode == contracts/v3 build
 node --test scripts/v3-parity/test/*.test.mjs    # V3 math and network registry, from the repo root
+node --test scripts/test-home-stats.mjs scripts/agent-api/*.test.mjs
+node scripts/v3-parity/pages.mjs --home              # read-only Home quote, radar and layout
 node scripts/v3-parity/pages.mjs --ref origin/main   # what the wallet is asked to sign, old vs new (sends nothing)
 forge build && forge test                  # contracts
 ```
@@ -60,8 +62,10 @@ These are non-negotiable:
 - A change to swap, mint, increase, remove or collect needs a `pages.mjs` run on all five networks with zero calldata differences, or each difference explained in the PR.
 - Manifests: `docs/deployments/base.json`, `soneium.json`, `astar.json`, `polkadot-hub.json`. Stats files: `docs/data/v3-stats-base.json`, `v3-stats-soneium.json`, `v3-stats-astar.json`, `v3-stats-polkadot-hub.json`, written by the matching `v3-stats-*.yml` workflows. A missing stats file (HTTP 404) or a snapshot with zero pools is left out of home totals. An enabled fee tier need not have a pool. For new positions, check the snapshot block/time before interpreting a missing pool.
 - Analytics hashes: `#v3-base`, `#v3-soneium`, `#v3-astar`, `#v3-polkadot`. The default tab is still BNB V3. All of them use `docs/js/analytics-v3-stats.js`. Keep chain/factory checks and chain-specific pool and app links intact.
-- `docs/landing.js` adds each network's V3 snapshot once to the compact home totals. BNB's live TVL already includes BNB V3. The 7-day cards are V3-only; do not sum APRs or replace missing/stale 24h stats with zero. The detailed home V3 section remains BNB-specific.
-- `docs/nav.js` supplies shared sidebar and mobile links for BNB, Base, Soneium, Astar, Polkadot, and Portal. Home and Docs have separate desktop links. Test home sums with `node --test scripts/test-home-stats.mjs` and tabs using `scripts/tests/analytics-tabs.py`. Public agent entry points: `docs/agents.json` and `docs/llms.txt`.
+- Home (`docs/index.html`, `docs/landing.js`) is V3-only. Totals sum each fresh network snapshot once. Do not mix Legacy V2 into those totals, sum APRs, or replace missing/stale metrics with zero. Quotes on Home are read-only `eth_call`s and must reject partial fills. V2 pages stay available and must say Legacy V2.
+- `docs/api/v1/` holds the public V3 feeds and `sdk.js`. Rebuild with `node scripts/agent-api/build.mjs`. The local MCP server is `node scripts/agent-api/mcp.mjs` and only reads those feeds or simulates quotes.
+- LP performance on each V3 positions tab is read-only. It reports a cost basis only when the mint and later liquidity events reconcile with `positions()`. Otherwise it shows the reason.
+- `docs/nav.js` supplies shared sidebar and mobile links for BNB, Base, Soneium, Astar, Polkadot, and Portal. Home and Docs have separate desktop links. Test home sums with `node --test scripts/test-home-stats.mjs` and tabs using `scripts/tests/analytics-tabs.py`. Public agent entry points: `docs/agents.json`, `docs/llms.txt` and `docs/api/v1/`.
 
 ## Contract addresses (BNB Chain)
 

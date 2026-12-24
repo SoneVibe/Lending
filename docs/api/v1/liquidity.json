@@ -1,0 +1,193 @@
+{
+  "schemaVersion": 1,
+  "protocol": "SoneVibe DEX V3",
+  "sources": [
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json",
+      "status": "indexed",
+      "block": 141205139,
+      "updatedAt": 1798110119,
+      "expiresAt": 1798117319
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/base.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json",
+      "status": "indexed",
+      "block": 74594971,
+      "updatedAt": 1798109369,
+      "expiresAt": 1798116569
+    },
+    {
+      "chainId": 1868,
+      "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/soneium.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-soneium.json",
+      "status": "missing",
+      "block": null,
+      "updatedAt": null,
+      "expiresAt": null
+    },
+    {
+      "chainId": 592,
+      "factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json",
+      "status": "empty",
+      "block": 16030767,
+      "updatedAt": 1798108854,
+      "expiresAt": 1798116054
+    },
+    {
+      "chainId": 420420419,
+      "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json",
+      "status": "indexed",
+      "block": 24813653,
+      "updatedAt": 1798111272,
+      "expiresAt": 1798118472
+    }
+  ],
+  "liquidity": [
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x4d6D27e419181d384BB56D884E917eda1E5aCD6E",
+      "fee": 500,
+      "active": true,
+      "tick": -61369,
+      "sqrtPriceX96": "3684184631634150234363673235",
+      "liquidity": "3448009974381392738",
+      "balances": {
+        "token0": "5.661951842790028613",
+        "token1": "0.007141424463111369"
+      },
+      "tvlUsd": 8.96
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x15D80A4B0c808C9B96cB157cb85372Ac8aE953cC",
+      "fee": 500,
+      "active": false,
+      "tick": 50010,
+      "sqrtPriceX96": "965558613836177250018247455413",
+      "liquidity": "0",
+      "balances": {
+        "token0": "0.00000000000000001",
+        "token1": "0.00000000000000001"
+      },
+      "tvlUsd": 0
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x60fD05b76425779c134EF7e2A9A8695D957a102e",
+      "fee": 500,
+      "active": true,
+      "tick": 73542,
+      "sqrtPriceX96": "3131574942548142599775455721815",
+      "liquidity": "228273574781340343050",
+      "balances": {
+        "token0": "0.240574678062773584",
+        "token1": "485.804351440241980099"
+      },
+      "tvlUsd": 861.66
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0xBBc82c788dDBC74D8283BBa0b1b21C1D0f215b85",
+      "fee": 10000,
+      "active": false,
+      "tick": 72341,
+      "sqrtPriceX96": "2949063242183182035644601311357",
+      "liquidity": "0",
+      "balances": {
+        "token0": "0.000000000000000004",
+        "token1": "0.000000000000000002"
+      },
+      "tvlUsd": 0
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0xAD50044196b6c412Cf73070bD987b71dd2a88b16",
+      "fee": 50,
+      "active": true,
+      "tick": 8,
+      "sqrtPriceX96": "79261734450622161087122674339",
+      "liquidity": "2375628430948146993106803",
+      "balances": {
+        "token0": "691.309490651481626034",
+        "token1": "535.487427805732453428"
+      },
+      "tvlUsd": 1226.8
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x0009fcd87f7534f19b7352E0422c7273B2b50b55",
+      "fee": 10,
+      "active": true,
+      "tick": 10,
+      "sqrtPriceX96": "79267984125580027349491683846",
+      "liquidity": "346379525257615783683995",
+      "balances": {
+        "token0": "120.288932964818402206",
+        "token1": "0.887409649929122199"
+      },
+      "tvlUsd": 121.18
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "address": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
+      "fee": 100,
+      "active": false,
+      "tick": -202909,
+      "sqrtPriceX96": "3111777607981434108689601",
+      "liquidity": "0",
+      "balances": {
+        "token0": "0.000005251324646916",
+        "token1": "0.000207"
+      },
+      "tvlUsd": null
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "address": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
+      "fee": 50,
+      "active": false,
+      "tick": -202931,
+      "sqrtPriceX96": "3108294434367954785887042",
+      "liquidity": "0",
+      "balances": {
+        "token0": "0.00000000000000018",
+        "token1": "0.000166"
+      },
+      "tvlUsd": null
+    },
+    {
+      "chainId": 420420419,
+      "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+      "address": "0x6DCe7A17Db15200B8Fb4687Bd9705517A42E32F5",
+      "fee": 500,
+      "active": true,
+      "tick": 282681,
+      "sqrtPriceX96": "108871365370011908660010448409680516",
+      "liquidity": "29724618774567",
+      "balances": {
+        "token0": "1.063646",
+        "token1": "2.266132335787081062"
+      },
+      "tvlUsd": 2.26
+    }
+  ]
+}

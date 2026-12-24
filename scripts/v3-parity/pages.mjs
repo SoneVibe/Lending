@@ -2,6 +2,7 @@
 // and compares what the user sees and what the wallet is asked to sign.
 //
 //   node scripts/v3-parity/pages.mjs [--ref origin/main] [--chain bnb,base] [--shots DIR] [--new-only]
+//   node scripts/v3-parity/pages.mjs --home [--shots DIR]   (read-only, live RPC, no wallet)
 //
 // Node 20 and Google Chrome (CHROME=/path to override). No dependencies.
 //
@@ -61,23 +62,33 @@ chrome.stdio[4].on("data", (chunk) => {
     const msg = JSON.parse(buffer.slice(0, end));
     buffer = buffer.slice(end + 1);
     if (msg.id) {
-      const { resolve, reject } = waiting.get(msg.id);
+      const { resolve, reject, method } = waiting.get(msg.id);
       waiting.delete(msg.id);
-      if (msg.error) reject(new Error(msg.error.message)); else resolve(msg.result);
+      if (msg.error) reject(new Error(method + ": " + msg.error.message)); else resolve(msg.result);
     } else if (listeners.has(msg.sessionId)) listeners.get(msg.sessionId)(msg.method, msg.params);
   }
 });
 function cdp(method, params = {}, sessionId) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
-    waiting.set(id, { resolve, reject });
+    waiting.set(id, { resolve, reject, method });
     chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
   });
 }
 
 // The CDN script is fetched once and served to every page. Chrome still checks its SRI hash. Web fonts are left out.
 const ETHERS_URL = fs.readFileSync(path.join(root, "docs/v3.html"), "utf8").match(/https:\/\/[^"]+ethers[^"]+\.js/)[0];
-const ETHERS = Buffer.from(await (await fetch(ETHERS_URL)).arrayBuffer());
+const ETHERS = process.env.ETHERS_UMD
+  ? fs.readFileSync(process.env.ETHERS_UMD)
+  : Buffer.from(await (await fetch(ETHERS_URL)).arrayBuffer());
+// swap.html loads this before its body. A CDN timeout leaves the Legacy V2 heading unreadable.
+const CHARTS_URL = "https://cdn.jsdelivr.net/npm/lightweight-charts@3.8.0/dist/lightweight-charts.standalone.production.js";
+const CHARTS = process.env.CHARTS_UMD
+  ? fs.readFileSync(process.env.CHARTS_UMD)
+  : Buffer.from(await (await fetch(CHARTS_URL)).arrayBuffer());
+if ((await import("node:crypto")).createHash("sha384").update(CHARTS).digest("base64") !== "7/4mCPzNngsbDuJa6jilz7GgN9gBRDCcCq94wXAcJerUsOopCxf8NS/MS8530Xmu") {
+  throw new Error("lightweight-charts SRI mismatch");
+}
 
 // ---- RPC record and replay ----
 const pad = (value) => BigInt(value).toString(16).padStart(64, "0");
@@ -89,7 +100,7 @@ class Chain {
   }
   // At most six reads in flight: public nodes slow down or refuse beyond that.
   async upstream(method, params) {
-    while (this.busy >= 6) await sleep(20);
+    while (this.busy >= (FREEZE_CLOCK ? 6 : 16)) await sleep(20);
     this.busy = (this.busy || 0) + 1;
     try { return await this.request(method, params); } finally { this.busy--; }
   }
@@ -116,7 +127,7 @@ class Chain {
   answer(method, params) {
     if (method === "eth_sendRawTransaction" || method === "eth_sendTransaction") throw new Error("Refusing to send a transaction.");
     if (method === "eth_chainId") return { result: "0x" + this.spec.chainId.toString(16) };
-    if (method === "eth_blockNumber") return { result: this.pinned };
+    if (method === "eth_blockNumber") return this.pinned ? { result: this.pinned } : this.upstream(method, params);
     if (method === "eth_estimateGas") return { result: "0x493e0" };
     if (method === "eth_getBalance") return { result: "0x" + (1000n * 10n ** 18n).toString(16) };
     const data = method === "eth_call" ? String(params[0].data || params[0].input || "") : "";
@@ -129,6 +140,10 @@ class Chain {
       return { result: "0x" + [32, 2, 64, 192, 96, 1, 1, 1, 0].map(pad).join("") };
     }
     const id = method + JSON.stringify(params).toLowerCase();
+    // Home quotes reject a head older than 90s. Replaying the first "latest"
+    // header would make a later viewport fail after a long radar scan.
+    const live = !FREEZE_CLOCK && (method === "eth_getBlockByNumber" || method === "eth_call") && id.includes("latest");
+    if (live) return this.read(method, params);
     if (!this.cache.has(id)) {
       this.cache.set(id, this.read(method, params).then((got) => {
         if (got.offline) this.cache.delete(id); // a node that did not answer is not an answer to replay
@@ -167,10 +182,11 @@ class Chain {
 }
 
 // ---- one page ----
-const NOW = Date.now();
+let NOW = Date.now();
+let FREEZE_CLOCK = true;
 function stub(user, spec) {
   return `(() => {
-    const now = ${NOW}; Date.now = () => now;
+    ${FREEZE_CLOCK ? `const now = ${NOW}; Date.now = () => now;` : ""}
     const sent = window.__sent = [];
     if (${JSON.stringify(user)}) {
       sessionStorage.setItem(${JSON.stringify(spec.storage + "_WALLET_KIND")}, "metamask");
@@ -187,7 +203,7 @@ function stub(user, spec) {
 }
 
 class Page {
-  static async open(chain, side, query, user, size = [1440, 900]) {
+  static async open(chain, side, query, user, size = [1440, 900], file = chain.spec.page) {
     const page = new Page();
     Object.assign(page, { chain, side, errors: [], pending: 0, idleAt: Date.now() });
     const { browserContextId } = await cdp("Target.createBrowserContext");
@@ -201,8 +217,8 @@ class Page {
     await page.cdp("Log.enable");
     await page.cdp("Emulation.setDeviceMetricsOverride", { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: size[0] < 600 });
     await page.cdp("Page.addScriptToEvaluateOnNewDocument", { source: stub(user, chain.spec) });
-    await page.cdp("Fetch.enable", { patterns: [ETHERS_URL, "https://fonts.*", ...chain.urls.map((url) => new URL(url).origin + "/*")].map((urlPattern) => ({ urlPattern })) });
-    await page.cdp("Page.navigate", { url: ORIGIN + "/" + side + "/" + chain.spec.page + query });
+    await page.cdp("Fetch.enable", { patterns: [ETHERS_URL, CHARTS_URL, "https://fonts.*", ...chain.urls.map((url) => new URL(url).origin + "/*")].map((urlPattern) => ({ urlPattern })) });
+    await page.cdp("Page.navigate", { url: ORIGIN + "/" + side + "/" + file + query });
     return page;
   }
   cdp(method, params) { return cdp(method, params, this.session); }
@@ -213,10 +229,11 @@ class Page {
     if (method === "Log.entryAdded" && params.entry.level === "error") this.errors.push(params.entry.text + " " + (params.entry.url || ""));
   }
   async rpc({ requestId, request }) {
-    if (request.url === ETHERS_URL || request.url.startsWith("https://fonts.")) {
-      const font = request.url !== ETHERS_URL;
+    if (request.url === ETHERS_URL || request.url === CHARTS_URL || request.url.startsWith("https://fonts.")) {
+      const font = request.url.startsWith("https://fonts.");
+      const script = request.url === CHARTS_URL ? CHARTS : ETHERS;
       const responseHeaders = [{ name: "content-type", value: font ? "text/css" : "text/javascript" }, { name: "access-control-allow-origin", value: "*" }];
-      return this.cdp("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders, body: font ? "" : ETHERS.toString("base64") }).catch(() => {});
+      return this.cdp("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders, body: font ? "" : script.toString("base64") }).catch(() => {});
     }
     this.pending++;
     const headers = [["access-control-allow-origin", "*"], ["access-control-allow-headers", "*"], ["content-type", "application/json"]].map(([name, value]) => ({ name, value }));
@@ -435,6 +452,33 @@ function diff(a, b, at = "") {
     return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((key) => diff(a[key], b[key], at + "." + key));
   }
   return a === b ? [] : [{ at: at.slice(1), old: a, new: b }];
+}
+
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive:true });
+if (process.argv.includes("--home")) {
+  const { checkHome } = await import("./home.mjs");
+  const chain = new Chain("bnb");
+  try {
+    // Home quotes reject blocks older than 90s. A pinned block goes stale while
+    // the radar scan runs, and public nodes then answer "missing trie node".
+    FREEZE_CLOCK = false;
+    await chain.warm();
+    let header;
+    for (let attempt = 0; attempt < 4 && !header; attempt++) {
+      header = (await chain.upstream("eth_getBlockByNumber", ["latest", false])).result;
+      if (header && Math.abs(Date.now()/1000 - Number(header.timestamp)) <= 90) break;
+      header = null;
+      await sleep(1000);
+    }
+    if (!header) throw new Error("Could not read a recent BNB block for the Home checks.");
+    chain.pinnedBlock = header.number;
+    await checkHome({ open: (file, size, query = "") => Page.open(chain, "new", query, "", size, file),
+      sleep, shots: SHOTS, chain, repin: async () => {} });
+  } finally {
+    chrome.kill();
+    server.close();
+  }
+  process.exit(0);
 }
 
 let failed = 0;

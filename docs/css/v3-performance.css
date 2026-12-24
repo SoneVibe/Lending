@@ -1,0 +1,13 @@
+/* LP performance panel on the five V3 position pages only. */
+#lpPerformance { margin-top: 18px; }
+#lpPerformance .v3-perf-form { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+#lpPerformance input { flex: 1 1 180px; min-height: 44px; }
+#lpPerformance .v3-perf { margin-top: 14px; }
+#lpPerformance .v3-perf-grid { display: grid; gap: 8px; margin-top: 12px; }
+#lpPerformance .v3-perf-row { display: flex; justify-content: space-between; gap: 12px; border-top: 1px solid rgba(255,255,255,.08); padding-top: 8px; }
+#lpPerformance .v3-perf-row span { color: var(--text-muted); }
+#lpPerformance .v3-perf-row strong { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  #lpPerformance .v3-perf-row { flex-direction: column; }
+  #lpPerformance .v3-perf-row strong { text-align: left; }
+}

@@ -115,6 +115,12 @@ Do not commit a checkpoint produced on a laptop. The first checkpoint has to com
 - **Fee APR** = LP fees (24h) × 365 / TVL. Variable, not guaranteed.
 - **daily7d** is one row per UTC day in the 7-day window, oldest first: `{ day, volumeUsd, feesUsd, swaps, unpricedSwaps }`. Days with no swaps are zeros. The rows must sum to the 7-day totals or the file is not written.
 
+## Activity coverage
+
+Optional `activity24h` covers the same window as `totals.swaps24h`, including unpriced pool `Swap` events. `swaps` is the event count, `uniqueRecipients` counts distinct `recipient` addresses, `topRecipientSwaps` counts events for the busiest recipient, and `repeatRecipients` counts recipients in at least two distinct transactions. Multiple legs of one transaction can increase the event count without counting as a repeat. Routers and contracts can be recipients. Neither the 24h counts nor the volume and history separate experiments or automation from organic trading.
+
+Recipients are only grouped in memory. On complete runs the indexer re-reads occupied 24h block ranges using the preferred RPC pair, checking log contents and matching each event to the indexed swaps. It stops starting new ranges after a minute. A shorter deployment history, read failure, disagreement or incomplete match yields `null`, never a partial count. Older snapshots omit the field. No checkpoint changes or address lists are needed.
+
 ## Checkpoint format (version 3)
 
 `checkpoint.json` is `{ checksum, body }`. `checksum` is the SHA-256 of the canonical JSON body. On load the indexer checks:

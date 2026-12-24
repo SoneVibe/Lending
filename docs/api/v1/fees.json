@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "protocol": "SoneVibe DEX V3",
+  "sources": [
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json",
+      "status": "indexed",
+      "block": 141205139,
+      "updatedAt": 1798110119,
+      "expiresAt": 1798117319
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/base.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json",
+      "status": "indexed",
+      "block": 74594971,
+      "updatedAt": 1798109369,
+      "expiresAt": 1798116569
+    },
+    {
+      "chainId": 1868,
+      "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/soneium.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-soneium.json",
+      "status": "missing",
+      "block": null,
+      "updatedAt": null,
+      "expiresAt": null
+    },
+    {
+      "chainId": 592,
+      "factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json",
+      "status": "empty",
+      "block": 16030767,
+      "updatedAt": 1798108854,
+      "expiresAt": 1798116054
+    },
+    {
+      "chainId": 420420419,
+      "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json",
+      "status": "indexed",
+      "block": 24813653,
+      "updatedAt": 1798111272,
+      "expiresAt": 1798118472
+    }
+  ],
+  "disclaimer": "Fee APR is variable, not guaranteed.",
+  "fees": [
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x4d6D27e419181d384BB56D884E917eda1E5aCD6E",
+      "fee": 500,
+      "feeProtocol": 0,
+      "fees24hUsd": 0.0014,
+      "lpFees24hUsd": 0.0014,
+      "fees7dUsd": 0.0156,
+      "lpFees7dUsd": 0.0156,
+      "feeApr": 5.6731
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x15D80A4B0c808C9B96cB157cb85372Ac8aE953cC",
+      "fee": 500,
+      "feeProtocol": 0,
+      "fees24hUsd": 0,
+      "lpFees24hUsd": 0,
+      "fees7dUsd": 0,
+      "lpFees7dUsd": 0,
+      "feeApr": 0
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x60fD05b76425779c134EF7e2A9A8695D957a102e",
+      "fee": 500,
+      "feeProtocol": 0,
+      "fees24hUsd": 0.7465,
+      "lpFees24hUsd": 0.7465,
+      "fees7dUsd": 8.23,
+      "lpFees7dUsd": 8.23,
+      "feeApr": 31.6212
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0xBBc82c788dDBC74D8283BBa0b1b21C1D0f215b85",
+      "fee": 10000,
+      "feeProtocol": 0,
+      "fees24hUsd": 0,
+      "lpFees24hUsd": 0,
+      "fees7dUsd": 0,
+      "lpFees7dUsd": 0,
+      "feeApr": 0
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0xAD50044196b6c412Cf73070bD987b71dd2a88b16",
+      "fee": 50,
+      "feeProtocol": 0,
+      "fees24hUsd": 1.7662,
+      "lpFees24hUsd": 1.7662,
+      "fees7dUsd": 2.8189,
+      "lpFees7dUsd": 2.8189,
+      "feeApr": 52.5484
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0x0009fcd87f7534f19b7352E0422c7273B2b50b55",
+      "fee": 10,
+      "feeProtocol": 0,
+      "fees24hUsd": 0.0144,
+      "lpFees24hUsd": 0.0144,
+      "fees7dUsd": 0.0305,
+      "lpFees7dUsd": 0.0305,
+      "feeApr": 4.3407
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "address": "0xDcbA963774c6fEBf4715246256768E9a28Fad949",
+      "fee": 100,
+      "feeProtocol": 0,
+      "fees24hUsd": 0,
+      "lpFees24hUsd": 0,
+      "fees7dUsd": 0.014,
+      "lpFees7dUsd": 0.014,
+      "feeApr": null
+    },
+    {
+      "chainId": 8453,
+      "factory": "0xCe4a761e8673928E40F9C573777590b7d7e2212D",
+      "address": "0xB5628f49BCA909aab8919aAb67758358333a69E7",
+      "fee": 50,
+      "feeProtocol": 0,
+      "fees24hUsd": 0,
+      "lpFees24hUsd": 0,
+      "fees7dUsd": 0.006,
+      "lpFees7dUsd": 0.006,
+      "feeApr": null
+    },
+    {
+      "chainId": 420420419,
+      "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
+      "address": "0x6DCe7A17Db15200B8Fb4687Bd9705517A42E32F5",
+      "fee": 500,
+      "feeProtocol": 0,
+      "fees24hUsd": 0,
+      "lpFees24hUsd": 0,
+      "fees7dUsd": 0,
+      "lpFees7dUsd": 0,
+      "feeApr": 0
+    }
+  ]
+}

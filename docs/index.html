@@ -1,597 +1,223 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <title>SoneVibe | Swap and earn on BNB Chain</title>
+  <meta charset="UTF-8">
+  <title>SoneVibe DEX V3 | Trade and provide liquidity</title>
   <link rel="canonical" href="https://sonevibe.github.io/Lending/">
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"Organization","name":"SoneVibe","url":"https://sonevibe.github.io/Lending/","logo":"https://sonevibe.github.io/Lending/icons/sonevibe.png",
+  {"@context":"https://schema.org","@type":"Organization","name":"SoneVibe","url":"https://sonevibe.github.io/Lending/","logo":"https://sonevibe.github.io/Lending/icons/liquidity-pulse.svg",
    "sameAs":["https://x.com/Sonevibe","https://x.com/Real_Dennis_S_F","https://t.me/SoneVibe","https://github.com/SoneVibe/Lending"]}
   </script>
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <meta name="description" content="SoneVibe is a DeFi app whose main chain is BNB Chain. Swap and provide liquidity there, in full-range V2 pools or concentrated liquidity on SoneVibe DEX V3. Home stats combine live contract reads with on-chain V3 snapshots.">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Explore SoneVibe DEX V3 liquidity across five networks. Compare quotes and market depth, estimate LP fees and integrate on-chain data with your agent.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="SoneVibe — Swap and earn. Home on BNB Chain.">
-  <meta property="og:description" content="DEX on BNB Chain. Arbitrum One also runs the DEX. Live on-chain stats, open contracts.">
+  <meta property="og:title" content="SoneVibe DEX V3 — Intelligent liquidity for humans and AI agents">
+  <meta property="og:description" content="Preview a trade without a wallet. Compare liquidity, fees and execution across V3 markets.">
   <meta property="og:url" content="https://sonevibe.github.io/Lending/">
-  <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
-  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/liquidity-pulse.svg">
+  <meta name="twitter:card" content="summary">
   <meta name="twitter:site" content="@Sonevibe">
   <meta name="twitter:creator" content="@Real_Dennis_S_F">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="icon" type="image/svg+xml" href="icons/vibe.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-  <meta name="theme-color" content="#07080f">
+  <meta name="theme-color" content="#070912">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/v3-apr-calc.css">
-  <style>
-    :root {
-      --lp-max: 1160px; --lp-bg: #07080f; --lp-panel: #0c0e19; --lp-line: rgba(255,255,255,.08); --lp-line-soft: rgba(255,255,255,.055);
-      --lp-cyan: #00e0ff; --lp-blue: #2d6cdf; --lp-bnb: #f3ba2f; --lp-text: #eef2f8; --lp-dim: #8fa2b7; --lp-radius: 18px;
-    }
-    html { scroll-behavior: smooth; }
-    body { background: var(--lp-bg); color: var(--lp-text); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
-    h1, h2, h3, h4, p, dl, dd { margin: 0; }
-    .lp-wrap { max-width: var(--lp-max); margin: 0 auto; padding: 0 24px; }
-    .lp-glow { position: fixed; inset: 0; pointer-events: none; z-index: -1;
-      background:
-        radial-gradient(820px 460px at 82% -8%, rgba(0,224,255,.13), transparent 62%),
-        radial-gradient(640px 420px at 8% 4%, rgba(45,108,223,.12), transparent 62%),
-        linear-gradient(rgba(255,255,255,.022) 1px, transparent 1px) 0 0 / 100% 56px,
-        linear-gradient(90deg, rgba(255,255,255,.022) 1px, transparent 1px) 0 0 / 56px 100%;
-      -webkit-mask-image: linear-gradient(#000 0, #000 520px, transparent 1100px); mask-image: linear-gradient(#000 0, #000 520px, transparent 1100px); }
-
-    /* nav */
-    .lp-nav { position: sticky; top: 0; z-index: 50; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); background: rgba(7,8,15,.78); border-bottom: 1px solid var(--lp-line-soft); }
-    .lp-nav .lp-wrap { display: flex; align-items: center; flex-wrap: wrap; max-width: 1480px; height: auto; min-height: 68px; gap: 12px 16px; padding-top: 10px; padding-bottom: 10px; }
-    .lp-brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.2rem; color: #fff; letter-spacing: -.02em; flex: none; }
-    .lp-links { display: flex; flex-wrap: wrap; gap: 2px; font-size: .84rem; font-weight: 500; color: var(--lp-dim); margin-right: auto; min-width: 0; }
-    .lp-links a { padding: 8px 8px; border-radius: 10px; transition: color .15s, background .15s; white-space: nowrap; }
-    .lp-links a:hover { color: #fff; background: rgba(255,255,255,.05); }
-    .lp-nav .lp-btn { margin-left: auto; }
-
-    /* buttons */
-    .lp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 22px; border-radius: 12px; font-weight: 700; font-size: .95rem; white-space: nowrap; transition: transform .15s, box-shadow .15s, background .15s, border-color .15s; }
-    .lp-btn.primary { background: linear-gradient(135deg, var(--lp-cyan), var(--lp-blue)); color: #04111b; box-shadow: 0 8px 28px rgba(0,224,255,.22); }
-    .lp-btn.primary:hover { transform: translateY(-1px); box-shadow: 0 12px 34px rgba(0,224,255,.32); }
-    .lp-btn.ghost { border: 1px solid rgba(255,255,255,.16); color: #fff; background: rgba(255,255,255,.03); }
-    .lp-btn.ghost:hover { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.26); }
-    .lp-nav .lp-btn { min-height: 40px; padding: 0 18px; font-size: .9rem; }
-
-    /* hero */
-    .lp-hero { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, .92fr); gap: 56px; align-items: center; padding: 76px 0 0; }
-    .lp-live { display: inline-flex; align-items: center; gap: 10px; padding: 6px 14px 6px 8px; border-radius: 999px; background: rgba(243,186,47,.07); border: 1px solid rgba(243,186,47,.26); color: #f6d680; font-size: .82rem; font-weight: 600; }
-    .lp-live img { width: 20px; height: 20px; border-radius: 50%; }
-    .lp-live i { width: 7px; height: 7px; border-radius: 50%; background: #3ddc97; animation: lpPulse 2s infinite; }
-    .lp-live span { color: var(--lp-dim); font-weight: 500; font-variant-numeric: tabular-nums; }
-    .lp-live span:empty { display: none; }
-    @keyframes lpPulse { 0% { box-shadow: 0 0 0 0 rgba(61,220,151,.55); } 70% { box-shadow: 0 0 0 7px rgba(61,220,151,0); } 100% { box-shadow: 0 0 0 0 rgba(61,220,151,0); } }
-    .lp-hero h1 { font-size: clamp(2.5rem, 5.2vw, 4rem); line-height: 1.04; letter-spacing: -.04em; font-weight: 800; margin: 24px 0 20px; }
-    .lp-hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--lp-cyan), #5b9bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
-    .lp-hero-copy > p { font-size: 1.1rem; color: var(--lp-dim); line-height: 1.65; max-width: 520px; margin-bottom: 30px; }
-    .lp-hero-copy > p b { color: var(--lp-text); font-weight: 600; }
-    .lp-cta { display: flex; gap: 12px; flex-wrap: wrap; }
-    .lp-trust { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 30px; padding: 0; list-style: none; font-size: .86rem; color: var(--lp-dim); }
-    .lp-trust li { display: inline-flex; align-items: center; gap: 8px; }
-    .lp-trust svg { width: 16px; height: 16px; color: var(--lp-cyan); flex: none; }
-    .lp-trust a { color: var(--lp-text); border-bottom: 1px solid rgba(255,255,255,.18); }
-    .lp-trust a:hover { border-color: var(--lp-cyan); }
-
-    /* hero pool card */
-    .lp-poolcard { position: relative; padding: 24px; border-radius: 24px; background: linear-gradient(180deg, rgba(20,24,40,.92), rgba(12,14,25,.92)); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 30px 80px rgba(0,0,0,.5), 0 0 0 1px rgba(0,224,255,.04), inset 0 1px 0 rgba(255,255,255,.06); font-variant-numeric: tabular-nums; }
-    .lp-poolcard::before { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none; background: linear-gradient(140deg, rgba(0,224,255,.5), transparent 35%, transparent 70%, rgba(243,186,47,.35)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
-    .lp-pc-label { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; font-size: .74rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--lp-dim); }
-    .lp-pc-label span:last-child { display: inline-flex; align-items: center; gap: 7px; letter-spacing: 0; text-transform: none; font-weight: 500; }
-    .lp-pc-label span:last-child::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #3ddc97; }
-    .lp-pc-head { display: flex; align-items: center; gap: 14px; }
-    .lp-pc-head b { display: block; font-size: 1.25rem; letter-spacing: -.02em; }
-    .lp-fee { margin-left: auto; font-size: .74rem; font-weight: 700; padding: 5px 10px; border-radius: 8px; color: var(--lp-cyan); background: rgba(0,224,255,.09); border: 1px solid rgba(0,224,255,.2); white-space: nowrap; }
-    .lp-pc-price { margin: 22px 0; padding: 18px 20px; border-radius: 16px; background: rgba(255,255,255,.035); border: 1px solid var(--lp-line-soft); }
-    .lp-pc-price strong { display: block; font-size: clamp(1.7rem, 3vw, 2.15rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.15; margin: 4px 0 2px; }
-    .lp-pc-price small { font-size: .55em; font-weight: 600; color: var(--lp-dim); letter-spacing: 0; }
-    .lp-pc-sub { font-size: .82rem; color: var(--lp-dim); }
-    .lp-pc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 20px; margin-bottom: 22px; }
-    .lp-pc-grid dt, .lp-chain-stats dt, .lp-k { font-size: .7rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--lp-dim); margin-bottom: 4px; display: block; }
-    .lp-pc-grid dd { font-size: 1.12rem; font-weight: 700; min-height: 1.5rem; }
-    .lp-pc-grid dd.accent, .lp-cell.accent { color: var(--lp-cyan); }
-    .lp-pc-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-    .lp-pc-foot { margin-top: 14px; font-size: .76rem; color: var(--lp-dim); line-height: 1.5; }
-    .lp-pc-skel { display: grid; gap: 14px; }
-    .lp-pc-skel i { display: block; height: 52px; border-radius: 12px; }
-    .lp-pc-skel i:nth-child(2) { height: 96px; } .lp-pc-skel i:nth-child(3) { height: 104px; } .lp-pc-skel i:nth-child(4) { height: 46px; }
-
-    .lp-icons { display: flex; flex: none; }
-    .lp-icons img { width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--lp-panel); background: #1a1f35; object-fit: cover; }
-    .lp-icons img + img { margin-left: -10px; }
-    .lp-icons.lg img { width: 42px; height: 42px; } .lp-icons.lg img + img { margin-left: -13px; }
-    .lp-net { --c: var(--lp-cyan); display: inline-flex; align-items: center; gap: 6px; font-size: .76rem; color: var(--lp-dim); margin-top: 2px; }
-    .lp-net::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--c); flex: none; }
-
-    /* skeletons */
-    @keyframes lpShimmer { to { background-position: -200% 0; } }
-    .lp-mini-skel, .lp-skel, .lp-pc-skel i, .lp-stat.loading .v { color: transparent !important; background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,.1), rgba(255,255,255,.04)); background-size: 200% 100%; animation: lpShimmer 1.3s linear infinite; }
-    .lp-mini-skel { display: inline-block; width: 72px; max-width: 100%; border-radius: 6px; }
-    dd.lp-mini-skel { display: block; }
-    .lp-skel { height: 68px; border-radius: 14px; }
-
-    /* stats */
-    .lp-stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 68px; border: 1px solid var(--lp-line); border-radius: 20px; background: rgba(12,14,25,.8); overflow: hidden; }
-    .lp-stat { padding: 24px 26px; border-left: 1px solid var(--lp-line-soft); min-width: 0; }
-    .lp-stat:first-child { border-left: 0; }
-    .lp-stat .k { font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .09em; color: var(--lp-dim); }
-    .lp-stat .v { font-size: 1.85rem; font-weight: 800; letter-spacing: -.03em; margin: 10px 0 6px; color: #fff; font-variant-numeric: tabular-nums; min-height: 2.3rem; line-height: 2.3rem; }
-    .lp-stat .s { font-size: .78rem; color: var(--lp-dim); min-height: 1.1rem; line-height: 1.4; }
-    .lp-stat.loading .v { width: 62%; border-radius: 8px; }
-    .lp-verified { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; font-size: .8rem; color: var(--lp-dim); }
-    .lp-verified a { color: var(--lp-cyan); font-weight: 600; }
-
-    /* sections */
-    .lp-section { padding-top: 104px; }
-    .lp-eyebrow { color: var(--lp-cyan); font-weight: 700; font-size: .76rem; letter-spacing: .14em; text-transform: uppercase; }
-    .lp-section h2 { font-size: clamp(1.75rem, 3.4vw, 2.4rem); letter-spacing: -.035em; line-height: 1.12; margin: 12px 0 14px; }
-    .lp-section .lead { color: var(--lp-dim); max-width: 640px; line-height: 1.65; margin-bottom: 36px; font-size: 1.02rem; }
-    .lp-sec-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; margin-bottom: 28px; }
-    .lp-sec-head .lead { margin-bottom: 0; }
-    .lp-more { color: var(--lp-cyan); font-weight: 600; font-size: .92rem; white-space: nowrap; }
-    .lp-more:hover { text-decoration: underline; text-underline-offset: 4px; }
-
-    /* products */
-    .lp-products { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
-    .lp-card { position: relative; display: flex; flex-direction: column; padding: 28px; border-radius: var(--lp-radius); background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015)); border: 1px solid var(--lp-line); transition: transform .2s, border-color .2s, background .2s; }
-    a.lp-card:hover { transform: translateY(-3px); border-color: rgba(0,224,255,.38); }
-    .lp-card .ic { width: 46px; height: 46px; border-radius: 13px; display: grid; place-items: center; background: rgba(0,224,255,.09); border: 1px solid rgba(0,224,255,.16); color: var(--lp-cyan); margin-bottom: 20px; }
-    .lp-card .ic svg { width: 22px; height: 22px; }
-    .lp-card h3 { font-size: 1.18rem; letter-spacing: -.01em; margin-bottom: 10px; }
-    .lp-card p { color: var(--lp-dim); font-size: .94rem; line-height: 1.6; flex: 1; margin-bottom: 22px; }
-    .lp-card .go { color: var(--lp-cyan); font-weight: 600; font-size: .92rem; }
-    .lp-card.soon { background: rgba(255,255,255,.015); border-style: dashed; }
-    .lp-card.soon .ic { background: rgba(255,255,255,.05); border-color: var(--lp-line); color: var(--lp-dim); }
-    .lp-card.soon h3 { color: #c9d3e0; }
-    .lp-card.soon .go { color: var(--lp-dim); font-weight: 500; }
-    .lp-tag { position: absolute; top: 26px; right: 26px; font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid var(--lp-line); color: var(--lp-dim); }
-
-    .lp-card.v3 { background: linear-gradient(160deg, rgba(0,224,255,.1), rgba(255,255,255,.015) 62%); border-color: rgba(0,224,255,.3); }
-    .lp-card.v3 .lp-tag { color: var(--lp-cyan); border-color: rgba(0,224,255,.35); background: rgba(0,224,255,.08); }
-
-    /* SoneVibe DEX V3 */
-    .lp-stats.lp-v3-stats { margin-top: 0; }
-    .lp-v3-note { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0 22px; font-size: .82rem; color: var(--lp-dim); line-height: 1.6; }
-    .lp-v3-note::before { content: ''; flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--lp-cyan); box-shadow: 0 0 0 4px rgba(0,224,255,.12); }
-    .lp-v3-note:empty { display: none; }
-    .lp-v3-note.stale::before { background: #f9e061; box-shadow: 0 0 0 4px rgba(249,224,97,.12); }
-    .lp-pool.lp-v3-row { grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)) 210px; }
-    .lp-v3-row:not(.lp-pool-head):hover { background: rgba(255,255,255,.03); }
-    .lp-v3-go { display: flex; gap: 8px; justify-content: flex-end; }
-    button.lp-btn { font-family: inherit; cursor: pointer; }
-    .lp-btn.sm { min-height: 40px; padding: 0 14px; font-size: .86rem; border-radius: 10px; box-shadow: none; }
-    .lp-v3-cta { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; margin-top: 18px; }
-
-    /* steps */
-    .lp-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border: 1px solid var(--lp-line); border-radius: var(--lp-radius); background: rgba(12,14,25,.6); counter-reset: step; overflow: hidden; }
-    .lp-step { padding: 30px 28px; border-left: 1px solid var(--lp-line-soft); counter-increment: step; }
-    .lp-step:first-child { border-left: 0; }
-    .lp-step::before { content: '0' counter(step); display: block; font-size: .8rem; font-weight: 700; letter-spacing: .1em; color: var(--lp-cyan); margin-bottom: 16px; font-variant-numeric: tabular-nums; }
-    .lp-step h3 { font-size: 1.08rem; margin-bottom: 8px; letter-spacing: -.01em; }
-    .lp-step p { color: var(--lp-dim); font-size: .93rem; line-height: 1.6; }
-
-    /* pools table */
-    .lp-pools { border: 1px solid var(--lp-line); border-radius: var(--lp-radius); background: rgba(12,14,25,.6); overflow: hidden; }
-    .lp-pools > .lp-skel { margin: 12px; }
-    .lp-pools > .lp-empty { border: 0; }
-    .lp-pool { display: grid; grid-template-columns: minmax(0, 1.7fr) repeat(4, minmax(0, 1fr)) 28px; align-items: center; gap: 16px; padding: 18px 24px; border-top: 1px solid var(--lp-line-soft); font-variant-numeric: tabular-nums; transition: background .15s; }
-    a.lp-pool:hover { background: rgba(255,255,255,.04); }
-    a.lp-pool:hover .lp-pool-go { color: var(--lp-cyan); transform: translateX(3px); }
-    .lp-pool-head { border-top: 0; padding-top: 14px; padding-bottom: 14px; background: rgba(255,255,255,.025); font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--lp-dim); }
-    .lp-pool-head > div:not(:first-child), .lp-cell { text-align: right; }
-    .lp-pool-pair { display: flex; align-items: center; gap: 14px; min-width: 0; }
-    .lp-pool-pair b { display: block; font-size: 1rem; }
-    .lp-cell { font-weight: 600; font-size: .96rem; }
-    .lp-cell small { color: var(--lp-dim); font-weight: 500; font-size: .8em; }
-    .lp-pool-go { color: var(--lp-dim); text-align: right; transition: transform .15s, color .15s; }
-    .lp-empty { color: var(--lp-dim); padding: 34px 24px; text-align: center; border: 1px dashed rgba(255,255,255,.12); border-radius: 16px; font-size: .94rem; line-height: 1.6; }
-    .lp-note { margin-top: 14px; font-size: .82rem; color: var(--lp-dim); line-height: 1.6; max-width: 820px; }
-
-    /* networks */
-    .lp-chains { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 18px; }
-    .lp-chain { --c: var(--lp-cyan); position: relative; display: flex; flex-direction: column; padding: 26px; border-radius: var(--lp-radius); background: rgba(255,255,255,.025); border: 1px solid var(--lp-line); overflow: hidden; }
-    .lp-chain.flagship { background: linear-gradient(135deg, rgba(243,186,47,.1), rgba(255,255,255,.02) 58%); border-color: rgba(243,186,47,.3); }
-    .lp-chain-head { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
-    .lp-chain-head h3 { font-size: 1.2rem; letter-spacing: -.015em; }
-    .lp-chain-ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: rgba(255,255,255,.06); border: 1px solid var(--lp-line); flex: none; }
-    .lp-chain-ic img { width: 24px; height: 24px; border-radius: 50%; }
-    .lp-chain-tag { font-size: .8rem; color: var(--lp-dim); }
-    .lp-home { margin-left: auto; font-size: .68rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; color: #1a1304; background: var(--c); }
-    .lp-chain-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px 16px; font-variant-numeric: tabular-nums; }
-    .lp-chain.flagship .lp-chain-stats { grid-template-columns: repeat(4, 1fr); }
-    .lp-chain-stats dd { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; min-height: 1.6rem; }
-    .lp-chain-top { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--lp-line-soft); font-size: .88rem; color: var(--lp-dim); flex: 1; }
-    .lp-chain-top b { color: var(--lp-text); font-weight: 600; }
-    .lp-chain-link { margin-top: 12px; font-size: .82rem; color: var(--lp-cyan); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; align-self: flex-start; }
-    .lp-chain-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-
-    /* transparency */
-    .lp-split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
-    .lp-panel { padding: 30px; border-radius: var(--lp-radius); background: rgba(255,255,255,.025); border: 1px solid var(--lp-line); }
-    .lp-panel h3 { font-size: 1.12rem; margin-bottom: 6px; }
-    .lp-panel .sub { color: var(--lp-dim); font-size: .9rem; margin-bottom: 22px; line-height: 1.55; }
-    .lp-facts { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
-    .lp-facts li { display: grid; grid-template-columns: 20px 1fr; gap: 12px; color: var(--lp-dim); font-size: .93rem; line-height: 1.6; }
-    .lp-facts li b { color: var(--lp-text); font-weight: 600; }
-    .lp-facts svg { width: 18px; height: 18px; color: var(--lp-cyan); margin-top: 3px; }
-    .lp-facts a, .lp-link { color: var(--lp-cyan); font-weight: 600; }
-    .lp-facts a:hover, .lp-link:hover { text-decoration: underline; text-underline-offset: 3px; }
-    .lp-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-    .lp-tabs button { font: inherit; font-size: .82rem; font-weight: 600; min-height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--lp-line); background: none; color: var(--lp-dim); cursor: pointer; transition: color .15s, border-color .15s; }
-    .lp-tabs button:hover { color: #fff; border-color: rgba(255,255,255,.22); }
-    .lp-tabs button[aria-selected="true"] { color: #04111b; background: var(--lp-cyan); border-color: var(--lp-cyan); }
-    .lp-contract { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--lp-line-soft); font-size: .9rem; color: var(--lp-dim); }
-    .lp-contract:last-child { border-bottom: 0; }
-    .lp-addr { display: flex; align-items: center; gap: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .lp-addr a { color: var(--lp-cyan); }
-    .lp-addr a:hover { text-decoration: underline; text-underline-offset: 3px; }
-    .lp-addr button { font: inherit; font-family: var(--font-main); font-size: .74rem; font-weight: 600; min-height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.14); background: none; color: var(--lp-dim); cursor: pointer; }
-    .lp-addr button:hover { color: #fff; border-color: rgba(255,255,255,.3); }
-    .lp-risk { display: grid; grid-template-columns: 20px 1fr; gap: 12px; margin-top: 20px; padding: 16px 18px; border-radius: 14px; background: rgba(249,224,97,.06); border: 1px solid rgba(249,224,97,.22); color: #e6dba6; font-size: .86rem; line-height: 1.6; }
-    .lp-risk svg { width: 18px; height: 18px; margin-top: 2px; color: #f9e061; }
-
-    /* partner */
-    .lp-partner { display: grid; grid-template-columns: 240px 1fr auto; align-items: center; gap: 32px; padding: 26px 30px; border-radius: var(--lp-radius); color: inherit; background: rgba(255,255,255,.025); border: 1px solid var(--lp-line); transition: border-color .2s, background .2s; }
-    .lp-partner:hover { border-color: rgba(0,224,255,.35); background: rgba(255,255,255,.04); }
-    .lp-partner-logo { display: grid; place-items: center; padding: 18px 22px; border-radius: 14px; background: #fff; }
-    .lp-partner-logo img { display: block; width: 100%; height: auto; object-fit: contain; }
-    .lp-partner-badge { display: inline-block; font-size: .68rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--lp-cyan); }
-    .lp-partner-body h3 { margin: 8px 0 8px; font-size: 1.3rem; letter-spacing: -.02em; }
-    .lp-partner-body p { color: var(--lp-dim); font-size: .93rem; line-height: 1.6; max-width: 560px; }
-    .lp-partner-hubs { display: flex; flex-wrap: wrap; gap: 6px 14px; list-style: none; margin: 12px 0 0; padding: 0; font-size: .8rem; color: #b8c5d6; }
-    .lp-partner-hubs li + li::before { content: '·'; margin-right: 14px; color: var(--lp-dim); }
-    .lp-partner .go { color: var(--lp-cyan); font-weight: 600; font-size: .9rem; white-space: nowrap; }
-
-    /* final cta */
-    .lp-final { margin-top: 104px; padding: 60px 32px; border-radius: 28px; text-align: center; background: radial-gradient(600px 240px at 50% 0, rgba(0,224,255,.16), transparent 70%), rgba(12,14,25,.9); border: 1px solid rgba(0,224,255,.2); }
-    .lp-final h2 { font-size: clamp(1.75rem, 3.4vw, 2.4rem); letter-spacing: -.035em; margin-bottom: 12px; }
-    .lp-final p { color: var(--lp-dim); margin: 0 auto 28px; max-width: 520px; line-height: 1.6; }
-    .lp-final .lp-cta { justify-content: center; }
-
-    /* footer */
-    .lp-footer { margin-top: 96px; padding: 48px 0 36px; text-align: left; border-top: 1px solid var(--lp-line-soft); color: var(--lp-dim); font-size: .88rem; }
-    .lp-footer .lp-wrap { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 32px; }
-    .lp-footer h4 { color: #fff; font-size: .78rem; letter-spacing: .09em; text-transform: uppercase; margin-bottom: 16px; }
-    .lp-footer a { display: block; margin-bottom: 10px; transition: color .15s; } .lp-footer a:hover { color: #fff; }
-    .lp-footer .lp-brand { display: flex; margin-bottom: 14px; }
-    .lp-footer .about { max-width: 300px; line-height: 1.65; }
-    .lp-footer .fine { grid-column: 1 / -1; padding-top: 24px; border-top: 1px solid var(--lp-line-soft); font-size: .78rem; line-height: 1.65; }
-
-    @media (max-width: 1020px) {
-      .lp-hero { grid-template-columns: 1fr; gap: 44px; padding-top: 56px; }
-      .lp-poolcard { max-width: 560px; }
-      .lp-stats { grid-template-columns: repeat(2, 1fr); }
-      .lp-stat:nth-child(3) { border-left: 0; }
-      .lp-stat:nth-child(n+3) { border-top: 1px solid var(--lp-line-soft); }
-      .lp-products { grid-template-columns: 1fr 1fr; }
-      .lp-pool.lp-v3-row { grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr)); }
-      .lp-v3-go { grid-column: 1 / -1; justify-content: flex-start; }
-      .lp-v3-row.lp-pool-head > div:last-child { display: none; }
-      .lp-chains, .lp-split { grid-template-columns: 1fr; }
-      .lp-partner { grid-template-columns: 200px 1fr; }
-      .lp-partner .go { grid-column: 2; }
-      .lp-footer .lp-wrap { grid-template-columns: 1fr 1fr; }
-    }
-    @media (max-width: 760px) {
-      .lp-wrap { padding: 0 18px; }
-      .lp-links { display: none; }
-      .lp-nav .lp-wrap { gap: 10px; }
-      .lp-hero { padding-top: 40px; gap: 36px; }
-      .lp-hero-copy > p { font-size: 1.02rem; }
-      .lp-cta .lp-btn { flex: 1; }
-      .lp-poolcard { padding: 20px; border-radius: 20px; }
-      .lp-stats { margin-top: 48px; }
-      .lp-stat { padding: 18px 16px; }
-      .lp-stat .v { font-size: 1.4rem; min-height: 1.9rem; line-height: 1.9rem; }
-      .lp-section { padding-top: 76px; }
-      .lp-products { grid-template-columns: 1fr; }
-      .lp-steps { grid-template-columns: 1fr; }
-      .lp-step { border-left: 0; border-top: 1px solid var(--lp-line-soft); padding: 24px 22px; }
-      .lp-step:first-child { border-top: 0; }
-      .lp-pool-head { display: none; }
-      .lp-pool { grid-template-columns: 1fr 1fr; gap: 14px 16px; padding: 18px; }
-      .lp-pool:nth-child(2) { border-top: 0; }
-      .lp-pool-pair { grid-column: 1 / -1; }
-      .lp-pool-go { display: none; }
-      .lp-pool.lp-v3-row { grid-template-columns: 1fr 1fr; }
-      .lp-v3-go .lp-btn { flex: 1; min-height: 44px; }
-      .lp-v3-cta .lp-btn { flex: 1 1 auto; }
-      .lp-cell { text-align: left; }
-      .lp-cell::before { content: attr(data-label); display: block; font-size: .68rem; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--lp-dim); margin-bottom: 3px; }
-      .lp-chain { padding: 22px 20px; }
-      .lp-chain.flagship .lp-chain-stats { grid-template-columns: repeat(2, 1fr); }
-      .lp-panel { padding: 22px 20px; }
-      .lp-contract { flex-direction: column; align-items: flex-start; gap: 6px; }
-      .lp-partner { grid-template-columns: 1fr; gap: 20px; padding: 20px; }
-      .lp-partner-logo img { max-width: 260px; }
-      .lp-partner .go { grid-column: 1; }
-      .lp-final { margin-top: 76px; padding: 44px 20px; border-radius: 22px; }
-      .lp-footer { margin-top: 72px; }
-    }
-    @media (max-width: 420px) {
-      .lp-pc-actions { grid-template-columns: 1fr; }
-      .lp-footer .lp-wrap { grid-template-columns: 1fr; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      html { scroll-behavior: auto; }
-      *, *::before, *::after { animation: none !important; transition: none !important; }
-    }
-  </style>
+  <link rel="stylesheet" href="css/landing.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
+  <script defer src="js/v3-apr-calc.js"></script>
+  <script type="module" src="landing.js"></script>
 </head>
 <body>
-  <div class="lp-glow" aria-hidden="true"></div>
-
-  <nav class="lp-nav" aria-label="Main">
-    <div class="lp-wrap">
-      <a class="lp-brand" href="index.html">
-        <img class="brand-logo" src="icons/vibe.svg" alt="" width="32" height="32">
-        SoneVibe
-      </a>
-      <div class="lp-links">
-        <a href="v3.html?tab=swap">Swap</a>
-        <a href="v3.html?tab=pools">Pools</a>
-        <details class="nav-dropdown">
-          <summary>DEX V3</summary>
-          <div class="nav-dropdown-panel">
-            <a href="v3.html">BNB Chain</a>
-            <a href="v3-base.html">Base</a>
-            <a href="v3-soneium.html">Soneium</a>
-            <a href="v3-astar.html">Astar</a>
-            <a href="v3-polkadot.html">Polkadot Hub</a>
-          </div>
-        </details>
-        <a href="portal.html">Portal</a>
-        <a href="analytics.html">Analytics</a>
-        <a href="docs.html">Docs</a>
-      </div>
-      <a href="v3.html" class="lp-btn primary">Launch app</a>
+  <header>
+    <div class="wrap row">
+      <a class="brand row" href="index.html"><img src="icons/vibe.svg" width="36" height="36" alt="">SoneVibe</a>
+      <nav id="nav" aria-label="Main">
+        <a href="v3.html?tab=swap">Swap</a><a href="v3.html?tab=pools">Pools</a>
+        <a href="#markets">Markets</a><a href="analytics.html">Analytics</a>
+        <a href="#agents">Agents</a><a href="docs.html">Docs</a><a href="portal.html">Portal</a>
+      </nav>
+      <a class="btn primary" href="v3.html?tab=swap">Launch app <span aria-hidden="true">↗</span></a>
+      <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu">☰</button>
     </div>
-  </nav>
-
-  <main class="lp-wrap">
-    <section class="lp-hero">
-      <div class="lp-hero-copy">
-        <div class="lp-live"><img src="icons/bnb.png" alt="" width="20" height="20"> Live on BNB Chain <i aria-hidden="true"></i><span id="liveBlock"></span></div>
-        <h1>Swap and earn.<br><em>Built on BNB Chain.</em></h1>
-        <p>On SoneVibe V2, swaps have a <b>flat 0.25% fee</b> and liquidity providers receive <b>5/6 of each swap fee</b>. On V3, choose a pool and fee tier on BNB Chain, Base, Soneium, Astar, or Polkadot Hub. Stats combine live contract reads with V3 snapshots from those networks.</p>
-        <div class="lp-cta">
-          <a href="v3.html" class="lp-btn primary">Start trading</a>
-          <a href="v3.html?tab=new" class="lp-btn ghost">Add liquidity</a>
-        </div>
-        <ul class="lp-trust">
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>Contracts verified on Sourcify</li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>Non-custodial pools</li>
-          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg><a href="https://github.com/SoneVibe/Lending" target="_blank" rel="noopener">Public source code</a></li>
-        </ul>
-      </div>
-
-      <aside class="lp-poolcard" aria-label="Main pool on BNB Chain, live">
-        <div class="lp-pc-label"><span>Main pool</span><span>Read from chain</span></div>
-        <div id="heroPool" aria-live="polite">
-          <div class="lp-pc-skel" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-        </div>
-        <p class="lp-pc-foot">Fee APR is the last 24 hours of swap fees, annualized. Variable, not guaranteed.</p>
-      </aside>
-    </section>
-
-    <section aria-label="Live protocol stats">
-      <div class="lp-stats" aria-live="polite">
-        <div class="lp-stat loading" id="stTvl"><div class="k">Total liquidity</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="stVol"><div class="k">Volume 24h</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="stSwaps"><div class="k">Swaps 24h</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="stPairs"><div class="k">Trading pools</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="stVol7d"><div class="k">V3 volume (7d)</div><div class="v">—</div><div class="s">BNB Chain, Base, Soneium, Astar, and Polkadot Hub</div></div>
-        <div class="lp-stat loading" id="stSwaps7d"><div class="k">V3 swaps (7d)</div><div class="v">—</div><div class="s">BNB Chain, Base, Soneium, Astar, and Polkadot Hub</div></div>
-      </div>
-      <div class="lp-verified">
-        <span>Live contract reads and V3 snapshots · USD figures exclude unpriced activity · <span id="liveUpdated">Reading the chain…</span></span>
-        <a href="analytics.html">Full analytics →</a>
-      </div>
-    </section>
-
-    <section class="lp-section" id="products">
-      <div class="lp-eyebrow">Products</div>
-      <h2>Trade and provide liquidity in one app</h2>
-      <p class="lead">SoneVibe DEX V3 is live on five networks, and the V2 swap and pools stay open on BNB Chain. Lending is next.</p>
-      <div class="lp-products">
-        <a class="lp-card v3" href="v3.html" aria-label="SoneVibe DEX V3: concentrated liquidity">
-          <span class="lp-tag">New</span>
-          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18"/><path d="M6 20V10M10 20V4M14 20V8M18 20v-6"/></svg></div>
-          <h3>SoneVibe DEX V3</h3>
-          <p>Concentrated liquidity: choose a price range and a fee tier, and earn fees while the price trades inside your range. Each position is an NFT you control.</p>
-          <span class="go">Open DEX V3 →</span>
-        </a>
-        <a class="lp-card" href="swap.html">
-          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13l-4-4M17 17H4l4 4"/></svg></div>
-          <h3>V2 swap</h3>
-          <p>Trade tokens at a flat 0.25% fee. You see the price impact and the minimum you will receive before you sign, and BNB is wrapped for you.</p>
-          <span class="go">Open V2 swap →</span>
-        </a>
-        <a class="lp-card" href="pools.html">
-          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12c3-4 6-4 9 0s6 4 9 0M3 18c3-4 6-4 9 0s6 4 9 0M3 6c3-4 6-4 9 0s6 4 9 0"/></svg></div>
-          <h3>V2 pools</h3>
-          <p>Deposit a token pair and receive 5/6 of every swap fee in that pool. Fees stay in the pool and grow your share of it.</p>
-          <span class="go">Open V2 pools →</span>
-        </a>
-        <div class="lp-card soon">
-          <span class="lp-tag">Coming soon</span>
-          <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10l9-6 9 6M5 10v9M19 10v9M9 10v9M15 10v9M3 21h18"/></svg></div>
-          <h3>Lending</h3>
-          <p>Supply assets and borrow against them on BNB Chain. It is not live yet, and it will be announced here and in the docs when it is.</p>
-          <span class="go">Not available yet</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="lp-section" id="how">
-      <div class="lp-eyebrow">How it works</div>
-      <h2>From wallet to first swap in three steps</h2>
-      <p class="lead">No account and no deposit into a company wallet. You sign every transaction yourself.</p>
-      <div class="lp-steps">
-        <div class="lp-step">
-          <h3>Connect your wallet</h3>
-          <p>Open the app with MetaMask, Trust Wallet or Nova and switch to BNB Chain. You need a little BNB for network fees.</p>
-        </div>
-        <div class="lp-step">
-          <h3>Swap or add liquidity</h3>
-          <p>Pick the tokens and the amount. The app shows the rate, the price impact and your slippage limit before you confirm.</p>
-        </div>
-        <div class="lp-step">
-          <h3>Fees accrue in the pool</h3>
-          <p>Each swap pays 0.25%. Liquidity providers receive their part when they remove liquidity, along with their share of the pool.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="lp-section" id="pools">
-      <div class="lp-sec-head">
-        <div>
-          <div class="lp-eyebrow">Pools</div>
-          <h2>Live pools</h2>
-          <p class="lead">Price, liquidity and the last 24 hours of trading for each V2 pool, read from the pair contracts.</p>
-        </div>
-        <a class="lp-more" href="pools.html">All pools →</a>
-      </div>
-      <div class="lp-pools" id="topPools"><div class="lp-skel"></div><div class="lp-skel"></div><div class="lp-skel"></div></div>
-      <p class="lp-note">Fee APR 24h is the swap fees paid to liquidity providers in the last 24 hours, annualized and divided by the pool's liquidity. It is historical and variable, not guaranteed, and it does not include impermanent loss.</p>
-    </section>
-
-    <section class="lp-section" id="v3" aria-labelledby="v3Title">
-      <div class="lp-sec-head">
-        <div>
-          <div class="lp-eyebrow">SoneVibe DEX V3 · BNB Chain</div>
-          <h2 id="v3Title">Concentrated liquidity</h2>
-          <p class="lead">Provide liquidity in the price range you choose, across the 0.05%, 0.3% and 1% fee tiers. Liquidity is read live from the V3 pool contracts.</p>
-        </div>
-        <a class="lp-more" href="v3.html?tab=pools">All V3 pools →</a>
-      </div>
-      <div class="lp-stats lp-v3-stats" aria-live="polite">
-        <div class="lp-stat loading" id="v3Tvl"><div class="k">V3 liquidity</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="v3Vol"><div class="k">V3 volume 24h</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="v3Fees"><div class="k">V3 fees 24h</div><div class="v">—</div><div class="s"></div></div>
-        <div class="lp-stat loading" id="v3Apr"><div class="k">V3 fee APR 24h</div><div class="v">—</div><div class="s"></div></div>
-      </div>
-      <p class="lp-v3-note" id="v3Note" aria-live="polite"></p>
-      <div class="lp-pools" id="v3Pools"><div class="lp-skel"></div><div class="lp-skel"></div></div>
-      <div class="lp-v3-cta">
-        <a class="lp-btn primary" href="v3.html">Open V3 on BNB Chain</a>
-        <a class="lp-btn ghost" href="v3-base.html">Open V3 on Base</a>
-        <a class="lp-btn ghost" href="v3-soneium.html">Open V3 on Soneium</a>
-        <a class="lp-btn ghost" href="v3-astar.html">Open V3 on Astar</a>
-        <a class="lp-btn ghost" href="v3-polkadot.html">Open V3 on Polkadot Hub</a>
-        <a class="lp-btn ghost" href="portal.html">Portal</a>
-        <a class="lp-btn ghost" href="v3.html?tab=new">New position</a>
-        <button type="button" class="lp-btn ghost" id="v3CalcCta" data-v3-calc="" hidden>Fee calculator</button>
-        <a class="lp-more" href="docs.html">How V3 works →</a>
-      </div>
-      <p class="lp-note">V3 liquidity is already part of Total liquidity above. Fee APR 24h is the swap fees paid to liquidity providers in the last 24 hours, annualized and divided by the pool's liquidity. It is variable, not guaranteed and an average over all of the pool's liquidity: a position earns fees only while the price is inside its range. Pools with less than $1,000 of liquidity or fewer than 10 swaps in 24h are marked “low liquidity” because their APR can change a lot. Volume 24h and Swaps 24h at the top include V3 only while its 24h stats are less than 2 hours old.</p>
-    </section>
-
-    <section class="lp-section" id="networks">
-      <div class="lp-eyebrow">Networks</div>
-      <h2>Home on BNB Chain</h2>
-      <p class="lead">BNB Chain is the main network. Arbitrum One also runs the DEX.</p>
-      <div class="lp-chains" id="chainGrid"><div class="lp-skel" style="height:230px"></div><div class="lp-skel" style="height:230px"></div></div>
-    </section>
-
-    <section class="lp-section" id="transparency">
-      <div class="lp-eyebrow">Transparency</div>
-      <h2>Check it yourself</h2>
-      <p class="lead">Fees, contracts and admin roles are public. Every address below opens on the block explorer.</p>
-      <div class="lp-split">
-        <div class="lp-panel">
-          <h3>What to know before you deposit</h3>
-          <p class="sub">The rules of the protocol, in plain words.</p>
-          <ul class="lp-facts">
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>0.25% swap fee.</b> 5/6 goes to liquidity providers and 1/6 to the protocol treasury.</span></li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Non-custodial.</b> Liquidity sits in the pair contracts and you sign every transaction from your own wallet.</span></li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Admin roles are disclosed.</b> The docs list which addresses hold them and what they can change. <a href="docs.html#security">Security and admin&nbsp;controls&nbsp;→</a></span></li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Live data.</b> Stats here and in Analytics come from the chain, not from a private database.</span></li>
-            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span><b>Lending.</b> Lending is coming soon on BNB Chain.</span></li>
-          </ul>
-        </div>
-        <div class="lp-panel">
-          <h3>Contracts by network</h3>
-          <p class="sub">Open any address on the block explorer, or copy it.</p>
-          <div class="lp-tabs" id="contractTabs" role="tablist" aria-label="Network"></div>
-          <div id="contracts"><div class="lp-skel" style="height:132px"></div></div>
-          <div class="lp-risk">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18h.01"/></svg>
-            <span>DeFi carries risk, including smart-contract bugs and impermanent loss. No third-party audit report has been published yet. Only deposit what you can afford to lose. <a class="lp-link" href="docs.html#risks">Read the&nbsp;risks&nbsp;→</a></span>
+  </header>
+  <main>
+    <div class="hero">
+      <svg class="wave" viewBox="0 0 1440 240" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="spectrum">
+          <stop stop-color="#9673ff"/><stop offset=".36" stop-color="#5d77ff"/>
+          <stop offset=".63" stop-color="#08eee8"/><stop offset="1" stop-color="#805aff"/>
+        </linearGradient></defs>
+        <g id="ribbons" fill="none" stroke="url(#spectrum)"></g>
+      </svg>
+      <div class="wrap hero-grid">
+        <div class="intro">
+          <a class="eyebrow" href="#networks"><i></i>SoneVibe DEX V3 <span> / </span> 5 networks</a>
+          <h1>Trade smarter.<br><em>Put liquidity<br class="wide"> to work.</em></h1>
+          <p>Compare quotes, see market depth and put capital to work across five networks. Built for traders, liquidity providers and autonomous agents.</p>
+          <div class="actions">
+            <a class="btn primary" href="v3.html?tab=swap">Start trading <span aria-hidden="true">→</span></a>
+            <a class="btn" href="v3.html?tab=new">Provide liquidity</a>
+          </div>
+          <div class="trust row">
+            <a href="#transparency">Non-custodial</a>
+            <a href="https://github.com/SoneVibe/Lending">Open source</a>
+            <a href="#networks">On-chain checks</a>
+            <a href="#networks">Five networks</a>
           </div>
         </div>
+        <section class="pulse panel" id="pulse" aria-labelledby="pulseTitle">
+          <div class="row between">
+            <h2 id="pulseTitle" class="row"><svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true"><path d="M1 12h6l4-10 5 20 4-10h5" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>Liquidity Pulse</h2>
+            <select id="network" aria-label="Pulse network"><option>BNB Chain</option></select>
+          </div>
+          <div class="seg" id="modes" role="group" aria-label="Liquidity Pulse">
+            <button aria-pressed="true" data-mode="trade">Trade</button>
+            <button aria-pressed="false" data-mode="earn">Earn</button>
+            <button aria-pressed="false" data-mode="build">Agents</button>
+          </div>
+          <div id="trade">
+            <div class="amount">
+              <label for="pay">You pay</label>
+              <div class="row">
+                <input id="pay" type="text" inputmode="decimal" value="100" maxlength="48" autocomplete="off">
+                <div class="asset"><img id="inIcon" src="icons/unknown.svg" alt=""><select id="fromToken" aria-label="Pay token"></select></div>
+              </div>
+            </div>
+            <button id="flip" title="Reverse pair" aria-label="Reverse pair">⇅</button>
+            <div class="amount">
+              <label for="receive">You receive · estimate</label>
+              <div class="row">
+                <output id="receive" for="pay">—</output>
+                <div class="asset"><img id="outIcon" src="icons/unknown.svg" alt=""><select id="toToken" aria-label="Receive token"></select></div>
+              </div>
+            </div>
+            <div id="quote" role="status">Loading V3 markets…</div>
+            <div class="row between"><button class="text" id="refresh">Refresh quote</button><a id="depthLink" href="#radar">Compare depth ↓</a></div>
+            <a class="btn primary full" id="continue" href="v3.html?tab=swap">Open V3 swap →</a>
+            <small class="center">No wallet needed to preview. V3 checks the price again.</small>
+          </div>
+          <div id="earn" hidden></div>
+          <div id="build" hidden></div>
+          <noscript>Enable JavaScript for market data and quotes.</noscript>
+        </section>
       </div>
-    </section>
-
-    <section class="lp-section" id="partners">
-      <div class="lp-eyebrow">Partnerships</div>
-      <h2>Built with partners in the real economy</h2>
-      <p class="lead">SoneVibe works alongside established companies to connect on-chain finance with global trade.</p>
-      <a class="lp-partner" href="https://hydraglobalexports.com" target="_blank" rel="noopener" aria-label="Hydra Global, joint venture partner. Opens hydraglobalexports.com in a new tab">
-        <div class="lp-partner-logo">
-          <img src="icons/hydra-global.png" alt="Hydra Global" width="470" height="151" loading="lazy" decoding="async">
+    </div>
+    <div class="wrap">
+      <section id="activity" aria-labelledby="activityTitle">
+        <div class="row between">
+          <h2 class="eyebrow" id="activityTitle">V3 protocol activity</h2>
+          <a id="coverage" href="#networks">Checking snapshots…</a>
         </div>
-        <div class="lp-partner-body">
-          <span class="lp-partner-badge">Joint Venture Partner</span>
-          <h3>Hydra Global</h3>
-          <p>International export and trade company and SoneVibe's joint venture partner, operating across North America, Europe, the Middle East and South Asia.</p>
-          <ul class="lp-partner-hubs" aria-label="Offices">
-            <li>Chicago</li><li>Miami</li><li>London</li><li>Dubai</li><li>Lahore</li>
-          </ul>
+        <dl id="totals" class="panel"></dl>
+        <details id="proof">
+          <summary>Proof of activity · 7-day history</summary>
+          <p>UTC volume from pool swap logs. First and last dates can be partial. Activity can include experiments and arbitrage. It is not a count of people or proof of organic demand.</p>
+          <div id="history" class="cards"></div>
+        </details>
+      </section>
+      <section id="markets">
+        <div class="row between">
+          <h2>Discover markets</h2>
+          <select id="marketChain" aria-label="Filter markets by network"><option value="">All networks</option></select>
         </div>
-        <span class="go">hydraglobalexports.com ↗</span>
-      </a>
-    </section>
-
-    <section class="lp-final">
-      <h2>Make your first swap on BNB Chain</h2>
-      <p>Connect MetaMask, Trust Wallet or Nova. The app shows the rate and the fee before you sign anything.</p>
-      <div class="lp-cta">
-        <a href="v3.html" class="lp-btn primary">Launch app</a>
-        <a href="docs.html" class="lp-btn ghost">Read the docs</a>
-      </div>
-    </section>
+        <div class="filters" id="filters" role="group" aria-label="Market order and category">
+          <button data-sort="trending" aria-pressed="true">Trending</button>
+          <button data-sort="stable">Stablecoins</button>
+          <button data-sort="tvl">Most liquid</button>
+          <button data-sort="volume">Highest volume</button>
+          <button data-sort="new">New pools</button>
+          <button data-sort="assets">Tokenized assets</button>
+        </div>
+        <p class="note" id="method"></p>
+        <div id="marketList" class="panel"></div>
+        <p class="note">Prices are pool spot rates, not execution quotes. TVL includes out-of-range capital. USD estimates can omit unpriced trades.</p>
+      </section>
+      <section id="radar">
+        <div class="eyebrow">Liquidity intelligence</div>
+        <h2>How much can you trade?</h2>
+        <div class="split">
+          <div class="panel inset">
+            <h3>Liquidity Radar</h3>
+            <p>Compare both directions at different price impact limits. Only full quotes count.</p>
+            <label for="radarPair">Network and pair</label>
+            <select id="radarPair"></select>
+            <button id="scan" class="btn full">Check depth</button>
+            <div id="depth" role="status"></div>
+          </div>
+          <div class="panel inset">
+            <h3>Liquidity Gap</h3>
+            <p>Test a trade size against the sampled depth at 0.5% impact. Compare the result with recent volume for this pair.</p>
+            <label for="target">Target size · USD equivalent</label>
+            <input id="target" type="number" min="0" max="1000000000" value="1000" inputmode="decimal">
+            <div id="gap" role="status"></div>
+          </div>
+        </div>
+      </section>
+      <section id="opportunities">
+        <div class="row between"><h2>Liquidity opportunities</h2><a id="positions" href="v3.html?tab=positions">LP performance ↗</a></div>
+        <div class="split">
+          <div class="panel inset">
+            <h3>Compare fee scenarios</h3>
+            <label for="lpPool">Active V3 pool · sorted by 7-day LP fees</label>
+            <select id="lpPool"></select>
+            <div id="lpFacts"></div>
+            <label for="deposit">Your deposit · USD</label>
+            <input id="deposit" type="number" min="0" max="1000000000" value="1000" inputmode="decimal">
+            <label for="range">Position range</label>
+            <select id="range"><option value="avg">Pool average</option><option value="full">Full range</option><option value="0.5">±50%</option><option value="0.2">±20%</option><option value="0.1">±10%</option></select>
+          </div>
+          <div class="panel inset">
+            <h3>Estimated LP fees</h3>
+            <div id="estimate" role="status"></div>
+            <p>Based on your share after depositing. Ranges assume constant active liquidity and price inside the range. No fees accrue out of range. Excludes gas, impermanent loss and changes in token prices.</p>
+            <p>Stablecoins can depeg. Thin or concentrated liquidity can move sharply. Historical fees are variable, not guaranteed.</p>
+            <a id="add" class="btn full" href="v3.html?tab=new">Provide liquidity →</a>
+          </div>
+        </div>
+      </section>
+      <section id="agents" class="split">
+        <div>
+          <div class="eyebrow">Built for autonomous agents</div>
+          <h2>Your agent.<br><em>Our liquidity.</em></h2>
+          <p>Discover pools, compare quotes and inspect fees from public data. Start with a read-only SDK or connect your agent to the local MCP server.</p>
+          <div class="actions"><a class="btn" href="examples/v3-agents.md">Integration guide ↗</a><a href="api/v1/sdk.js">Read the SDK</a></div>
+        </div>
+        <div class="panel inset">
+          <div class="row between"><h3>Agent API</h3><span class="badge">v1 · JSON</span></div>
+          <div id="endpoints"></div>
+        </div>
+      </section>
+      <section id="transparency">
+        <div class="eyebrow">Trust through transparency</div>
+        <h2>Verify before you sign.</h2>
+        <p>Check the deployment, factory owner at deployment, fee tiers and snapshot age for each network. A code match is not a security audit. No third-party audit report is published here.</p>
+        <div id="networks" class="panel"></div>
+        <p>The factory owner can enable fee tiers and manage protocol fees. Check current permissions on the explorer. <a href="docs.html#security">Admin controls ↗</a> · <a href="docs.html#risks">Risk guide ↗</a></p>
+      </section>
+      <section id="partners">
+        <div class="eyebrow">Ecosystem</div>
+        <h2>Beyond the exchange</h2>
+        <div class="split">
+          <a class="panel inset" href="https://hydraglobalexports.com"><img src="icons/hydra-global.png" alt="Hydra Global" width="145" height="47" loading="lazy"><p>Joint venture partner in international trade ↗</p></a>
+          <a class="panel inset" href="portal.html"><h3>SoneVibe Portal ↗</h3><p>Explore the ecosystem and upcoming lending products.</p></a>
+        </div>
+      </section>
+    </div>
   </main>
-
-  <footer class="lp-footer">
-    <div class="lp-wrap">
-      <div>
-        <a class="lp-brand" href="index.html">
-          <img class="brand-logo" src="icons/vibe.svg" alt="" width="28" height="28">
-          SoneVibe
-        </a>
-        <p class="about">A decentralized exchange on BNB Chain: swap and provide liquidity. Arbitrum One also runs the DEX.</p>
+  <footer>
+    <div class="wrap">
+      <div class="row between">
+        <div><a class="brand row" href="index.html"><img src="icons/vibe.svg" width="32" height="32" alt="">SoneVibe</a>
+          <p>Intelligent liquidity for humans and AI agents.</p></div>
+        <div><b>Resources</b><a href="docs.html">Docs</a><a href="https://github.com/SoneVibe/Lending">GitHub</a><a href="agents.json">Agent directory</a></div>
+        <div><b>Community</b><a href="https://x.com/Sonevibe">X · SoneVibe</a><a href="https://x.com/Real_Dennis_S_F">X · Founder</a><a href="https://t.me/SoneVibe">Telegram</a></div>
+        <div><b>Legacy V2</b><a href="swap.html">Legacy V2 swap</a><a href="pools.html">Legacy V2 pools</a></div>
       </div>
-      <div>
-        <h4>Products</h4>
-        <a href="v3.html">SoneVibe DEX V3</a><a href="swap.html">V2 swap</a><a href="pools.html">V2 pools</a>
-        <a href="v3-base.html">V3 · Base</a><a href="v3-soneium.html">V3 · Soneium</a><a href="v3-astar.html">V3 · Astar</a><a href="v3-polkadot.html">V3 · Polkadot Hub</a><a href="portal.html">Portal</a>
-      </div>
-      <div>
-        <h4>Resources</h4>
-        <a href="analytics.html">Analytics</a><a href="docs.html">Docs</a><a href="docs.html#contracts">Contracts</a><a href="https://github.com/SoneVibe/Lending" target="_blank" rel="noopener">GitHub</a>
-      </div>
-      <div>
-        <h4>Community</h4>
-        <a href="https://x.com/Sonevibe" target="_blank" rel="noopener">X · @Sonevibe</a>
-        <a href="https://x.com/Real_Dennis_S_F" target="_blank" rel="noopener">X · @Real_Dennis_S_F (CEO)</a>
-        <a href="https://t.me/SoneVibe" target="_blank" rel="noopener">Telegram</a>
-      </div>
-      <div class="fine">© <span id="year">2026</span> SoneVibe. Nothing on this site is financial advice. APR figures are historical, variable and not guaranteed. Using DeFi protocols involves risk of loss.</div>
+      <small>© SoneVibe. Trade. Provide. Automate. Not financial advice. Using DeFi involves risk of loss.</small>
     </div>
   </footer>
-
-  <script src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
-  <script src="config.js"></script>
-  <script src="landing.js"></script>
-  <script src="js/v3-apr-calc.js"></script>
-  <script src="nav.js"></script>
 </body>
 </html>
