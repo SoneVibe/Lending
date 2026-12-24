@@ -13,6 +13,7 @@ import {
   fmtFloat, fmtPrice, amount0ForLiquidityUp, amount1ForLiquidityUp, ceilSig,
   getLiquidityForAmount0, getLiquidityForAmount1, liquidityForAmounts, amountsForLiquidity, applySlippage
 } from "./math.js";
+import { exposureOf } from "./markets.js";
 
 (function () {
   "use strict";
@@ -412,6 +413,57 @@ import {
     const mint = $("tokenHintMint");
     if (swap) swap.hidden = !includesHintedToken([state.tokenIn, state.tokenOut]);
     if (mint) mint.hidden = !includesHintedToken([state.mintA, state.mintB]);
+    paintExposure("exposureSwap", $("swapStatus"), [state.tokenIn, state.tokenOut]);
+    paintExposure("exposureMint", $("mintPoolInfo"), [state.mintA, state.mintB]);
+  }
+
+  function exposureFor(token) {
+    if (!token || token.native || !token.address) return null;
+    return exposureOf(V3_CONFIG.chainId, token.address);
+  }
+
+  function exposureParagraph(token, exposure) {
+    const note = document.createElement("p");
+    note.className = "v3-note v3-exposure";
+    note.append("Issued by " + exposure.issuer + ". Contractual exposure to " + exposure.underlying
+      + ", not shares or voting rights. Eligibility and transfer restrictions apply. ");
+    const terms = document.createElement("a");
+    terms.href = exposure.terms;
+    terms.target = "_blank";
+    terms.rel = "noopener noreferrer";
+    terms.textContent = "Terms";
+    const prospectus = document.createElement("a");
+    prospectus.href = exposure.prospectus;
+    prospectus.target = "_blank";
+    prospectus.rel = "noopener noreferrer";
+    prospectus.textContent = "Prospectus";
+    const contract = document.createElement("a");
+    contract.href = CHAIN.explorer + "/token/" + token.address;
+    contract.target = "_blank";
+    contract.rel = "noopener noreferrer";
+    contract.textContent = token.symbol + " contract";
+    note.append(terms, " · ", prospectus, " · ", contract);
+    return note;
+  }
+
+  function paintExposure(id, anchor, tokens) {
+    if (!anchor || !anchor.parentNode) return;
+    let host = $(id);
+    if (!host) {
+      host = document.createElement("div");
+      host.id = id;
+      anchor.parentNode.insertBefore(host, anchor.nextSibling);
+    }
+    host.replaceChildren();
+    const seen = new Set();
+    (tokens || []).forEach((token) => {
+      const exposure = exposureFor(token);
+      const key = token && token.address ? token.address.toLowerCase() : "";
+      if (!exposure || seen.has(key)) return;
+      seen.add(key);
+      host.appendChild(exposureParagraph(token, exposure));
+    });
+    host.hidden = !host.childNodes.length;
   }
 
   function quotePriority(token) {
@@ -870,6 +922,20 @@ import {
   }
 
   function onAccountsChanged(accounts) {
+    recheckAccounts(accounts).catch(() => {});
+  }
+
+  // Some wallets emit an empty accountsChanged while a confirmation popup is open.
+  // Clear the session only when eth_accounts is also empty.
+  async function recheckAccounts(accounts) {
+    if (!accounts || !accounts.length) {
+      try {
+        accounts = state.eth ? await state.eth.request({ method: "eth_accounts" }) : [];
+      } catch (error) {
+        if (state.busy) return;
+        accounts = [];
+      }
+    }
     if (!accounts || !accounts.length) {
       clearWallet();
       return;
@@ -2043,10 +2109,18 @@ import {
       throw noRouteError(feeOnly);
     }
     const quotes = await Promise.all(usable.map((route) => (
-      withTimeout(quoteRoute(route, amount, exactOut), RPC_TIMEOUT_MS, "Quote timed out.").catch(() => null)
+      withTimeout(quoteRoute(route, amount, exactOut), RPC_TIMEOUT_MS, "Quote timed out.")
+        .then((quote) => ({ quote }))
+        .catch((error) => ({ error }))
     )));
     let best = null;
-    quotes.forEach((q) => {
+    let shortLiquidity = false;
+    quotes.forEach((item) => {
+      if (item.error) {
+        if (/Insufficient liquidity/i.test(item.error.message || "")) shortLiquidity = true;
+        return;
+      }
+      const q = item.quote;
       if (!q) return;
       if (exactOut ? q.amountIn === 0n : q.amountOut === 0n) return;
       if (!best) { best = q; return; }
@@ -2054,7 +2128,11 @@ import {
       const tie = exactOut ? q.amountIn === best.amountIn : q.amountOut === best.amountOut;
       if (better || (tie && q.hops.length < best.hops.length)) best = q;
     });
-    if (!best) throw new Error("QuoterV2 could not quote this amount on the available " + CHAIN.name + " routes.");
+    if (!best) {
+      throw new Error(shortLiquidity
+        ? "Insufficient liquidity for the full amount."
+        : "QuoterV2 could not quote this amount on the available " + CHAIN.name + " routes.");
+    }
     best.pool = best.hops[0].pool;
     best.candidates = usable.length;
     return best;
@@ -3016,7 +3094,12 @@ import {
     }
     if (state.fee == null && !isWrap()) return { label: "No enabled fee tier", enabled: false };
     if (state.quoting) return { label: "Fetching best price…", enabled: false };
-    if (state.quoteError) return { label: "No route for this pair", enabled: false };
+    if (state.quoteError) {
+      return {
+        label: /Insufficient liquidity/i.test(state.quoteError) ? "Insufficient liquidity" : "No route for this pair",
+        enabled: false
+      };
+    }
     if (state.quotedOut == null) return { label: "Fetching best price…", enabled: false };
     if (state.quotedOut === 0n) return { label: "Insufficient liquidity", enabled: false };
     if (isWrap()) return { label: state.tokenIn.native ? "Wrap " + CHAIN.native.symbol : "Unwrap " + CHAIN.wrapped.symbol, enabled: true };
@@ -3253,6 +3336,7 @@ import {
       if (!accepted) return false;
     }
     await ensureChain();
+    if (!state.signer) throw new Error("Wallet disconnected. Reconnect and submit again.");
     const erc20 = new ethers.Contract(token.address, ERC20_ABI, state.signer);
     if (needsReset) {
       setStatus(status, "Approving " + token.symbol + " (reset to 0) — waiting for signature…");
@@ -4072,6 +4156,7 @@ import {
     }
     state.busy = true;
     syncButtons();
+    let minted = false;
     try {
       await ensureChain();
       await refreshMintPool();
@@ -4092,6 +4177,9 @@ import {
       if (second) {
         const ok = await ensureAllowance(second, amountFor(second), V3_CONFIG.NonfungiblePositionManager, "mintStatus");
         if (!ok) { setStatus("mintStatus", "Approval cancelled."); return; }
+      }
+      if (!state.user || !state.signer) {
+        throw new Error("Wallet disconnected. Reconnect and submit again. An approval already confirmed stays at the exact amount.");
       }
       await refreshMintPool();
       const again = describeMint();
@@ -4138,12 +4226,13 @@ import {
       await refreshBalances();
       state.mintPairKey = null;
       await runMintPreview();
-      if (state.tab === "positions") loadPositions();
+      minted = true;
     } catch (error) {
       setStatus("mintStatus", "Failed: " + explainFor(error, [state.mintA, state.mintB]));
     } finally {
       state.busy = false;
       syncButtons();
+      if (minted && state.tab === "positions") loadPositions();
     }
   }
 
@@ -5175,6 +5264,8 @@ import {
     }
     if (state.busy) return;
     state.busy = true;
+    syncPositionButtons();
+    let refresh = false;
     try {
       await ensureChain();
       state.txTitle = {
@@ -5185,7 +5276,7 @@ import {
       if (action === "burn") await burnPosition(position);
       if (action === "confirm-add") await increasePosition(position, card);
       if (action === "confirm-remove") await decreasePosition(position, card);
-      await loadPositions();
+      refresh = true;
     } catch (error) {
       if (action === "confirm-add" && error && error.message === "Cancelled.") setStatus("positionStatus", "Add liquidity closed.");
       else if (action !== "confirm-add" || !$("incModal").classList.contains("open")) {
@@ -5195,7 +5286,20 @@ import {
       state.txTitle = "";
       state.busy = false;
       syncButtons();
+      // Cards drawn while busy keep their sign buttons disabled. Reload after busy is cleared.
+      if (refresh) await loadPositions();
+      else syncPositionButtons();
     }
+  }
+
+  function syncPositionButtons() {
+    const own = sameAddress(state.positionsOwner, state.user);
+    const signOk = canSign() && own && !state.busy;
+    document.querySelectorAll("#positionList [data-sign]").forEach((button) => {
+      if (button.getAttribute("data-act") === "confirm-add") return;
+      button.disabled = !signOk;
+      button.title = signOk ? "" : (own ? "Connect a wallet on " + CHAIN.name + " to sign." : "Read-only view.");
+    });
   }
 
   async function decreasePosition(position, card) {
@@ -5797,6 +5901,10 @@ import {
       }
     }
     card.appendChild(stats);
+    [pair.meta0, pair.meta1].forEach((token) => {
+      const exposure = exposureFor(token);
+      if (exposure) card.appendChild(exposureParagraph(token, exposure));
+    });
     const actions = document.createElement("div");
     actions.className = "v3-pool-actions";
     const link = document.createElement("a");
