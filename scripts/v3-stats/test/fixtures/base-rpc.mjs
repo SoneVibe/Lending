@@ -27,6 +27,12 @@ const logs = [
   event(pool, DEPLOY+3, "Swap", [pool, pool, 10n**18n, -100_000_000n, sqrtPrice, 1234, 0]),
   event(pool, DEPLOY+4, "Swap", [pool, pool, -(10n**18n), 100_000_000n, sqrtPrice, 1234, 0])
 ];
+if (process.env.TEST_ACTIVITY) {
+  // Two legs of one transaction must not count as a returning recipient.
+  const leg = event(pool, DEPLOY+5, "Swap", [pool, "0x2222222222222222222222222222222222222222",
+    10n**18n, -100_000_000n, sqrtPrice, 1234, 0]);
+  logs.push(leg, { ...leg, logIndex: "0x1" });
+}
 function handle(method, params) {
   if (method === "eth_chainId") return "0x2105";
   if (method === "eth_blockNumber") return toBeHex(DEPLOY+5_000_000);
@@ -56,5 +62,12 @@ function handle(method, params) {
 globalThis.fetch = async (url, { body }) => {
   if (!["https://first.test", "https://second.test"].includes(url)) throw new Error("Unexpected endpoint");
   const {method, params} = JSON.parse(body);
-  return Response.json({jsonrpc:"2.0", id:1, result:handle(method, params)});
+  const result = handle(method, params);
+  if (method === "eth_getLogs" && +params[0].fromBlock === DEPLOY+3) {
+    if (process.env.TEST_ACTIVITY === "missing") result.pop();
+    if (process.env.TEST_ACTIVITY === "mismatch" && url === "https://second.test") {
+      result[0] = { ...result[0], topics: result.at(-1).topics };
+    }
+  }
+  return Response.json({jsonrpc:"2.0", id:1, result});
 };

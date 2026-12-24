@@ -1,168 +1,103 @@
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import test from 'node:test';
-import vm from 'node:vm';
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
 
-const script = readFileSync(new URL('../docs/landing.js', import.meta.url), 'utf8');
-const tick = () => new Promise(resolve => setImmediate(resolve));
-const start = 1_800_000_000;
-const addr = '0x0000000000000000000000000000000000000001';
-const factories = {
-  56: '0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0',
-  8453: '0xce4a761e8673928e40f9c573777590b7d7e2212d',
-  1868: '0x4f93440a790c7356715a99bfe6482e4c22cdf1bc',
-  592: '0xb9bfe0b79c1f4f3d2aca857b47270292bd827e8e',
-  420420419: '0xb9d946bf202ed69cfbb2a23faf80f10c05a79949',
-};
-const urls = {
-  56: 'data/v3-stats.json',
-  8453: 'data/v3-stats-base.json',
-  1868: 'data/v3-stats-soneium.json',
-  592: 'data/v3-stats-astar.json',
-  420420419: 'data/v3-stats-polkadot-hub.json',
-};
+const read = file => readFileSync(new URL("../docs/" + file, import.meta.url), "utf8");
+const json = file => JSON.parse(read(file));
+const moduleFrom = file => import("data:text/javascript;base64," + Buffer.from(read("js/v3/" + file)).toString("base64"));
+const {CHAINS} = await moduleFrom("chains.js");
+const {validManifest, validSnapshot, totals, listedPools, stablePair, spot, trend, link, scenarios, eligible, pairOf} = await moduleFrom("markets.js");
+const chain = CHAINS.bnb, deployment = json(chain.manifest), s = json(chain.stats);
+const now = s.updatedAt * 1000;
+const tokens = json("token-list.json").tokens;
+const networks = (...snapshots) => snapshots.map(snapshot => ({snapshot}));
 
-function snapshot(chainId, n) {
-  return { chainId, factory: factories[chainId],
-    schemaVersion: 1, updatedAt: start, totals: { pools: 1, tvlUsd: n * 10, fees24hUsd: n,
-      volume24hUsd: n * 2, swaps24h: n, volume7dUsd: n * 12, swaps7d: n * 6 },
-    pools: [{ address: addr, swaps24h: n, volume24h: { usd: n * 2 }, fees24h: { usd: n } }] };
-}
-
-function home(cache = {}, configFails = false) {
-  const events = {}, stats = {}, files = {}, requests = [];
-  let interval, now = start;
-  for (const id of ['stTvl', 'stVol', 'stSwaps', 'stPairs', 'stVol7d', 'stSwaps7d', 'v3Vol', 'v3Fees', 'v3']) {
-    const children = { '.v': {}, '.s': {} };
-    stats[id] = { classList: { toggle() {} }, querySelector: key => children[key] };
+test("V3 snapshots are validated against the matching deployment and token list", () => {
+  for (const c of Object.values(CHAINS)) {
+    const d = json(c.manifest);
+    assert(validManifest(c,d));
+    let snapshot;
+    try { snapshot = json(c.stats); } catch (e) { if (e.code === "ENOENT") continue; throw e; }
+    assert(validSnapshot(c,d,snapshot,snapshot.updatedAt*1000),c.name);
+    const listed = listedPools(c,snapshot,d.tokens || tokens);
+    assert(listed.every(p => p.token0.symbol && p.token1.symbol));
   }
-  const context = {
-    document: { getElementById: id => stats[id], addEventListener: (key, cb) => { events[key] = cb; } },
-    window: { loadNetworks: async () => { if (configFails) throw Error('offline'); return {}; } },
-    localStorage: { getItem: () => JSON.stringify({ chains: cache }), setItem() {} },
-    ethers: { id() {}, Interface: class {}, AbiCoder: { defaultAbiCoder() {} } },
-    Date: class extends Date { static now() { return now * 1000; } },
-    AbortController, setTimeout, clearTimeout, setInterval: cb => { interval = cb; },
-    fetch: async url => {
-      if (url === './token-list.json') return { ok: true, json: async () => ({}) };
-      requests.push(url);
-      const result = await files[url];
-      return { ok: !!result, json: async () => structuredClone(result) };
-    },
-  };
-  vm.runInNewContext(script, context);
-  return { files, requests, boot: events.DOMContentLoaded, refresh: async () => { interval(); await tick(); },
-    clock: t => { now = t; }, val: id => stats[id].querySelector('.v').textContent,
-    sub: id => stats[id].querySelector('.s').textContent };
-}
-
-function cached(id, tvl, n) {
-  return { chainId: id, pairs: [], v3Pools: [], ts: start * 1000, tvl, v3Tvl: id === '56' ? 30 : null,
-    pairCount: 1, logsOk: true, logsTried: true, vol24h: n * 3, txs: n, activePools: 1 };
-}
-
-test('independent snapshots replace on retry; BNB detail and live TVL are not overwritten', async () => {
-  const h = home({ 56: cached('56', 130, 2), 42161: cached('42161', 40, 1) });
-  const bnb = snapshot(56, 5), base = snapshot(8453, 7);
-  h.files[urls[56]] = bnb;
-  let resolveBase;
-  h.files[urls[8453]] = new Promise(r => { resolveBase = r; });
-  const boot = h.boot();
-  await tick();
-  assert.equal(h.val('stTvl'), '$170.00');
-  assert.equal(h.val('stVol'), '$19.00');
-  assert.match(h.sub('stVol'), /Base V3 loading/);
-  assert.equal(h.val('v3Vol'), '$10.00');
-  resolveBase(base);
-  await boot;
-  const expected = ['$240.00', '$33.00', '15', '4', '$144.00', '72'];
-  const values = () => ['stTvl', 'stVol', 'stSwaps', 'stPairs', 'stVol7d', 'stSwaps7d'].map(h.val);
-  assert.deepEqual(values(), expected);
-  assert.match(h.sub('stSwaps'), /4 active pools/); // identical addresses on two chains
-  assert.equal(h.val('v3Fees'), '$5.00');
-  await h.refresh();
-  assert.deepEqual(values(), expected);
-  h.files[urls[8453]] = undefined;
-  await h.refresh();
-  assert.deepEqual(values(), ['$170.00', '$19.00', '8', '3', '$60.00', '30']);
-  assert.match(h.sub('stVol'), /Base V3 unavailable/);
-  h.files[urls[8453]] = base;
-  h.clock(start + 7201);
-  base.updatedAt += 7201;
-  await h.refresh();
-  assert.deepEqual(values(), ['$240.00', '$23.00', '10', '3', '$84.00', '42']);
-  assert.match(h.sub('stVol'), /BNB V3 out of date/);
-  assert.equal(h.val('v3Fees'), '—');
-  h.clock(start + 14402);
-  await h.refresh();
-  assert.deepEqual(values(), ['$170.00', '$9.00', '3', '2', '—', '—']);
+  assert(!validSnapshot(CHAINS.base,deployment,s,now));
+  assert(!validSnapshot(chain,deployment,{...s,factory:s.pools[0].address},now));
+  assert(!validSnapshot(chain,deployment,{...s,updatedAt:s.updatedAt+601},now));
+  assert(!validManifest(chain,{...deployment,contracts:{...deployment.contracts,WETH9:s.factory}}));
+  const duplicate = structuredClone(s);
+  duplicate.pools.push(duplicate.pools[0]);
+  duplicate.totals.pools++;
+  assert(!validSnapshot(chain,deployment,duplicate,now));
+  assert.deepEqual(listedPools(chain,s,tokens.filter(t => t.chainId !== 56)),[]);
 });
 
-test('partial and null metrics, honest zero and chain/factory isolation without live V2', async () => {
-  const h = home({}, true);
-  const base = snapshot(8453, 7);
-  Object.assign(base.totals, { tvlUsd: null, volume24hUsd: null, swaps7d: null, volume7dUsd: 0 });
-  h.files[urls[56]] = base; // valid file served at the wrong URL
-  h.files[urls[8453]] = base;
-  await h.boot();
-  assert.equal(h.val('stTvl'), '—');
-  assert.equal(h.val('stVol'), '—');
-  assert.equal(h.val('stSwaps'), '7');
-  assert.equal(h.val('stPairs'), '1');
-  assert.equal(h.val('stSwaps7d'), '—');
-  assert.equal(h.val('stVol7d'), '$0');
-  assert.match(h.sub('stSwaps'), /BNB V3 unavailable/);
-  base.factory = snapshot(56, 5).factory;
-  await h.refresh();
-  assert.equal(h.val('stSwaps'), '—');
-  const bnb = snapshot(56, 0);
-  h.files[urls[56]] = bnb;
-  await h.refresh();
-  assert.equal(h.val('stSwaps'), '0');
-  assert.equal(h.val('stVol'), '$0');
-  assert.match(h.sub('stVol'), /Base V3 unavailable/);
+test("refresh replaces each chain once; no V2, missing, expired or empty contributions", () => {
+  const second = structuredClone(s);
+  second.chainId = 8453;
+  const empty = {...s,chainId:592,pools:[]};
+  const stale = {...s,updatedAt:s.updatedAt-7201};
+  const sum = totals(networks(s,s,second,empty,null),now);
+  assert.equal(sum.count,2);
+  assert.equal(sum.volume7dUsd.value,2*s.totals.volume7dUsd);
+  assert.equal(sum.swaps24h.value,2*s.totals.swaps24h);
+  assert.equal(sum.tvlUsd.value,2*s.totals.tvlUsd);
+  assert.equal(sum.lpFees24hUsd.value,2*s.totals.lpFees24hUsd);
+  assert.equal(sum.activePools.value,2*s.pools.filter(p => BigInt(p.liquidity)>0n).length);
+  assert.deepEqual(totals(networks(stale,second),now),totals(networks(second),now));
+  assert.equal(totals(networks(s),now+7200001).swaps24h.value,null);
+  assert.equal(totals(networks(null),now).volume24hUsd.value,null);
 });
 
-test('a 404 or a snapshot with no pools leaves BNB and Base totals unchanged', async () => {
-  const h = home({ 56: cached('56', 130, 2), 42161: cached('42161', 40, 1) });
-  const bnb = snapshot(56, 5), base = snapshot(8453, 7);
-  h.files[urls[56]] = bnb;
-  h.files[urls[8453]] = base;
-  const empty = snapshot(1868, 9);
-  empty.pools = [];
-  empty.totals.pools = 0;
-  h.files[urls[1868]] = empty;
-  const wrong = snapshot(8453, 4);
-  h.files[urls[592]] = wrong;
-  await h.boot();
-  const values = () => ['stTvl', 'stVol', 'stSwaps', 'stPairs', 'stVol7d', 'stSwaps7d'].map(h.val);
-  assert.deepEqual(values(), ['$240.00', '$33.00', '15', '4', '$144.00', '72']);
-  assert.doesNotMatch(h.sub('stVol'), /Soneium/);
-  assert.match(h.sub('stVol'), /Astar V3 unavailable/);
-  assert.match(h.sub('stVol'), /Polkadot Hub V3 unavailable/);
-  h.files[urls[1868]] = snapshot(1868, 3);
-  h.files[urls[420420419]] = snapshot(420420419, 1);
-  await h.refresh();
-  assert.deepEqual(values(), ['$280.00', '$41.00', '19', '6', '$192.00', '96']);
-  assert.match(h.sub('stTvl'), /Soneium V3 \$30\.00/);
-  assert.match(h.sub('stTvl'), /Polkadot Hub V3 \$10\.00/);
-  assert.doesNotMatch(h.sub('stTvl'), /BNB V3 \$50\.00/);
+test("unknown metrics are not zero; honest zero is retained with coverage", () => {
+  const n = {...s,totals:{tvlUsd:null,lpFees24hUsd:null,volume24hUsd:0,swaps24h:0}};
+  const sum = totals(networks(n),now);
+  assert.deepEqual(sum.tvlUsd,{value:null,count:0});
+  assert.deepEqual(sum.volume24hUsd,{value:0,count:1});
+  assert.deepEqual(sum.swaps24h,{value:0,count:1});
+  assert.deepEqual(sum.lpFees24hUsd,{value:null,count:0});
+  assert.equal(totals(networks(n,{...s,chainId:8453}),now).tvlUsd.count,1);
 });
 
-test('the checked-in BNB snapshot still supplies the BNB-only breakdown', async () => {
-  const bnb = JSON.parse(readFileSync(new URL('../docs/data/v3-stats.json', import.meta.url)));
-  const r = cached('56', 130, 2);
-  r.ts = bnb.updatedAt * 1000;
-  const h = home({ 56: r });
-  h.clock(bnb.updatedAt);
-  h.files[urls[56]] = bnb;
-  await h.boot();
-  const before = ['v3Vol', 'v3Fees'].map(h.val);
-  const base = snapshot(8453, 7);
-  base.updatedAt = bnb.updatedAt;
-  h.files[urls[8453]] = base;
-  await h.refresh();
-  assert.deepEqual(['v3Vol', 'v3Fees'].map(h.val), before);
-  assert.equal(h.val('stSwaps'), (2 + bnb.totals.swaps24h + 7).toLocaleString('en-US'));
-  assert.equal(h.val('stTvl'), '$200.00'); // live BNB TVL, never the BNB file's TVL
+test("market filters, spot decimals and deep links are network-specific", () => {
+  const pools = listedPools(chain,s,tokens);
+  const p = pools.find(p => stablePair(chain,p));
+  assert(p);
+  assert(!stablePair(CHAINS.base,p));
+  assert.equal(pairOf(chain,p),pairOf(chain,{token0:p.token1,token1:p.token0}));
+  assert.notEqual(pairOf(chain,p),pairOf(CHAINS.base,p));
+  const mixed = {token0:{decimals:18},token1:{decimals:6},sqrtPriceX96:String(2n**96n)};
+  assert.equal(spot(mixed),1e12);
+  assert.equal(trend({volume24h:{usd:25},volume7d:{usd:85}}),15);
+  const swap = link(chain,"swap",p.token0,p.token1,{amount:"1.005"});
+  assert.equal(swap,`v3.html?tab=swap&in=${p.token0.address}&out=${p.token1.address}&amount=1.005`);
+  assert.equal(link(chain,"new",p.token0,p.token1,{fee:p.fee,amount:42}),
+    `v3.html?tab=new&in=${p.token0.address}&out=${p.token1.address}&fee=${p.fee}`);
+  const stock = pools.find(p => p.token0.symbol === "NVDAB");
+  if (stock) assert(stock.token0.exposure?.issuer);
+});
+
+test("LP scenarios reuse the V3 fee model, account for dilution and reject invalid deposits", () => {
+  const context = {window:{},document:{addEventListener(){}}};
+  vm.runInNewContext(read("js/v3-apr-calc.js"),context);
+  const estimate = context.window.SVV3Calc.estimate;
+  const p = {...s.pools[0],tvlUsd:100,liquidity:"1000000000",sqrtPriceX96:String(2n**96n),
+    fees24h:{lpUsd:2},fees7d:{lpUsd:7},swaps7d:20};
+  assert(eligible(p));
+  assert.deepEqual(scenarios(p,100,"avg",estimate),{today:1,week:.5});
+  assert.equal(scenarios(p,-1,"avg",estimate),null);
+  assert.equal(scenarios({...p,liquidity:"0"},100,"avg",estimate),null);
+  assert.equal(scenarios({...p,token0:{usd:null}},100,"full",estimate),null);
+});
+
+test("Home never presents legacy fees or CTAs as V3", () => {
+  const html = read("index.html");
+  assert.doesNotMatch(html.split("<footer>")[0],/href="(?:swap|pools)\.html|0\.25%|Main pool/i);
+  for (const name of ["swap","pools"]) {
+    assert.match(read(name+".html"),/<h1[^>]*>Legacy V2 /);
+    assert(html.includes(`href="${name}.html">Legacy V2`));
+  }
+  assert.match(html,/ethers@6\.10\.0.*integrity="sha384-/);
 });

@@ -533,6 +533,60 @@ function dayIndexForBlock(days, blockNumber) {
   return idx;
 }
 
+// Checkpoints deliberately contain no recipients. Re-read only occupied spans,
+// checking both RPCs against each other and every swap in the published window.
+// No recipient identifiers leave this function, even on an incomplete read.
+async function recipientActivity(swaps) {
+  const recipients = new Map();
+  let topRecipientSwaps = 0;
+  const deadline = Date.now() + 60_000;
+  try {
+    const { i, j } = logPairs()[0];
+    swaps.sort((a, b) => a.block - b.block);
+    for (let start = 0; start < swaps.length;) {
+      if (Date.now() >= deadline) return null;
+      const from = swaps[start].block;
+      let end = start + 1;
+      while (end < swaps.length && swaps[end].block < from + MAX_RANGE) end++;
+      const batch = swaps.slice(start, end);
+      start = end;
+      const to = batch.at(-1).block;
+      const filter = {
+        address: [...new Set(batch.map(s => s.pool))], topics: [TOPIC_SWAP],
+        fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16)
+      };
+      const [a, b] = await Promise.all([i, j].map(async index =>
+        dedupeLogs(await rpcAt(RPCS[index], "eth_getLogs", [filter], to))));
+      if (!sameLogKeys(a, b) || a.size !== batch.length) return null;
+      const expected = new Map(batch.map(s => [s.tx + ":" + s.logIndex, s]));
+      for (const [key, log] of a) {
+        const other = b.get(key);
+        const tx = lc(log.transactionHash);
+        const id = tx + ":" + Number(BigInt(log.logIndex));
+        const swap = expected.get(id);
+        expected.delete(id);
+        if (!swap || lc(log.address) !== lc(swap.pool) ||
+            lc(other.address) !== lc(swap.pool) || Number(BigInt(log.blockNumber)) !== swap.block ||
+            Number(BigInt(other.blockNumber)) !== swap.block || lc(log.data) !== lc(other.data) ||
+            log.topics.length !== 3 || other.topics.length !== 3 || lc(log.topics[0]) !== TOPIC_SWAP ||
+            log.topics.some((topic, n) => lc(topic) !== lc(other.topics[n]))) return null;
+        const { recipient, amount0, amount1 } = poolIface.parseLog(log).args;
+        if (amount0 !== BigInt(swap.amount0) || amount1 !== BigInt(swap.amount1)) return null;
+        const row = recipients.get(recipient) || { swaps: 0, transactions: new Set() };
+        row.transactions.add(tx);
+        topRecipientSwaps = Math.max(topRecipientSwaps, ++row.swaps);
+        recipients.set(recipient, row);
+      }
+    }
+  } catch {
+    return null; // Optional RPC reads must not block the core stats publication.
+  }
+  return {
+    swaps: swaps.length, uniqueRecipients: recipients.size, topRecipientSwaps,
+    repeatRecipients: [...recipients.values()].filter(row => row.transactions.size > 1).length
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -1056,6 +1110,11 @@ async function main() {
       fees24h: { token0: formatUnits(fee0, s.t0.decimals), token1: formatUnits(fee1, s.t1.decimals), usd: round(fees24hUsd, 4), lpUsd: round(lpFees24hUsd, 4) },
       feeApr: round(feeApr, 4),
       swaps7d: w.count,
+      // Reuse the per-pool UTC buckets behind totals. No additional RPCs.
+      daily7d: dailyDays.map(({ day }, i) => {
+        const part = dailyAcc[i].get(lc(s.address)) || blankAcc();
+        return { day, volumeUsd: round(volumeFigure(part), 4), swaps: part.count, unpricedSwaps: part.unpriced };
+      }),
       volume7d: { token0: formatUnits(w.in0, s.t0.decimals), token1: formatUnits(w.in1, s.t1.decimals), usd: round(volume7dUsd, 2) },
       fees7d: { token0: formatUnits(fee0w, s.t0.decimals), token1: formatUnits(fee1w, s.t1.decimals), usd: round(fees7dUsd, 4), lpUsd: round(lpFees7dUsd, 4) }
     });
@@ -1105,7 +1164,8 @@ async function main() {
     "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
     "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
     "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
-    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals."
+    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals.",
+    "activity24h counts pool Swap recipients, including contracts and routers, not people. Repeat means at least two distinct transactions. topRecipientSwaps counts events, not volume. Null means incomplete coverage. History and volume may include bots and experiments, not just organic trading."
   ];
   if (NETWORK_ID === "polkadot-hub") notes.push(REVIVE_DISCOVERY_NOTE, WDOT_MINT_BURN_NOTE);
   const result = {
@@ -1120,6 +1180,8 @@ async function main() {
     prices: Object.fromEntries([...prices.entries()].map(([a, v]) => [getAddress(a), { usd: round(v.usd, 8), source: v.source }])),
     notes,
     history,
+    activity24h: fromBlock === FACTORY_DEPLOY_BLOCK && start.timestamp > end.timestamp - WINDOW_SECONDS
+      ? null : await recipientActivity(state.swaps.filter(s => s.block >= fromBlock && s.block <= toBlock)),
     totals: {
       tvlUsd: anyPriced || (STABLE_ANCHOR && states.length === 0) ? round(totals.tvlUsd, 2) : null,
       volume24hUsd: volume24Published,

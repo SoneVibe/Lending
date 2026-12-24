@@ -77,6 +77,7 @@
   <link rel="stylesheet" href="css/swap-pro.css">
   <link rel="stylesheet" href="css/v3.css">
   <link rel="stylesheet" href="css/v3-apr-calc.css">
+  <link rel="stylesheet" href="css/v3-performance.css">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&amp;display=swap" rel="stylesheet">
 </head>
 <body data-chain="soneium">
@@ -296,6 +297,7 @@
           <p class="v3-note" id="watchNote" role="status"></p>
           <div id="positionList" class="v3-pos v3-mt-14"></div>
           <div id="positionStatus" class="action-status" role="status" aria-live="polite"></div>
+          <div id="lpPerformance"></div>
         </div>
       </section>
 
@@ -316,7 +318,7 @@
           <p class="v3-subtitle">Pools on the SoneVibe DEX V3 factory for the listed tokens, read live from Soneium.<i class="v3-info" tabindex="0" role="img" aria-label="How this is calculated" title="Every listed token pair is checked on every enabled fee tier with factory.getPool. TVL is the tokens held by the pool contract, valued with on-chain prices.">i</i></p>
           <div id="poolList" class="v3-pool-list v3-mt-14" aria-live="polite"></div>
           <p class="v3-note" id="poolNote">Swaps need active liquidity. Prices and TVL use Soneium pool data; volume and fees use Soneium swap logs. Fee APR is variable, not guaranteed.</p>
-          <p class="v3-note">Prefer a simple full-range pool with a flat 0.25% fee? <a href="pools.html">Open V2 liquidity pools on other networks →</a></p>
+          <p class="v3-note">Prefer a simple full-range pool with a flat 0.25% fee? <a href="pools.html">Open Legacy V2 liquidity pools →</a></p>
         </div>
       </section>
 
@@ -622,6 +624,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
   <script defer src="config.js"></script>
   <script type="module" src="js/v3/app.js"></script>
+  <script type="module" src="js/v3/performance.js"></script>
   <script defer src="js/v3-apr-calc.js" data-manifest="deployments/soneium.json"></script>
 
   <footer class="site-footer">

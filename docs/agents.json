@@ -1,5 +1,21 @@
 {
   "name": "SoneVibe",
+  "description": "SoneVibe DEX V3: concentrated liquidity on BNB Chain, Base, Soneium, Astar and Polkadot Hub. Fee APR is variable, not guaranteed.",
+  "v3Api": {
+    "schemaVersion": 1,
+    "readOnly": true,
+    "networks": "https://sonevibe.github.io/Lending/api/v1/networks.json",
+    "pools": "https://sonevibe.github.io/Lending/api/v1/pools.json",
+    "liquidity": "https://sonevibe.github.io/Lending/api/v1/liquidity.json",
+    "fees": "https://sonevibe.github.io/Lending/api/v1/fees.json",
+    "contracts": "https://sonevibe.github.io/Lending/api/v1/contracts.json",
+    "opportunities": "https://sonevibe.github.io/Lending/api/v1/opportunities.json",
+    "freshness": "Match sources by chainId and factory. Require updatedAt <= current Unix seconds < expiresAt for current metrics. Missing is not zero.",
+    "sdk": "https://sonevibe.github.io/Lending/api/v1/sdk.js",
+    "quote": "quoteExactInputSingle via QuoterV2 eth_call; raw integer string amounts, no signing.",
+    "examples": "https://sonevibe.github.io/Lending/examples/v3-agents.md",
+    "mcp": { "transport": "stdio", "localCommand": "node scripts/agent-api/mcp.mjs" }
+  },
   "v3Deployments": [
     { "chainId": 56, "network": "BNB Chain", "app": "https://sonevibe.github.io/Lending/v3.html", "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json" },
     { "chainId": 8453, "network": "Base", "app": "https://sonevibe.github.io/Lending/v3-base.html", "manifest": "https://sonevibe.github.io/Lending/deployments/base.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-base" },
@@ -8,7 +24,7 @@
     { "chainId": 420420419, "network": "Polkadot Hub", "app": "https://sonevibe.github.io/Lending/v3-polkadot.html", "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-polkadot" }
   ],
   "portal": "https://sonevibe.github.io/Lending/portal.html",
-  "description": "SoneVibe main chain is BNB Chain (chain ID 56). Arbitrum One (chain ID 42161) also runs the DEX. Yields and APR are variable, not guaranteed.",
+  "legacyV2": "The unversioned poolsFeed, addLiquidityExample, top-level chain, router, factory, fees, pairs, tokens, retiredChains and chains below describe legacy V2 only. Use v3Api for V3.",
   "poolsFeed": "https://sonevibe.github.io/Lending/pools.json",
   "addLiquidityExample": "https://sonevibe.github.io/Lending/examples/add-liquidity-viem.md",
   "chainId": 56,

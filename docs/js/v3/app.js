@@ -1992,6 +1992,14 @@ import {
         ? await quoter.quoteExactOutput.staticCall(encodePath(tokens.slice().reverse(), fees.slice().reverse()), amount)
         : await quoter.quoteExactInput.staticCall(encodePath(tokens, fees), amount);
     }
+    // At the default price boundary an exact-input pool may have consumed
+    // only part of the input. Don't present that output as a full-size quote.
+    if (!exactOut) {
+      const prices = hops.length === 1 ? [res[1]] : res[1];
+      if (prices.some((price) => price <= MIN_SQRT_RATIO + 1n || price >= MAX_SQRT_RATIO - 1n)) {
+        throw new Error("Insufficient liquidity for the full amount.");
+      }
+    }
     const other = BigInt(res[0]);
     return {
       hops,
@@ -2528,6 +2536,13 @@ import {
     }
     let next;
     try {
+      // New deployments can have a manifest before the first complete index.
+      // A missing catalog must not stop us reading an existing snapshot.
+      const catalog = await fetch("api/v1/networks.json", { cache: "no-cache", signal: AbortSignal.timeout(4000) })
+        .then(res => res.ok ? res.json() : null).catch(() => null);
+      if (catalog?.sources?.some(row => row.chainId === CHAIN.chainId && row.status === "missing")) {
+        throw new Error("First index pending.");
+      }
       const res = await fetch(STATS_URL, { cache: "no-cache" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const parsed = parseStats(await res.json());
@@ -5556,6 +5571,15 @@ import {
         state.feeAuto = false;
         state.fee = fee;
       }
+      // A Home preview supplies only an input amount. startData always obtains
+      // a new quote. Never import a rate, approval, recipient or slippage.
+      const amount = params.get("amount");
+      if (tab === "swap" && tokenIn && tokenOut && state.tokenOut &&
+          amount && /^\d{1,30}(\.\d{1,36})?$/.test(amount) &&
+          tokenIn.decimals <= 36 && parseAmount(amount, tokenIn.decimals) > 0n) {
+        state.swapMode = "in";
+        $("amountIn").value = amount;
+      }
     }
     renderTokenButtons();
     renderFees();
@@ -5568,7 +5592,7 @@ import {
   function syncDeepLink() {
     try {
       const params = new URLSearchParams(window.location.search);
-      ["tab", "in", "out", "fee"].forEach((k) => params.delete(k));
+      ["tab", "in", "out", "fee", "amount"].forEach((k) => params.delete(k));
       if (state.tab && state.tab !== "swap") params.set("tab", TAB_TO_URL[state.tab] || "swap");
       if (state.tab === "swap" || !state.tab) {
         const a = tokenParam(state.tokenIn);
