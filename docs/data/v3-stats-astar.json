@@ -2,26 +2,26 @@
   "schemaVersion": 1,
   "chainId": 592,
   "factory": "0xB9bFE0b79c1F4f3D2aca857b47270292Bd827e8E",
-  "updatedAt": 1798111632,
-  "updatedAtIso": "2026-12-24T11:27:12.000Z",
+  "updatedAt": 1798114536,
+  "updatedAtIso": "2026-12-24T12:15:36.000Z",
   "window": {
     "seconds": 86400,
-    "fromBlock": 16017165,
-    "toBlock": 16031223,
-    "fromTimestamp": 1798025232,
-    "toTimestamp": 1798111632
+    "fromBlock": 16017638,
+    "toBlock": 16031698,
+    "fromTimestamp": 1798028136,
+    "toTimestamp": 1798114536
   },
   "window7d": {
     "seconds": 604800,
-    "fromBlock": 15935754,
-    "toBlock": 16031223,
-    "fromTimestamp": 1797506832,
-    "toTimestamp": 1798111632
+    "fromBlock": 15936210,
+    "toBlock": 16031698,
+    "fromTimestamp": 1797509742,
+    "toTimestamp": 1798114536
   },
   "discovery": {
     "deployBlock": 15857659,
-    "scannedToBlock": 16031223,
-    "blockHash": "0x4796a4441dde3fc676a19214f5171ed371506e04e3040aae773bfed29c0215b3",
+    "scannedToBlock": 16031698,
+    "blockHash": "0x998071b4691c6e9a036184ed90f1f34aa5e08e79cc1abf680303224ff61ec004",
     "feeTiers": [
       {
         "fee": 500,
@@ -62,16 +62,23 @@
     "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
     "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
     "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
-    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals."
+    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals.",
+    "activity24h counts pool Swap recipients, including contracts and routers, not people. Repeat means at least two distinct transactions. topRecipientSwaps counts events, not volume. Null means incomplete coverage. History and volume may include bots and experiments, not just organic trading."
   ],
   "history": {
     "fromBlock": 15857659,
-    "toBlock": 16031223,
+    "toBlock": 16031698,
     "volumeUsd": 0,
     "feesUsd": 0,
     "swaps": 0,
     "unpricedSwaps": 0,
     "unpricedFeesByToken": {}
+  },
+  "activity24h": {
+    "swaps": 0,
+    "uniqueRecipients": 0,
+    "topRecipientSwaps": 0,
+    "repeatRecipients": 0
   },
   "totals": {
     "tvlUsd": 0,
