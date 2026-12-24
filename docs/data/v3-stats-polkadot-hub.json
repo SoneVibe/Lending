@@ -2,26 +2,26 @@
   "schemaVersion": 1,
   "chainId": 420420419,
   "factory": "0xB9D946BF202eD69CfBb2a23fAF80f10C05a79949",
-  "updatedAt": 1798111272,
-  "updatedAtIso": "2026-12-24T11:21:12.000Z",
+  "updatedAt": 1798114056,
+  "updatedAtIso": "2026-12-24T12:07:36.000Z",
   "window": {
     "seconds": 86400,
-    "fromBlock": 24772045,
-    "toBlock": 24813653,
-    "fromTimestamp": 1798024872,
-    "toTimestamp": 1798111272
+    "fromBlock": 24773421,
+    "toBlock": 24815020,
+    "fromTimestamp": 1798027656,
+    "toTimestamp": 1798114056
   },
   "window7d": {
     "seconds": 604800,
-    "fromBlock": 24516542,
-    "toBlock": 24813653,
-    "fromTimestamp": 1797506472,
-    "toTimestamp": 1798111272
+    "fromBlock": 24517915,
+    "toBlock": 24815020,
+    "fromTimestamp": 1797509256,
+    "toTimestamp": 1798114056
   },
   "discovery": {
     "deployBlock": 24275693,
-    "scannedToBlock": 24813653,
-    "blockHash": "0x2ee16a4c66346143567365164ab9e8d2f740a4f5047973081e62b2d35d2987e9",
+    "scannedToBlock": 24815020,
+    "blockHash": "0x224c5cd105e874cfae9a45d866352fae14203247c4cf9625645becbdd138c184",
     "feeTiers": [
       {
         "fee": 500,
@@ -63,17 +63,24 @@
     "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
     "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
     "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals.",
+    "activity24h counts pool Swap recipients, including contracts and routers, not people. Repeat means at least two distinct transactions. topRecipientSwaps counts events, not volume. Null means incomplete coverage. History and volume may include bots and experiments, not just organic trading.",
     "Substrate Revive.call emits no eth_getLogs. Polkadot Hub discovery calls factory.getPool for every configured token pair at fee tiers 500, 3000, and 10000, and includes pools listed in docs/deployments/polkadot-hub.json. TVL, liquidity, and price are read from balanceOf, slot0, and liquidity.",
     "WDOT emits Transfer from 0x0 to the user alongside Deposit, and Transfer from the user to 0x0 alongside Withdrawal. Each mint or burn is counted once: the zero-address Transfer is kept and the matching Deposit or Withdrawal is dropped. Those events are not added to TVL or volume. TVL reads balanceOf."
   ],
   "history": {
     "fromBlock": 24275693,
-    "toBlock": 24813653,
+    "toBlock": 24815020,
     "volumeUsd": 0.11,
     "feesUsd": 0.0001,
     "swaps": 1,
     "unpricedSwaps": 0,
     "unpricedFeesByToken": {}
+  },
+  "activity24h": {
+    "swaps": 0,
+    "uniqueRecipients": 0,
+    "topRecipientSwaps": 0,
+    "repeatRecipients": 0
   },
   "totals": {
     "tvlUsd": 2.26,
@@ -188,6 +195,56 @@
       },
       "feeApr": 0,
       "swaps7d": 0,
+      "daily7d": [
+        {
+          "day": "2026-12-17",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        },
+        {
+          "day": "2026-12-18",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        },
+        {
+          "day": "2026-12-19",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        },
+        {
+          "day": "2026-12-20",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        },
+        {
+          "day": "2026-12-21",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        },
+        {
+          "day": "2026-12-22",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        },
+        {
+          "day": "2026-12-23",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        },
+        {
+          "day": "2026-12-24",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        }
+      ],
       "volume7d": {
         "token0": "0.0",
         "token1": "0.0",
