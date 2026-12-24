@@ -8,6 +8,11 @@ const exposures = new Map([
     issuer: "BTech Holdings Ltd", underlying: "NVIDIA (NVDA)",
     terms: "https://www.binance.com/en/support/faq/detail/f0c03cd6509a4085b4cce1636f16be38",
     prospectus: "https://www.adgm.com/globalassets/market-disclosure/content/prospectus/btech-holdings-prospectus----11-june---nvidia-bstocks_06_11_2026_16-44-54.pdf"
+  }],
+  ["56:0xbe9d156892e55e7154bcd3cb0fea677f9d3103e1", {
+    issuer: "BTech Holdings Ltd", underlying: "SpaceX (SPCX)",
+    terms: "https://www.binance.com/en/support/faq/detail/f0c03cd6509a4085b4cce1636f16be38",
+    prospectus: "https://www.adgm.com/globalassets/market-disclosure/content/prospectus/btech-holdings-prospectus---12-june-2026---spacex-bstocks_06_12_2026_17-32-11.pdf"
   }]
 ]);
 export const metric = n => Number.isFinite(n) && n >= 0;
