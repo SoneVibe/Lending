@@ -20,7 +20,7 @@ export const ETH = "0x2170Ed0880ac9A755fd29B2688956BD959F933F8";
 // ETH/USDT 0.05% pool. Used for TVL when its spot is usable, not for swap volume or fees.
 export const ETH_USDT_POOL = "0x60fD05b76425779c134EF7e2A9A8695D957a102e";
 
-// Same addresses as docs/js/v3.js. Matched by address only.
+// Same addresses as docs/js/v3/chains.js. Matched by address only.
 export const STABLES = STABLE_ANCHOR ? NETWORK_STABLES.map(a => a.toLowerCase()) : [
   "0x55d398326f99059ff775485246999027b3197955", // USDT
   "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d", // USDC

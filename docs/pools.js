@@ -1322,7 +1322,7 @@ async function handleRemoveLiquidity() {
 }
 
 // -------------------- APPROVE --------------------
-// Exact-amount approvals. Mirrors docs/js/v3.js askApproval / approveNeedsReset / ensureAllowance.
+// Exact-amount approvals. Mirrors docs/js/v3/app.js askApproval / approveNeedsReset / ensureAllowance.
 // The approved amount is the deposit or the LP tokens being removed. It is never unlimited.
 const RPC_TIMEOUT_MS = 20000;
 const TX_WAIT_TIMEOUT_MS = 180000;
@@ -1412,7 +1412,7 @@ async function approveNeedsReset(tokenAddress, spender, amount) {
 }
 
 // Wallet must be on the network selected in the header before any approval or liquidity transaction.
-// Same steps as v3.js ensureChain / switchToBnb: eth_chainId, then wallet_switchEthereumChain.
+// Same steps as js/v3/app.js ensureChain / switchChain: eth_chainId, then wallet_switchEthereumChain.
 function connectedEth() {
   return selectedProvider || window.ethereum || null;
 }

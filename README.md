@@ -6,7 +6,7 @@
 
 SoneVibe is a decentralized exchange on **BNB Chain** (chainId 56). It has two parts:
 
-- **SoneVibe DEX V3**: concentrated-liquidity swaps and positions (Uniswap V3-style core, fee tiers 0.05%, 0.3% and 1%).
+- **SoneVibe DEX V3**: concentrated-liquidity swaps and positions (Uniswap V3-style core, fee tiers 0.001%, 0.005%, 0.05%, 0.3% and 1%).
 - **SoneVibe V2**: a constant-product DEX with a flat 0.25% swap fee.
 
 **Live app:** https://sonevibe.github.io/Lending/ · **V3:** https://sonevibe.github.io/Lending/v3.html
@@ -57,7 +57,8 @@ Arbitrum is maintenance only. Older deployments on other networks are retired an
 
 ```
 docs/                 Static site served by GitHub Pages (no build step)
-  v3.html, js/v3.js   SoneVibe DEX V3 app (ethers v6 from a pinned CDN with SRI)
+  v3.html, v3-*.html  SoneVibe DEX V3, one page per network (ethers v6 from a pinned CDN with SRI)
+  js/v3/              The V3 app shared by those pages: app.js, chains.js (networks), math.js
   css/v3.css          V3-only styles on top of the shared css/style.css
   data/v3-stats.json  Stats file written by the indexer workflow
   llms.txt, agents.json, pools.json   Machine-readable indexes for agents

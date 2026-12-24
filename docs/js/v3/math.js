@@ -1,6 +1,5 @@
 /* SoneVibe DEX V3: price, tick and liquidity math shared by every network.
-   Pure functions: no DOM, no RPC, no chain settings.
-   Generated from docs/js/v3.js by scripts/v3-parity/extract-math.py. No page loads this file yet. */
+   Pure functions: no DOM, no RPC, no chain settings. Tests: scripts/v3-parity/test/math.test.mjs. */
 
 export const MIN_TICK = -887272;
 export const MAX_TICK = 887272;

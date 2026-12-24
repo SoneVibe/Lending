@@ -11,13 +11,15 @@
   ];
   const MENU_BEFORE = [
     ['index.html', 'Home'],
-    ['swap.html', 'Swap'],
-    ['pools.html', 'Pools'],
+    ['v3.html?tab=swap', 'Swap'],
+    ['v3.html?tab=pools', 'Pools'],
   ];
   const MENU_AFTER = [
     ['portal.html', 'Portal'],
     ['analytics.html', 'Analytics'],
     ['docs.html', 'Docs'],
+    ['swap.html', 'Legacy V2 swap'],
+    ['pools.html', 'Legacy V2 pools'],
   ];
   const DISCLOSURE = 'details.nav-dropdown[open], details.nav-v3-group[open], details.site-menu-v3[open]';
   const here = (location.pathname.split('/').pop() || 'index.html').toLowerCase();
@@ -168,7 +170,7 @@
         '<div class="site-menu-grid">' + V3_NETWORKS.map(([href, label]) => linkHtml(href, label)).join('') + '</div>' +
       '</details>' +
       '<div class="site-menu-grid">' + MENU_AFTER.map(([href, label]) => linkHtml(href, label)).join('') + '</div>' +
-      '<a class="site-menu-cta" href="swap.html">Launch App</a>';
+      '<a class="site-menu-cta" href="v3.html">Launch App</a>';
     nav.appendChild(panel);
 
     function setOpen(open) {

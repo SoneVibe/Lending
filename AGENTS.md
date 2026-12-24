@@ -11,7 +11,9 @@ SoneVibe, a DEX on BNB Chain (chainId 56). The site in `docs/` is served by GitH
 | Path | Contents |
 | --- | --- |
 | `docs/` | Static site, no build step. Shared: `css/style.css`, `css/swap-*.css`, `nav.js`, `config.js` |
-| `docs/v3.html`, `docs/js/v3.js`, `docs/css/v3.css` | SoneVibe DEX V3 app (swap, positions, new position, pools) |
+| `docs/v3.html`, `docs/v3-base.html`, `v3-soneium.html`, `v3-astar.html`, `v3-polkadot.html` | SoneVibe DEX V3 pages, one per network. Each keeps its own `<head>` and texts; `<body data-chain>` picks the network |
+| `docs/js/v3/app.js`, `chains.js`, `math.js`, `docs/css/v3.css` | The one V3 app behind the five pages (swap, positions, new position, pools) |
+| `scripts/v3-parity/` | Tests for the V3 math and registry, and a headless Chrome comparison of the V3 pages against another git ref |
 | `docs/data/v3-stats.json` | Stats written by `scripts/v3-stats` (do not edit by hand) |
 | `docs/llms.txt`, `docs/agents.json`, `docs/pools.json`, `docs/abi/`, `docs/deployments/` | Machine-readable data for integrators (`deployments/bsc.json` and `abi/v3/` for V3) |
 | `scripts/v3-stats/` | Node 20 indexer and `verify-deployment.mjs` (ethers pinned in `package-lock.json`) |
@@ -25,6 +27,8 @@ SoneVibe, a DEX on BNB Chain (chainId 56). The site in `docs/` is served by GitH
 cd docs && python3 -m http.server 8765     # then open http://127.0.0.1:8765/v3.html
 cd scripts/v3-stats && npm ci && npm run build   # rebuild docs/data/v3-stats.json
 npm run verify-deployment                        # deployed V3 bytecode == contracts/v3 build
+node --test scripts/v3-parity/test/*.test.mjs    # V3 math and network registry, from the repo root
+node scripts/v3-parity/pages.mjs --ref origin/main   # what the wallet is asked to sign, old vs new (sends nothing)
 forge build && forge test                  # contracts
 ```
 
@@ -50,7 +54,10 @@ These are non-negotiable:
 7. Do not change contract addresses.
 8. User-facing brand is "SoneVibe DEX V3" (short nav label "DEX V3"; URL stays `v3.html`) and UI text is in English.
 
-## V3 networks (Base, Soneium, Astar, Polkadot Hub)
+## V3 networks (BNB Chain, Base, Soneium, Astar, Polkadot Hub)
+- One app: anything that differs between networks is a field in `docs/js/v3/chains.js`. `app.js` must not name a network or hold a contract address (`chains.test.mjs` checks it). To add a network: a registry entry, a deployment file, a page with its own `<head>`, and the link in `docs/nav.js`.
+- Addresses are read from the deployment file. The page stays closed when it is missing, has another chainId, or names a wrapped token other than the registry's.
+- A change to swap, mint, increase, remove or collect needs a `pages.mjs` run on all five networks with zero calldata differences, or each difference explained in the PR.
 - Manifests: `docs/deployments/base.json`, `soneium.json`, `astar.json`, `polkadot-hub.json`. Stats files: `docs/data/v3-stats-base.json`, `v3-stats-soneium.json`, `v3-stats-astar.json`, `v3-stats-polkadot-hub.json`, written by the matching `v3-stats-*.yml` workflows. A missing stats file (HTTP 404) or a snapshot with zero pools is left out of home totals. An enabled fee tier need not have a pool. For new positions, check the snapshot block/time before interpreting a missing pool.
 - Analytics hashes: `#v3-base`, `#v3-soneium`, `#v3-astar`, `#v3-polkadot`. The default tab is still BNB V3. All of them use `docs/js/analytics-v3-stats.js`. Keep chain/factory checks and chain-specific pool and app links intact.
 - `docs/landing.js` adds each network's V3 snapshot once to the compact home totals. BNB's live TVL already includes BNB V3. The 7-day cards are V3-only; do not sum APRs or replace missing/stale 24h stats with zero. The detailed home V3 section remains BNB-specific.
@@ -66,14 +73,14 @@ V3:
 - QuoterV2 `0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94`
 - NonfungibleTokenPositionDescriptor `0xBC18B814b5230a2F25f4D4118E21F343510c83D3` (NFTDescriptor library `0xFA86B4BFc333eB7aCCa21E1099f72628076756C3`)
 - WBNB `0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c`
-- Enabled fee tiers: 500, 3000 and 10000.
+- Enabled fee tiers: 10, 50, 500, 3000 and 10000.
 
 V2:
 
 - Factory `0x26b13e7e923e964b0514B3167A90901B49DAe205`
 - Router `0xa393E76bE079cF1ccf684D0f815795Dde248f157`
 
-Full list: [contracts/README.md](contracts/README.md). V3 details and the machine-readable file: [contracts/v3/DEPLOYMENTS.md](contracts/v3/DEPLOYMENTS.md), `docs/deployments/bsc.json`. Keep both in sync with `V3_CONFIG` in `docs/js/v3.js`.
+Full list: [contracts/README.md](contracts/README.md). V3 details and the machine-readable file: [contracts/v3/DEPLOYMENTS.md](contracts/v3/DEPLOYMENTS.md), `docs/deployments/bsc.json`. The V3 page reads its addresses from that JSON file, so keep the two in sync.
 
 ## Licensing
 

@@ -3,22 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 // docs/package.json is not type:module, so the browser module is imported from its text.
 const m = await import("data:text/javascript;base64," + Buffer.from(read("docs/js/v3/math.js")).toString("base64"));
-
-const PAGES = ["v3.js", "v3-base.js", "v3-soneium.js", "v3-astar.js", "v3-polkadot.js"];
-
-// The script a page ships, run without a DOM. It only exposes window.V3_PAGE in that case.
-function loadPage(file) {
-  const context = vm.createContext({ console, setTimeout, clearTimeout, URL });
-  vm.runInContext(read("docs/js/" + file), context, { filename: file });
-  return context.V3_PAGE;
-}
 
 // floor(sqrt(1.0001^tick) * 2^96), computed with 90-digit decimals outside this code base.
 const SQRT_RATIOS = [
@@ -42,8 +32,18 @@ const SQRT_RATIOS = [
 const POSITIONS = [
   { id: 3, tickLower: 72440, tickUpper: 74390, liquidity: 228260919581961852376n, sqrtPrice: 3096476103682055564643011048969n, tick: 73317, amounts: [304947439080396284n, 382903058303074601578n] },
   { id: 6, tickLower: -887270, tickUpper: 887270, liquidity: 21255346463300902n, sqrtPrice: 3722720731863430896310494422n, tick: -61161, amounts: [452363248598680120n, 998732223880921n] },
-  { id: 7, tickLower: -62150, tickUpper: -59910, liquidity: 3426754627918091836n, sqrtPrice: 3722720731863430896310494422n, tick: -61161, amounts: [4420400394481766328n, 7771183945748902n] }
+  { id: 7, tickLower: -62150, tickUpper: -59910, liquidity: 3426754627918091836n, sqrtPrice: 3722720731863430896310494422n, tick: -61161, amounts: [4420400394481766328n, 7771183945748902n] },
+  // DAI/USDT, tick spacing 1, blocks 141150691 to 141150705. #11 to #15 are 0.005%, #16 is 0.001%.
+  { id: 11, tickLower: 4, tickUpper: 14, liquidity: 2348091236619703842077056n, sqrtPrice: 79266984787986523566629867273n, tick: 9, amounts: [492991355036319745040n, 680937028355505327769n] },
+  { id: 12, tickLower: -51, tickUpper: 74, liquidity: 1094381871412864177217n, sqrtPrice: 79266984787986523566629867273n, tick: 9, amounts: [3505538384424849107n, 3323233182066730961n] },
+  { id: 13, tickLower: 4, tickUpper: 14, liquidity: 26442812457030286852530n, sqrtPrice: 79266984787986523566629867273n, tick: 9, amounts: [5551776583830399049n, 7668309414489915134n] },
+  { id: 14, tickLower: 14, tickUpper: 17, liquidity: 182625925772572391809705n, sqrtPrice: 79266984787986523566629867273n, tick: 9, amounts: [27371299370736422876n, 0n] },
+  { id: 15, tickLower: 16, tickUpper: 17, liquidity: 71710975061387192777874n, sqrtPrice: 79266984787986523566629867273n, tick: 9, amounts: [3582412925703776052n, 0n] },
+  { id: 16, tickLower: 10, tickUpper: 17, liquidity: 346379525257615783683995n, sqrtPrice: 79267880839104301324835888319n, tick: 10, amounts: [120724294600196581799n, 421103631560499973n] }
 ];
+
+// Out of range, the position holds one token and the price that counts is the nearest edge.
+const within = (price, a, b) => (price < a ? a : price > b ? b : price);
 
 test("tick to sqrt price matches high-precision values", () => {
   assert.equal(m.getSqrtRatioAtTick(0), 1n << 96n);
@@ -95,10 +95,11 @@ test("liquidity from amounts never needs more than the amounts given", () => {
     const a = m.getSqrtRatioAtTick(p.tickLower);
     const b = m.getSqrtRatioAtTick(p.tickUpper);
     const L = m.liquidityForAmounts(p.sqrtPrice, a, b, p.amounts[0], p.amounts[1]);
+    const at = within(p.sqrtPrice, a, b);
     assert.ok(L <= p.liquidity && L > 0n, "#" + p.id);
     // The pool rounds what it charges up.
-    assert.ok(m.amount0ForLiquidityUp(p.sqrtPrice, b, L) <= p.amounts[0], "#" + p.id + " token0");
-    assert.ok(m.amount1ForLiquidityUp(a, p.sqrtPrice, L) <= p.amounts[1], "#" + p.id + " token1");
+    assert.ok(m.amount0ForLiquidityUp(at, b, L) <= p.amounts[0], "#" + p.id + " token0");
+    assert.ok(m.amount1ForLiquidityUp(a, at, L) <= p.amounts[1], "#" + p.id + " token1");
   }
 });
 
@@ -106,8 +107,9 @@ test("rounded-up amounts are at most a few wei above the rounded-down ones", () 
   for (const p of POSITIONS) {
     const a = m.getSqrtRatioAtTick(p.tickLower);
     const b = m.getSqrtRatioAtTick(p.tickUpper);
-    const d0 = m.amount0ForLiquidityUp(p.sqrtPrice, b, p.liquidity) - p.amounts[0];
-    const d1 = m.amount1ForLiquidityUp(a, p.sqrtPrice, p.liquidity) - p.amounts[1];
+    const at = within(p.sqrtPrice, a, b);
+    const d0 = m.amount0ForLiquidityUp(at, b, p.liquidity) - p.amounts[0];
+    const d1 = m.amount1ForLiquidityUp(a, at, p.liquidity) - p.amounts[1];
     assert.ok(d0 >= 0n && d0 <= 2n && d1 >= 0n && d1 <= 1n, "#" + p.id);
   }
 });
@@ -159,17 +161,4 @@ test("prices near 1 keep the decimals that tell ticks apart", () => {
   assert.equal(m.fmtPrice(1.5), "1.50");
   assert.equal(m.fmtPrice(0.001789), "0.001789");
   assert.equal(m.fmtPrice(Infinity), "∞");
-});
-
-test("every shipped page agrees with the module on core tick math", () => {
-  for (const file of PAGES) {
-    const page = loadPage(file);
-    assert.deepEqual([...page.checkTickMath()], [], file + " self-check");
-    for (const [tick] of SQRT_RATIOS) assert.equal(page.getSqrtRatioAtTick(tick), m.getSqrtRatioAtTick(tick), file + " " + tick);
-    for (const p of POSITIONS) assert.equal(page.getTickAtSqrtRatio(p.sqrtPrice), p.tick, file + " #" + p.id);
-    for (const [min, max, spacing] of [["1", "2", 60], ["0.5", "3", 10], ["1400", "1600", 200]]) {
-      const got = page.roundTicks(min, max, spacing, 18, 18);
-      assert.deepEqual({ ...got }, m.roundTicks(min, max, spacing, 18, 18), file + " " + min + "-" + max);
-    }
-  }
 });

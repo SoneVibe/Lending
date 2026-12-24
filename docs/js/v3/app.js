@@ -1,30 +1,34 @@
-/* SoneVibe DEX V3 on Astar (chain id 592, 0x250).
-   Loaded only by v3-astar.html. The BNB Chain page stays in docs/js/v3.js and is not loaded here.
-   Addresses come from deployments/astar.json at runtime. Empty or missing contract addresses,
-   or status "pre-deploy", keep actions off: no RPC calls, no stats fetch, and no TVL, volume, or APR.
-   Native ASTR sent to SwapRouter or NonfungiblePositionManager always goes out as
-   exact amount + 1 gwei inside multicall([action, refundETH]) so no dust stays on the contract.
-   WETH9 must be canonical WASTR. The old ArthSwap WASTR is never accepted.
-   No private keys. Same ethers build as v3.html. */
+/* SoneVibe DEX V3: the app behind v3.html, v3-base.html, v3-soneium.html, v3-astar.html and v3-polkadot.html.
+   <body data-chain="..."> picks the entry in chains.js. Nothing below may name a network.
+
+   Contract addresses come from the network's deployments/*.json. Missing or rejected addresses keep
+   every action off and make no RPC call and no stats fetch.
+   Every ERC-20 approval is an exact amount. Native value always travels with refundETH() in the same
+   multicall. No private keys. */
+import { CHAINS } from "./chains.js";
+import {
+  MIN_TICK, MAX_TICK, MIN_SQRT_RATIO, MAX_SQRT_RATIO,
+  getSqrtRatioAtTick, getTickAtSqrtRatio, sqrtPriceFromHuman, preferLabeledTick, usableTicks, roundTicks,
+  alignTick, clampRange, formatSig, formatPriceInput, priceFloat, tickFloat, isqrt,
+  fmtFloat, fmtPrice, amount0ForLiquidityUp, amount1ForLiquidityUp, ceilSig,
+  getLiquidityForAmount0, getLiquidityForAmount1, liquidityForAmounts, amountsForLiquidity, applySlippage
+} from "./math.js";
+
 (function () {
   "use strict";
 
-  // ===========================================================================
-  // CONTRACT ADDRESSES
-  // Paste the deployed Uniswap v3-core 1.0.0 / v3-periphery addresses.
-  // Leave every address as "" until then. Do not guess.
-  // An empty address keeps the page in the "Deployment unavailable" state
-  // and turns contract actions off.
-  // ===========================================================================
+  const CHAIN = CHAINS[document.body.dataset.chain];
+  if (!CHAIN) throw new Error("Unknown network: set data-chain on <body>.");
+
+  // Addresses are filled from the deployment manifest. Do not write them here.
   const V3_CONFIG = {
-    chainId: 592,
-    chainName: "Astar",
-    nativeSymbol: "ASTR",
-    explorer: "https://astar.blockscout.com",
-    rpcUrls: ["https://evm.astar.network"],
+    chainId: CHAIN.chainId,
+    chainName: CHAIN.walletName || CHAIN.name,
+    nativeSymbol: CHAIN.native.symbol,
+    explorer: CHAIN.explorer,
+    rpcUrls: CHAIN.rpcUrls,
     deadlineSeconds: 20 * 60,
     defaultSlippagePercent: 0.5,
-    // Filled from deployments/astar.json. Empty until that file publishes the contracts.
     UniswapV3Factory: "",
     NonfungiblePositionManager: "",
     SwapRouter: "",
@@ -45,48 +49,20 @@
 
   // Probe these tiers plus any in the deployment manifest. Only the factory
   // can enable a tier; manifest tick spacings are never used to build a mint.
-  const FEE_CANDIDATES = [50, 100, 500, 2500, 3000, 10000];
-
+  const FEE_CANDIDATES = CHAIN.feeCandidates;
   // Quote-currency preference for the human price direction.
-  // Stablecoins are the best quote ("USDC per 1 ASTR"), then major assets.
   const STABLE_SYMBOLS = ["USDT", "USDC", "USDC.E", "BUSD", "SVUSD", "USD1", "FDUSD", "DAI", "TUSD", "USDD", "USD₮0"];
-  const MAJOR_SYMBOLS = ["WASTR", "ASTR", "WETH", "DOT"];
-  // Canonical wrapped ASTR. Never the old ArthSwap WASTR.
-  const CANONICAL_WASTR = "0x37795FdD8C165CaB4D6c05771D564d80439CD093";
-  const REJECTED_WASTR = "0xAeaaf0e2c81Af264101B9129C00F4440cCF0F720";
-  // Stables are matched by address and decimals against deployments/astar.json. Never by symbol.
-  // Two tokens share the symbol USDT, and two share USDC. cBridge and Polkadot Asset Hub XC-20 are different contracts.
-  const QUOTE_USDC = "0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98"; // USD Coin (cBridge)
-  const XC20_USDC = "0xffFFFfff000000000000000000000001000007C1"; // USD Coin (Polkadot Asset Hub XC-20)
-  const CBRIDGE_USDT = "0x3795C36e7D12A8c252A20C5a7B455f7c57b60283"; // Tether USD (cBridge)
-  const XC20_USDT = "0xfFFfffFF000000000000000000000001000007C0"; // Tether USD (Polkadot Asset Hub XC-20)
-  // cBridge WETH. symbol() WETH, name() Wrapped Ether, decimals() 18 on https://evm.astar.network.
-  const CBRIDGE_WETH = "0x81ECac0D6Be0550A00FF064a4f9dd2400585FE9c";
-  // Official Astar XC-20 for Polkadot. Asset id 2^128 - 1, verified on https://evm.astar.network.
-  const XC20_DOT = "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF"; // Polkadot (XC-20)
-  const KNOWN_STABLES = [
-    { address: QUOTE_USDC, decimals: 6 },
-    { address: XC20_USDC, decimals: 6 },
-    { address: CBRIDGE_USDT, decimals: 6 },
-    { address: XC20_USDT, decimals: 6 }
-  ];
-  // Reference pool for the overview price card. The pool address itself is read from the factory.
-  const REFERENCE_PAIR = {
-    tokenA: QUOTE_USDC,
-    decimalsA: 6,
-    tokenB: CANONICAL_WASTR,
-    decimalsB: 18
-  };
-  // ASTR kept back by Max so the transaction can still pay gas.
-  const GAS_RESERVE_WEI = 200000000000000n; // 0.0002 ASTR
-  // Astar native-value buffer. msg.value is the exact ASTR amount plus 1 gwei.
-  const NATIVE_VALUE_BUFFER = 1000000000n;
+  const MAJOR_SYMBOLS = CHAIN.majorSymbols;
+  const RESERVED_SYMBOLS = CHAIN.reservedSymbols || [];
+  // Native amount kept back by Max so the transaction can still pay gas.
+  const GAS_RESERVE_WEI = CHAIN.gasReserve;
+  // Added to msg.value where the network needs it. refundETH() returns the unused part in the same multicall.
+  const NATIVE_VALUE_BUFFER = CHAIN.nativeBuffer;
   const IMPACT_WARN_PPM = 30000n; // 3%
   const IMPACT_DANGER_PPM = 100000n; // 10%
   const TVL_CACHE_MS = 30000;
   const USD_CACHE_MS = 60000;
-  // Stablecoins counted as ≈ $1, matched by address only (a token named "USDT" is not enough).
-  // Filled from deployments/astar.json by normalized address, never by symbol.
+  // Stablecoins counted as about $1. Matched by address and decimals, never by symbol.
   let STABLE_ADDRESSES = [];
 
   // Multicall3 (same bytecode on every chain). Used only for read batching, and only after its
@@ -94,22 +70,15 @@
   const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11";
   const MULTICALL3_CODEHASH = "0xd5c15df687b16f2ff992fc8d767b4216323184a2bbc6ee2f9c398c318e770891";
   const MC3_ABI = ["function aggregate3((address target, bool allowFailure, bytes callData)[] calls) payable returns ((bool success, bytes returnData)[] returnData)"];
-  // Intermediate tokens tried for two-hop routes. Filled from the manifest by address.
+  // Intermediate tokens tried for two-hop routes, matched by address.
   let ROUTE_BASES = [];
   const QUOTE_REFRESH_MS = 12000;
-  // Separate from the BNB Chain page so imported tokens and history are not shared.
-  const SETTINGS_KEY = "V3_ASTAR_SETTINGS";
-  const IMPORTED_KEY = "V3_ASTAR_IMPORTED_TOKENS";
-  const RECENT_KEY = "V3_ASTAR_RECENT_TX";
-
-  const KIND_KEY = "V3_ASTAR_WALLET_KIND";
-  const MIN_TICK = -887272;
-  const MAX_TICK = 887272;
-  const MIN_SQRT_RATIO = 4295128739n;
-  const MAX_SQRT_RATIO = 1461446703485210103287273052203988822378723970342n;
-  const Q96 = 1n << 96n;
+  // One prefix per network, so settings, imported tokens and history are never shared.
+  const SETTINGS_KEY = CHAIN.storage + "_SETTINGS";
+  const IMPORTED_KEY = CHAIN.storage + "_IMPORTED_TOKENS";
+  const RECENT_KEY = CHAIN.storage + "_RECENT_TX";
+  const KIND_KEY = CHAIN.storage + "_WALLET_KIND";
   const MAX_UINT128 = (1n << 128n) - 1n;
-  const MAX_UINT256 = (1n << 256n) - 1n;
 
   const FACTORY_ABI = [
     "function owner() view returns (address)",
@@ -169,12 +138,37 @@
     "function withdraw(uint256 amount)"
   ];
 
+  function requirePositiveValue(value, label) {
+    if (typeof value !== "bigint" || value <= 0n) {
+      throw new Error(label + " requires a value greater than zero.");
+    }
+    return value;
+  }
+
+  // Wrapped tokens are only called through deposit() and withdraw(uint256), never by a plain transfer.
+  async function wrapNative(contract, value) {
+    return contract.deposit({ value: requirePositiveValue(value, CHAIN.wrapped.symbol + " deposit") });
+  }
+
+  async function unwrapNative(contract, amount) {
+    return contract.withdraw(requirePositiveValue(amount, CHAIN.wrapped.symbol + " withdraw"));
+  }
+
+  function assertNativeBundle(calls, value, iface) {
+    if (value === 0n) return;
+    requirePositiveValue(value, "Native " + CHAIN.native.symbol);
+    const refund = iface.encodeFunctionData("refundETH", []);
+    if (!Array.isArray(calls) || calls.indexOf(refund) === -1) {
+      throw new Error("Native " + CHAIN.native.symbol + " must be bundled with refundETH in the same multicall.");
+    }
+  }
+
   const NATIVE = {
     native: true,
-    symbol: "ASTR",
-    name: "Astar",
+    symbol: CHAIN.native.symbol,
+    name: CHAIN.native.name,
     decimals: 18,
-    logoURI: "icons/wastr.svg"
+    logoURI: CHAIN.native.logoURI
   };
 
   const announced = [];
@@ -271,9 +265,10 @@
     return exact > 0n ? exact + NATIVE_VALUE_BUFFER : 0n;
   }
 
-  // Exact native amount, plus the 1 gwei refund buffer, plus gas held back from Max.
+  // With a buffer, the wallet must also cover the buffer and the gas reserve. Without one, the exact amount.
   function nativeWalletNeed(exact) {
-    return exact > 0n ? exact + NATIVE_VALUE_BUFFER + GAS_RESERVE_WEI : 0n;
+    if (exact <= 0n) return 0n;
+    return NATIVE_VALUE_BUFFER > 0n ? exact + NATIVE_VALUE_BUFFER + GAS_RESERVE_WEI : exact;
   }
 
   function nativeBalanceShort(balance, exact) {
@@ -288,12 +283,12 @@
 
   function closedMessage() {
     if (state.closedReason === "pre-deploy") {
-      return "Astar V3 contracts are not published. Actions are disabled. No on-chain data is loaded.";
+      return CHAIN.name + " V3 contracts are not published. Actions are disabled. No on-chain data is loaded.";
     }
     if (state.closedReason === "weth") {
-      return "Astar deployment was rejected. Wrapped native must be canonical WASTR. Actions are disabled. No on-chain data is loaded.";
+      return CHAIN.name + " deployment was rejected. Wrapped native must be canonical " + CHAIN.wrapped.symbol + ". Actions are disabled. No on-chain data is loaded.";
     }
-    return "Astar deployment configuration unavailable. Actions are disabled.";
+    return CHAIN.name + " deployment configuration unavailable. Actions are disabled.";
   }
 
   function contractsReady() {
@@ -334,7 +329,7 @@
       link.href = V3_CONFIG.explorer + "/tx/" + hash;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.textContent = "View on Blockscout ↗";
+      link.textContent = "View on " + CHAIN.explorerName + " ↗";
       body.appendChild(link);
     }
     const close = document.createElement("button");
@@ -391,220 +386,46 @@
     return String(msg).replace(/^execution reverted:?\s*/i, "").slice(0, 280);
   }
 
-  // ---------------------------------------------------------------------------
-  // Tick math. Port of Uniswap v3-core 1.0.0 TickMath, plus amount helpers
-  // from v3-periphery LiquidityAmounts. Integer only, so the ticks we send
-  // match the contracts.
-  // ---------------------------------------------------------------------------
-  function getSqrtRatioAtTick(tick) {
-    const absTick = tick < 0 ? -tick : tick;
-    if (absTick > MAX_TICK) throw new Error("Tick is outside the V3 range.");
-    let ratio = (absTick & 0x1) !== 0
-      ? 0xfffcb933bd6fad37aa2d162d1a594001n
-      : 0x100000000000000000000000000000000n;
-    if (absTick & 0x2) ratio = (ratio * 0xfff97272373d413259a46990580e213an) >> 128n;
-    if (absTick & 0x4) ratio = (ratio * 0xfff2e50f5f656932ef12357cf3c7fdccn) >> 128n;
-    if (absTick & 0x8) ratio = (ratio * 0xffe5caca7e10e4e61c3624eaa0941cd0n) >> 128n;
-    if (absTick & 0x10) ratio = (ratio * 0xffcb9843d60f6159c9db58835c926644n) >> 128n;
-    if (absTick & 0x20) ratio = (ratio * 0xff973b41fa98c081472e6896dfb254c0n) >> 128n;
-    if (absTick & 0x40) ratio = (ratio * 0xff2ea16466c96a3843ec78b326b52861n) >> 128n;
-    if (absTick & 0x80) ratio = (ratio * 0xfe5dee046a99a2a811c461f1969c3053n) >> 128n;
-    if (absTick & 0x100) ratio = (ratio * 0xfcbe86c7900a88aedcffc83b479aa3a4n) >> 128n;
-    if (absTick & 0x200) ratio = (ratio * 0xf987a7253ac413176f2b074cf7815e54n) >> 128n;
-    if (absTick & 0x400) ratio = (ratio * 0xf3392b0822b70005940c7a398e4b70f3n) >> 128n;
-    if (absTick & 0x800) ratio = (ratio * 0xe7159475a2c29b7443b29c7fa6e889d9n) >> 128n;
-    if (absTick & 0x1000) ratio = (ratio * 0xd097f3bdfd2022b8845ad8f792aa5825n) >> 128n;
-    if (absTick & 0x2000) ratio = (ratio * 0xa9f746462d870fdf8a65dc1f90e061e5n) >> 128n;
-    if (absTick & 0x4000) ratio = (ratio * 0x70d869a156d2a1b890bb3df62baf32f7n) >> 128n;
-    if (absTick & 0x8000) ratio = (ratio * 0x31be135f97d08fd981231505542fcfa6n) >> 128n;
-    if (absTick & 0x10000) ratio = (ratio * 0x9aa508b5b7a84e1c677de54f3e99bc9n) >> 128n;
-    if (absTick & 0x20000) ratio = (ratio * 0x5d6af8dedb81196699c329225ee604n) >> 128n;
-    if (absTick & 0x40000) ratio = (ratio * 0x2216e584f5fa1ea926041bedfe98n) >> 128n;
-    if (absTick & 0x80000) ratio = (ratio * 0x48a170391f7dc42444e8fa2n) >> 128n;
-    if (tick > 0) ratio = MAX_UINT256 / ratio;
-    const remainder = ratio % (1n << 32n);
-    return (ratio >> 32n) + (remainder === 0n ? 0n : 1n);
+  function hasTokenHint(token) {
+    return !!(CHAIN.tokenHint && token && !token.native
+      && normalizeAddress(token.address) === normalizeAddress(CHAIN.tokenHint.address));
   }
 
-  function floorLog2(value) {
-    if (value <= 0n) throw new Error("Cannot take log of 0.");
-    let n = value;
-    let acc = 0n;
-    for (const shift of [256n, 128n, 64n, 32n, 16n, 8n, 4n, 2n, 1n]) {
-      if (n >= (1n << shift)) {
-        n >>= shift;
-        acc += shift;
-      }
-    }
-    return acc;
+  function includesHintedToken(tokens) {
+    return (tokens || []).some(hasTokenHint);
   }
 
-  function getTickAtSqrtRatio(sqrtPriceX96) {
-    if (sqrtPriceX96 < MIN_SQRT_RATIO || sqrtPriceX96 >= MAX_SQRT_RATIO) {
-      throw new Error("Price is outside the V3 range.");
-    }
-    const ratio = sqrtPriceX96 << 32n;
-    const msb = floorLog2(ratio);
-    let r = msb >= 128n ? ratio >> (msb - 127n) : ratio << (127n - msb);
-    let log2 = (msb - 128n) << 64n;
-    for (let i = 0; i < 14; i++) {
-      r = (r * r) >> 127n;
-      const f = r >> 128n;
-      log2 = log2 | (f << BigInt(63 - i));
-      if (i < 13) r = r >> f;
-    }
-    const logSqrt = log2 * 255738958999603826347141n;
-    const tickLow = Number((logSqrt - 3402992956809132418596140100660247210n) >> 128n);
-    const tickHi = Number((logSqrt + 291339464771989622907027621153398088495n) >> 128n);
-    if (tickLow === tickHi) return tickLow;
-    return getSqrtRatioAtTick(tickHi) <= sqrtPriceX96 ? tickHi : tickLow;
+  // explain(), plus the token's own rule when a revert is opaque or points at a minimum balance.
+  function explainFor(error, tokens, base) {
+    const text = base == null ? explain(error) : base;
+    if (!includesHintedToken(tokens)) return text;
+    const raw = [error && error.shortMessage, error && error.reason, error && error.message, error && error.data].filter(Boolean).join(" ");
+    const specific = /existential|below\s*minimum|minimum balance|min(?:imum)? balance|TokenBelowMinimum|BelowMinimum|FundsUnavailable/i.test(raw);
+    const opaque = /execution reverted|unknown custom error|call exception|transaction reverted/i.test(raw)
+      && !/slippage|deadline|STF|allowance|price moved|cancelled|canceled|rejected/i.test(raw);
+    if ((!specific && !opaque) || String(text).includes(CHAIN.tokenHint.text)) return text;
+    return text + " " + CHAIN.tokenHint.text;
   }
 
-  function isqrt(value) {
-    if (value < 0n) throw new Error("Square root of a negative number.");
-    if (value < 2n) return value;
-    let x = value;
-    let y = (x + 1n) / 2n;
-    while (y < x) {
-      x = y;
-      y = (x + value / x) / 2n;
-    }
-    return x;
-  }
-
-  function parsePositiveDecimal(text) {
-    const raw = String(text == null ? "" : text).trim().replace(",", ".");
-    if (!/^\d+(\.\d+)?$/.test(raw)) return null;
-    const [whole, frac = ""] = raw.split(".");
-    if (frac.length > 36) return null;
-    const digits = (whole + frac).replace(/^0+/, "") || "0";
-    const num = BigInt(digits);
-    if (num === 0n) return null;
-    const den = 10n ** BigInt(frac.length);
-    return { num, den };
-  }
-
-  // `text` is token1 per token0, or token0 per token1 when `invert` is true.
-  function sqrtPriceFromHuman(text, decimals0, decimals1, invert) {
-    const parsed = parsePositiveDecimal(text);
-    if (!parsed) throw new Error("Enter a price greater than 0.");
-    const exp = decimals1 - decimals0;
-    let num = invert ? parsed.den : parsed.num;
-    let den = invert ? parsed.num : parsed.den;
-    if (exp >= 0) num *= 10n ** BigInt(exp);
-    else den *= 10n ** BigInt(-exp);
-    const target = num << 192n;
-    let root = isqrt(target / den);
-    while ((root + 1n) * (root + 1n) * den <= target) root += 1n;
-    while (root > 0n && root * root * den > target) root -= 1n;
-    return root;
-  }
-
-  function usableTicks(spacing) {
-    const min = Math.ceil(MIN_TICK / spacing) * spacing;
-    const max = Math.floor(MAX_TICK / spacing) * spacing;
-    return { min, max };
-  }
-
-  function roundTicks(minText, maxText, spacing, decimals0, decimals1) {
-    if (!spacing || spacing <= 0) throw new Error("This fee tier has no tick spacing.");
-    const sqrtMin = sqrtPriceFromHuman(minText, decimals0, decimals1);
-    const sqrtMax = sqrtPriceFromHuman(maxText, decimals0, decimals1);
-    let lower = getTickAtSqrtRatio(sqrtMin);
-    let upper = getTickAtSqrtRatio(sqrtMax);
-    lower = Math.floor(lower / spacing) * spacing;
-    upper = Math.ceil(upper / spacing) * spacing;
-    const bounds = usableTicks(spacing);
-    if (lower < bounds.min) lower = bounds.min;
-    if (upper > bounds.max) upper = bounds.max;
-    if (upper <= lower) throw new Error("Price range is too narrow for this fee tier.");
-    return { tickLower: lower, tickUpper: upper };
-  }
-
-  function formatRatio(num, den, places) {
-    if (den === 0n) return "—";
-    if (num === 0n) return "0";
-    let digits = places;
-    while (digits <= 18) {
-      const scale = 10n ** BigInt(digits);
-      const scaled = (num * scale) / den;
-      if (scaled !== 0n) {
-        const whole = scaled / scale;
-        const frac = (scaled % scale).toString().padStart(digits, "0").replace(/0+$/, "");
-        return frac ? whole.toString() + "." + frac : whole.toString();
-      }
-      digits += 4;
-    }
-    return "< 0.000000000000000001";
-  }
-
-  // Human price as an exact ratio: token1 per token0, or token0 per token1 when inverted.
-  function priceRatio(sqrtPrice, decimals0, decimals1, invert) {
-    const exp = decimals0 - decimals1;
-    let num = sqrtPrice * sqrtPrice;
-    let den = 1n << 192n;
-    if (exp >= 0) num *= 10n ** BigInt(exp);
-    else den *= 10n ** BigInt(-exp);
-    return invert ? { num: den, den: num } : { num, den };
-  }
-
-  // Rounds a positive ratio to `sig` significant digits for display.
-  function formatSig(num, den, sig) {
-    if (den === 0n || num === 0n) return "0";
-    const digits = sig || 6;
-    let shift = 0;
-    let whole = num / den;
-    if (whole > 0n) {
-      shift = whole.toString().length - digits;
-    } else {
-      let probe = num * 10n;
-      let zeros = 0;
-      while (probe / den === 0n && zeros < 60) { probe *= 10n; zeros += 1; }
-      shift = -(zeros + digits);
-    }
-    let scaled;
-    if (shift >= 0) {
-      scaled = (num + (den * (10n ** BigInt(shift))) / 2n) / (den * (10n ** BigInt(shift)));
-      return (scaled * (10n ** BigInt(shift))).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    }
-    const scale = 10n ** BigInt(-shift);
-    scaled = (num * scale + den / 2n) / den;
-    let text = scaled.toString().padStart(-shift + 1, "0");
-    const intPart = text.slice(0, text.length + shift) || "0";
-    const frac = text.slice(text.length + shift).replace(/0+$/, "");
-    const intText = intPart.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    return frac ? intText + "." + frac : intText;
-  }
-
-  function formatPrice(sqrtPrice, decimals0, decimals1, invert) {
-    const r = priceRatio(sqrtPrice, decimals0, decimals1, invert);
-    return formatSig(r.num, r.den, 6);
-  }
-
-  // Plain number text (no thousands separators) suitable for an input field.
-  function formatPriceInput(sqrtPrice, decimals0, decimals1, invert) {
-    return formatPrice(sqrtPrice, decimals0, decimals1, invert).replace(/,/g, "");
-  }
-
-  function formatHumanPrice(tick, decimals0, decimals1, invert) {
-    return formatPrice(getSqrtRatioAtTick(tick), decimals0, decimals1, invert);
-  }
-
-  function priceFloat(sqrtPrice, decimals0, decimals1, invert) {
-    const s = Number(sqrtPrice) / 2 ** 96;
-    const p = s * s * 10 ** (decimals0 - decimals1);
-    return invert ? 1 / p : p;
-  }
-
-  function tickFloat(sqrtPrice) {
-    return 2 * Math.log(Number(sqrtPrice) / 2 ** 96) / Math.log(1.0001);
+  function syncTokenHints() {
+    const swap = $("tokenHintSwap");
+    const mint = $("tokenHintMint");
+    if (swap) swap.hidden = !includesHintedToken([state.tokenIn, state.tokenOut]);
+    if (mint) mint.hidden = !includesHintedToken([state.mintA, state.mintB]);
   }
 
   function quotePriority(token) {
-    const symbol = String((token && token.symbol) || "").toUpperCase();
+    if (!token) return 0;
+    if (CHAIN.quoteByAddress) {
+      if (token.native) return 1;
+      const addr = normalizeAddress(token.address);
+      if (!addr) return 0;
+      if (addr === normalizeAddress(CHAIN.wrapped.address)) return 1;
+      return CHAIN.stables.some((spec) => normalizeAddress(spec.address) === addr) ? 2 : 0;
+    }
+    const symbol = String(token.symbol || "").toUpperCase();
     if (STABLE_SYMBOLS.includes(symbol)) return 2;
-    if (MAJOR_SYMBOLS.includes(symbol)) return 1;
-    return 0;
+    return MAJOR_SYMBOLS.includes(symbol) ? 1 : 0;
   }
 
   // True when the intuitive display is token0 per token1 (e.g. USDT is token0 of USDT/WETH).
@@ -615,28 +436,6 @@
   // Display units for a price: "QUOTE per BASE".
   function priceUnit(meta0, meta1, invert) {
     return invert ? meta0.symbol + " per " + meta1.symbol : meta1.symbol + " per " + meta0.symbol;
-  }
-
-  function divUp(a, b) {
-    return (a + b - 1n) / b;
-  }
-
-  function amount0ForLiquidityUp(sqrtA, sqrtB, liquidity) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    return divUp(divUp((liquidity << 96n) * (sqrtB - sqrtA), sqrtB), sqrtA);
-  }
-
-  function amount1ForLiquidityUp(sqrtA, sqrtB, liquidity) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    return divUp(liquidity * (sqrtB - sqrtA), Q96);
-  }
-
-  // Rounds an integer amount up to `sig` significant digits (keeps linked inputs readable).
-  function ceilSig(amount, sig) {
-    const len = amount.toString().length;
-    if (len <= sig) return amount;
-    const factor = 10n ** BigInt(len - sig);
-    return divUp(amount, factor) * factor;
   }
 
   // Plain decimal string truncated (never rounded up) to about 8 significant digits.
@@ -672,58 +471,10 @@
     return amount == null ? "" : "Exact: " + trimUnits(amount, decimals);
   }
 
-  // ERC-20 WETH and native ETH have different balance and approval paths.
+  // The gas token by its own symbol. Networks with wrappedReadsAsNative show the wrapped token the same way.
   function displaySymbol(meta) {
     if (!meta) return "";
-    return meta.native ? "ASTR" : meta.symbol;
-  }
-
-  function mulDiv(a, b, denominator) {
-    return (a * b) / denominator;
-  }
-
-  function getAmount0ForLiquidity(sqrtA, sqrtB, liquidity) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    return mulDiv(liquidity << 96n, sqrtB - sqrtA, sqrtB) / sqrtA;
-  }
-
-  function getAmount1ForLiquidity(sqrtA, sqrtB, liquidity) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    return mulDiv(liquidity, sqrtB - sqrtA, Q96);
-  }
-
-  function getLiquidityForAmount0(sqrtA, sqrtB, amount0) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    const intermediate = mulDiv(sqrtA, sqrtB, Q96);
-    return mulDiv(amount0, intermediate, sqrtB - sqrtA);
-  }
-
-  function getLiquidityForAmount1(sqrtA, sqrtB, amount1) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    return mulDiv(amount1, Q96, sqrtB - sqrtA);
-  }
-
-  function liquidityForAmounts(sqrtPrice, sqrtA, sqrtB, amount0, amount1) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    if (sqrtPrice <= sqrtA) return getLiquidityForAmount0(sqrtA, sqrtB, amount0);
-    if (sqrtPrice >= sqrtB) return getLiquidityForAmount1(sqrtA, sqrtB, amount1);
-    const from0 = getLiquidityForAmount0(sqrtPrice, sqrtB, amount0);
-    const from1 = getLiquidityForAmount1(sqrtA, sqrtPrice, amount1);
-    return from0 < from1 ? from0 : from1;
-  }
-
-  function amountsForLiquidity(sqrtPrice, sqrtA, sqrtB, liquidity) {
-    if (sqrtA > sqrtB) { const swap = sqrtA; sqrtA = sqrtB; sqrtB = swap; }
-    if (sqrtPrice <= sqrtA) return [getAmount0ForLiquidity(sqrtA, sqrtB, liquidity), 0n];
-    if (sqrtPrice >= sqrtB) return [0n, getAmount1ForLiquidity(sqrtA, sqrtB, liquidity)];
-    return [
-      getAmount0ForLiquidity(sqrtPrice, sqrtB, liquidity),
-      getAmount1ForLiquidity(sqrtA, sqrtPrice, liquidity)
-    ];
-  }
-
-  function applySlippage(amount, bps) {
-    return amount * (10000n - bps) / 10000n;
+    return meta.native || (CHAIN.wrappedReadsAsNative && isWethAddress(meta.address)) ? CHAIN.native.symbol : meta.symbol;
   }
 
   function checkTickMath() {
@@ -749,6 +500,27 @@
       expect("range lower", range.tickLower === 0 && range.tickLower % 60 === 0);
       expect("range upper", range.tickUpper === 6960 && range.tickUpper % 60 === 0);
       expect("range order", range.tickLower < range.tickUpper);
+      const narrow = roundTicks("1.0004", "1.0014", 1, 18, 18);
+      expect("narrow lower", narrow.tickLower === 4);
+      expect("narrow upper", narrow.tickUpper === 14);
+      expect("narrow order", narrow.tickLower < narrow.tickUpper && narrow.tickLower % 1 === 0 && narrow.tickUpper % 1 === 0);
+      [0, 1, 4, 10, 14, 60, 6931, -4].forEach((tick) => {
+        [false, true].forEach((invert) => {
+          const text = formatPriceInput(getSqrtRatioAtTick(tick), 18, 18, invert);
+          const sqrt = sqrtPriceFromHuman(text, 18, 18, invert);
+          const parsed = preferLabeledTick(getTickAtSqrtRatio(sqrt), text, 18, 18, invert);
+          expect("label " + tick + (invert ? " inv" : ""), parsed === tick);
+        });
+      });
+      expect("typed 2", preferLabeledTick(getTickAtSqrtRatio(sqrtPriceFromHuman("2", 18, 18, false)), "2", 18, 18, false) === 6931);
+      expect("show 1.0004", fmtPrice(priceFloat(getSqrtRatioAtTick(4), 18, 18, false)) === "1.0004");
+      expect("show 1.0014", fmtPrice(priceFloat(getSqrtRatioAtTick(14), 18, 18, false)) === "1.0014");
+      expect("show 2.00", fmtPrice(priceFloat(getSqrtRatioAtTick(6931), 18, 18, false)) === "2.00");
+      expect("show 600", fmtPrice(600) === (600).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      expect("show 1.50", fmtPrice(1.5) === "1.50");
+      expect("fee 10 label", feeLabel(10) === "0.001%");
+      expect("fee 50 label", feeLabel(50) === "0.005%");
+      expect("fee 500 label", feeLabel(500) === "0.05%");
     } catch (error) {
       errors.push(error.message || "tick math threw");
     }
@@ -835,7 +607,7 @@
       try {
         const provider = new ethers.JsonRpcProvider(url, V3_CONFIG.chainId, { staticNetwork: true });
         const hex = await withTimeout(provider.send("eth_chainId", []), RPC_TIMEOUT_MS, "RPC timed out.");
-        if (parseInt(hex, 16) !== V3_CONFIG.chainId) throw new Error("RPC is not Astar.");
+        if (parseInt(hex, 16) !== V3_CONFIG.chainId) throw new Error("RPC is not " + CHAIN.name + ".");
         await withTimeout(provider.getBlockNumber(), RPC_TIMEOUT_MS, "RPC timed out.");
         state.rpc = provider;
         return;
@@ -858,26 +630,26 @@
     }
     if (!state.rpc) {
       state.verifyingContracts = false;
-      state.verifyError = "Could not reach a Astar RPC to verify the deployed contracts.";
+      state.verifyError = "Could not reach an RPC for " + CHAIN.name + " to verify the deployed contracts.";
       return false;
     }
     try {
       const codes = await withTimeout(
         Promise.all(ADDRESS_KEYS.map((key) => state.rpc.getCode(V3_CONFIG[key]))),
         RPC_TIMEOUT_MS,
-        "Timed out while verifying contract bytecode on Astar."
+        "Timed out while verifying contract bytecode on " + CHAIN.name + "."
       );
       for (let i = 0; i < ADDRESS_KEYS.length; i++) {
         const code = codes[i];
         if (!code || code === "0x" || code.length <= 2) {
-          state.verifyError = ADDRESS_KEYS[i] + " has no contract code at " + V3_CONFIG[ADDRESS_KEYS[i]] + " on Astar.";
+          state.verifyError = ADDRESS_KEYS[i] + " has no contract code at " + V3_CONFIG[ADDRESS_KEYS[i]] + " on " + CHAIN.name + ".";
           return false;
         }
       }
       const owner = await withTimeout(
         factory().owner(),
         RPC_TIMEOUT_MS,
-        "Timed out while reading factory.owner() on Astar."
+        "Timed out while reading factory.owner() on " + CHAIN.name + "."
       );
       if (!isSet(owner)) {
         state.verifyError = "UniswapV3Factory.owner() returned an invalid address.";
@@ -896,12 +668,12 @@
     }
   }
 
-  // factory() must match this deployment. WETH9() must be canonical WASTR on all three contracts.
+  // factory() must match this deployment, and WETH9() must be CHAIN.wrapped, on all three contracts.
   async function verifyPeripheryBindings() {
     const expectedFactory = ethers.getAddress(V3_CONFIG.UniswapV3Factory);
-    const expectedWeth = ethers.getAddress(CANONICAL_WASTR);
+    const expectedWeth = ethers.getAddress(CHAIN.wrapped.address);
     if (!isSet(V3_CONFIG.WETH9) || ethers.getAddress(V3_CONFIG.WETH9) !== expectedWeth) {
-      state.verifyError = "Deployment WETH9 is not canonical WASTR.";
+      state.verifyError = "Deployment WETH9 is not canonical " + CHAIN.wrapped.symbol + ".";
       return false;
     }
     const jobs = [];
@@ -913,13 +685,13 @@
     const results = await withTimeout(
       Promise.all(jobs.map((job) => job.call)),
       RPC_TIMEOUT_MS,
-      "Timed out while reading factory() and WETH9() on Astar."
+      "Timed out while reading factory() and WETH9() on " + CHAIN.name + "."
     );
     for (let i = 0; i < jobs.length; i++) {
       const got = results[i];
       if (!isSet(got) || ethers.getAddress(got) !== jobs[i].expected) {
         state.verifyError = jobs[i].key + "." + jobs[i].fn + "() does not match "
-          + (jobs[i].fn === "WETH9" ? "canonical WASTR." : "the deployment factory.");
+          + (jobs[i].fn === "WETH9" ? "canonical " + CHAIN.wrapped.symbol + "." : "the deployment factory.");
         return false;
       }
     }
@@ -1004,7 +776,7 @@
     const here = window.location.href.split("#")[0];
     return {
       metamask: "https://metamask.app.link/dapp/" + here.replace(/^https?:\/\//, ""),
-      trust: "https://link.trustwallet.com/open_url?coin_id=592&url=" + encodeURIComponent(here)
+      trust: "https://link.trustwallet.com/open_url?coin_id=" + (CHAIN.trustCoinId || CHAIN.chainId) + "&url=" + encodeURIComponent(here)
     };
   }
 
@@ -1166,7 +938,7 @@
     }
   }
 
-  async function switchToAstar() {
+  async function switchChain() {
     if (!state.eth) {
       openWallet();
       return;
@@ -1185,7 +957,7 @@
           params: [{
             chainId: hex,
             chainName: V3_CONFIG.chainName,
-            nativeCurrency: { name: "Astar", symbol: "ASTR", decimals: 18 },
+            nativeCurrency: { name: CHAIN.native.name, symbol: CHAIN.native.symbol, decimals: 18 },
             rpcUrls: V3_CONFIG.rpcUrls,
             blockExplorerUrls: [V3_CONFIG.explorer]
           }]
@@ -1207,11 +979,11 @@
     state.chainId = await walletChainId();
     renderBanners();
     if (state.chainId === V3_CONFIG.chainId) return;
-    await switchToAstar();
+    await switchChain();
     state.chainId = await walletChainId();
     renderBanners();
     if (state.chainId !== V3_CONFIG.chainId) {
-      throw new Error("Wrong network. Switch to Astar (chain id 592).");
+      throw new Error("Wrong network. Switch to " + CHAIN.name + " (chain id " + CHAIN.chainId + ").");
     }
   }
 
@@ -1287,25 +1059,25 @@
         strong.textContent = "Contracts not ready. ";
         span.textContent = "Price math failed a local check. Actions stay off.";
       } else if (state.verifyingContracts) {
-        strong.textContent = "Verifying contracts on Astar… ";
+        strong.textContent = "Verifying contracts on " + CHAIN.name + "… ";
         span.textContent = "Checking the SoneVibe DEX V3 contracts before enabling actions.";
       } else if (!allAddressesConfigured()) {
         if (state.closedReason === "pre-deploy") {
-          strong.textContent = "Astar V3 contracts are not published. ";
+          strong.textContent = CHAIN.name + " V3 contracts are not published. ";
           span.textContent = "Swap, liquidity, and position actions stay off. No on-chain data is loaded.";
         } else if (state.closedReason === "weth") {
-          strong.textContent = "Astar deployment was rejected. ";
-          span.textContent = "Wrapped native must be canonical WASTR. Actions stay off. No on-chain data is loaded.";
+          strong.textContent = CHAIN.name + " deployment was rejected. ";
+          span.textContent = "Wrapped native must be canonical " + CHAIN.wrapped.symbol + ". Actions stay off. No on-chain data is loaded.";
         } else {
-          strong.textContent = "Astar deployment configuration unavailable. ";
-          span.textContent = "Required Astar contract addresses could not be loaded. Actions stay off.";
+          strong.textContent = CHAIN.name + " deployment configuration unavailable. ";
+          span.textContent = "Required " + CHAIN.name + " contract addresses could not be loaded. Actions stay off.";
         }
       } else if (state.verifyError) {
         strong.textContent = "Contracts not ready. ";
         span.textContent = state.verifyError;
       } else {
         strong.textContent = "Deployment unavailable. ";
-        span.textContent = "Swap, mint, and position actions stay off until the factory, position manager, router, quoter, and WASTR addresses are verified.";
+        span.textContent = "Swap, mint, and position actions stay off until the factory, position manager, router, quoter, and " + CHAIN.wrapped.symbol + " addresses are verified.";
       }
       banner.appendChild(strong);
       banner.appendChild(span);
@@ -1324,7 +1096,7 @@
     const text = $("connStatus");
     if (!state.rpc && !allAddressesConfigured()) {
       dot.style.color = state.user && !wrong ? "var(--success)" : "var(--warning)";
-      text.textContent = !state.user ? "Not connected · Astar" : (wrong ? "Wrong network" : "Connected · Astar");
+      text.textContent = !state.user ? "Not connected · " + CHAIN.name : (wrong ? "Wrong network" : "Connected · " + CHAIN.name);
     } else if (!state.rpc) {
       dot.style.color = "var(--danger)";
       text.textContent = "Public RPC unavailable";
@@ -1339,7 +1111,7 @@
       text.textContent = "Wrong network";
     } else {
       dot.style.color = "var(--success)";
-      text.textContent = state.user ? "Connected · Astar" : "Not connected · Astar";
+      text.textContent = state.user ? "Connected · " + CHAIN.name : "Not connected · " + CHAIN.name;
     }
     const named = (id, name, address) => {
       $(id).textContent = contractsReady() ? name + " · " + shortAddr(address) : "—";
@@ -1349,7 +1121,6 @@
     named("mintSpender", "SoneVibe DEX V3 Positions", V3_CONFIG.NonfungiblePositionManager);
   }
 
-
   function showPriceChip() {
     const chip = $("bnbChip");
     const value = $("statPrice");
@@ -1358,9 +1129,9 @@
     chip.hidden = !(shown && shown !== "—");
   }
 
+  // Only this network's stats file. Never another network's.
   function safeStatsPath(value) {
-    // This page only reads the Astar stats file. Never data/v3-stats.json or data/v3-stats-base.json.
-    return value === "data/v3-stats-astar.json" ? value : "";
+    return value === CHAIN.stats ? value : "";
   }
 
   function configuredAddress(value) {
@@ -1380,7 +1151,7 @@
     }
   }
 
-  // Tokens in deployments/astar.json are matched by checksum-normalized address, never by symbol.
+  // Manifest tokens are matched by checksum-normalized address, never by symbol.
   function deploymentTokenByAddress(address) {
     const want = normalizeAddress(address);
     if (!want || !state.deployment || !Array.isArray(state.deployment.tokens)) return null;
@@ -1392,79 +1163,121 @@
     return null;
   }
 
-  // Reads deployments/astar.json. Chain, RPC and explorer stay the constants above.
-  // A file whose chainId is not 592 is ignored so this page cannot point at another chain.
-  // status "pre-deploy", empty addresses, or a non-canonical WETH9 fail closed with no RPC and no stats.
-  async function loadDeployment() {
-    const response = await fetch("deployments/astar.json", { cache: "no-cache" });
-    if (!response.ok) throw new Error("Astar deployment file did not load.");
-    const body = await response.json();
-    state.deployment = body && typeof body === "object" ? body : null;
-    if (!state.deployment || Number(state.deployment.chainId) !== 592) {
-      state.deployment = null;
-      state.closedReason = "";
-      throw new Error("Expected an Astar deployment (chain ID 592).");
+  // Manifest rpcUrls and explorer must be https. The chain id never comes from the manifest.
+  function httpsUrl(value) {
+    if (typeof value !== "string") return "";
+    const text = value.trim();
+    if (!text.startsWith("https://") || text.length > 200 || /[\s\\]/.test(text)) return "";
+    try {
+      const url = new URL(text);
+      if (url.protocol !== "https:" || url.username || url.password || !url.hostname) return "";
+      if (url.pathname === "/" && !url.search && !url.hash) return url.origin;
+      return url.href;
+    } catch (error) {
+      return "";
     }
+  }
+
+  // Copies RPC and explorer from the manifest.
+  function applyManifestEndpoints(deployment) {
+    const urls = [];
+    (Array.isArray(deployment.rpcUrls) ? deployment.rpcUrls : []).forEach((value) => {
+      const url = httpsUrl(value);
+      if (url && urls.indexOf(url) === -1) urls.push(url);
+    });
+    if (urls.length) V3_CONFIG.rpcUrls = urls;
+    const explorer = httpsUrl(deployment.explorer);
+    if (explorer) V3_CONFIG.explorer = explorer.replace(/\/$/, "");
+  }
+
+  function knownSpec(address) {
+    const want = normalizeAddress(address);
+    return (want && (CHAIN.seedTokens || []).find((spec) => normalizeAddress(spec.address) === want)) || null;
+  }
+
+  function closeDeployment(reason) {
+    ADDRESS_KEYS.forEach((key) => { V3_CONFIG[key] = ""; });
+    state.closedReason = reason;
+    STABLE_ADDRESSES = [];
+    ROUTE_BASES = [];
+    STATS_URL = "";
+  }
+
+  // Reads the network's manifest. A missing file, another chainId, status "pre-deploy", an empty address,
+  // or a WETH9 other than CHAIN.wrapped fails closed: no RPC, no stats, and no TVL, volume, or APR.
+  async function loadDeployment() {
+    let response;
+    try {
+      response = await fetch(CHAIN.manifest, { cache: "no-cache" });
+    } catch (error) {
+      state.deployment = null;
+      closeDeployment("missing");
+      throw new Error(CHAIN.name + " deployment file did not load.");
+    }
+    if (!response.ok) {
+      state.deployment = null;
+      closeDeployment("missing");
+      throw new Error(CHAIN.name + " deployment file did not load.");
+    }
+    let body;
+    try {
+      body = await response.json();
+    } catch (error) {
+      state.deployment = null;
+      closeDeployment("missing");
+      throw new Error(CHAIN.name + " deployment file did not load.");
+    }
+    state.deployment = body && typeof body === "object" ? body : null;
+    if (!state.deployment || Number(state.deployment.chainId) !== CHAIN.chainId) {
+      state.deployment = null;
+      closeDeployment("missing");
+      throw new Error("Expected a deployment for " + CHAIN.name + " (chain ID " + CHAIN.chainId + ").");
+    }
+    applyManifestEndpoints(state.deployment);
     const contracts = state.deployment.contracts || {};
     ADDRESS_KEYS.forEach((key) => {
       V3_CONFIG[key] = configuredAddress(contracts[key]);
     });
     const weth = normalizeAddress(V3_CONFIG.WETH9);
-    const canonical = normalizeAddress(CANONICAL_WASTR);
-    const rejected = normalizeAddress(REJECTED_WASTR);
+    const canonical = normalizeAddress(CHAIN.wrapped.address);
     if (state.deployment.status === "pre-deploy") {
-      ADDRESS_KEYS.forEach((key) => { V3_CONFIG[key] = ""; });
-      state.closedReason = "pre-deploy";
-    } else if (isSet(V3_CONFIG.WETH9) && (weth === rejected || weth !== canonical)) {
-      ADDRESS_KEYS.forEach((key) => { V3_CONFIG[key] = ""; });
-      state.closedReason = "weth";
-    } else if (!allAddressesConfigured()) {
-      state.closedReason = "incomplete";
-    } else {
-      state.closedReason = "";
+      closeDeployment("pre-deploy");
+      return;
     }
-    if (state.closedReason) {
+    if (isSet(V3_CONFIG.WETH9) && weth !== canonical) {
+      closeDeployment("weth");
+      return;
+    }
+    if (!allAddressesConfigured()) {
+      state.closedReason = "incomplete";
       STABLE_ADDRESSES = [];
       ROUTE_BASES = [];
       STATS_URL = "";
       return;
     }
-    const stables = [];
-    const routes = [];
-    const wrapped = deploymentTokenByAddress(CANONICAL_WASTR);
-    if (wrapped && Number(wrapped.decimals) === 18 && normalizeAddress(wrapped.address) === canonical) {
-      routes.push(ethers.getAddress(CANONICAL_WASTR));
-    }
-    KNOWN_STABLES.forEach((spec) => {
-      const token = deploymentTokenByAddress(spec.address);
-      if (!token || Number(token.decimals) !== spec.decimals) return;
-      if (normalizeAddress(token.address) === rejected) return;
-      stables.push(normalizeAddress(spec.address));
-      routes.push(ethers.getAddress(spec.address));
-    });
+    state.closedReason = "";
+    // A manifest row that contradicts the expected decimals removes that stablecoin.
+    const stables = CHAIN.stables
+      .filter((spec) => {
+        const listed = deploymentTokenByAddress(spec.address);
+        return !listed || Number(listed.decimals) === spec.decimals;
+      })
+      .map((spec) => normalizeAddress(spec.address));
+    const wrapped = normalizeAddress(CHAIN.wrapped.address);
+    const routes = CHAIN.routes
+      .filter((address) => normalizeAddress(address) === wrapped || stables.includes(normalizeAddress(address)))
+      .map((address) => ethers.getAddress(address));
     STABLE_ADDRESSES = stables;
     ROUTE_BASES = routes;
     STATS_URL = safeStatsPath(state.deployment.stats);
-  }
-
-  // Keeps DOT on the list when the manifest has no entry. A manifest row for the same address wins.
-  function seedListedDot() {
-    const address = ethers.getAddress(XC20_DOT);
-    if (state.tokens.some((token) => token.address && token.address.toLowerCase() === address.toLowerCase())) return;
-    state.tokens.push({
-      native: false,
-      address: address,
-      symbol: "DOT",
-      name: "Polkadot (XC-20)",
-      decimals: 10,
-      logoURI: "icons/polkadot.svg"
-    });
   }
 
   function addDeploymentTokens() {
     const tokens = state.deployment && Array.isArray(state.deployment.tokens) ? state.deployment.tokens : [];
     tokens.forEach((token) => {
       if (!token || Number(token.chainId || V3_CONFIG.chainId) !== V3_CONFIG.chainId) return;
+      if (knownSpec(token.address)) return;
+      if (RESERVED_SYMBOLS.indexOf(String(token.symbol || "").toUpperCase()) !== -1) return;
       if (!isSet(token.address) || !validDecimals(Number(token.decimals))) return;
       const address = ethers.getAddress(token.address);
       if (state.tokens.some((t) => t.address && t.address.toLowerCase() === address.toLowerCase())) return;
@@ -1482,11 +1295,32 @@
     });
   }
 
+  function listedToken(address) {
+    const want = normalizeAddress(address);
+    return state.tokens.find((token) => !token.native && normalizeAddress(token.address) === want) || null;
+  }
+
+  function seedTokens(specs) {
+    (specs || []).forEach((spec) => {
+      const address = ethers.getAddress(spec.address);
+      if (listedToken(address)) return;
+      state.tokens.push({
+        native: false,
+        address: address,
+        symbol: spec.symbol,
+        name: spec.name,
+        decimals: spec.decimals,
+        logoURI: spec.logoURI
+      });
+    });
+  }
+
   async function loadTokenList() {
     state.tokens = [NATIVE];
-    addDeploymentTokens(); // Prefer the Astar manifest's decimals and local artwork.
-    seedListedDot();
-    // Pre-deployment makes no extra fetches. The shared token list has no Astar entries.
+    seedTokens(CHAIN.seedTokens);
+    addDeploymentTokens();
+    seedTokens(CHAIN.fallbackTokens);
+    // A closed deployment makes no extra fetches.
     if (allAddressesConfigured()) {
       try {
         const response = await fetch("token-list.json");
@@ -1494,6 +1328,8 @@
         const body = await response.json();
         (body.tokens || []).forEach((token) => {
           if (token.chainId !== V3_CONFIG.chainId || !isSet(token.address)) return;
+          if (knownSpec(token.address)) return;
+          if (RESERVED_SYMBOLS.indexOf(String(token.symbol || "").toUpperCase()) !== -1) return;
           if (state.tokens.some(t => !t.native && t.address.toLowerCase() === token.address.toLowerCase())) return;
           state.tokens.push({
             native: false,
@@ -1509,14 +1345,9 @@
       }
     }
     restoreImported();
-    const quoteListed = deploymentTokenByAddress(QUOTE_USDC);
-    const usdc = quoteListed && Number(quoteListed.decimals) === 6
-      ? state.tokens.find((token) => !token.native && normalizeAddress(token.address) === normalizeAddress(QUOTE_USDC))
-      : null;
-    // Default the gas asset as native ASTR, not WASTR ERC-20. The quote token is resolved by address.
     if (!state.tokenIn) state.tokenIn = NATIVE;
     if (!state.mintA) state.mintA = NATIVE;
-    if (!state.tokenOut) state.tokenOut = usdc || null;
+    if (!state.tokenOut) state.tokenOut = CHAIN.defaultQuote.map(listedToken).find(Boolean) || null;
     if (!state.mintB) state.mintB = state.tokenOut;
     renderTokenButtons();
   }
@@ -1527,6 +1358,7 @@
     paintToken("symMintA", "imgMintA", state.mintA);
     paintToken("symMintB", "imgMintB", state.mintB);
     updatePriceLabels();
+    syncTokenHints();
   }
 
   function paintToken(symbolId, imageId, token) {
@@ -1542,23 +1374,15 @@
     image.onerror = () => { image.src = "icons/token.svg"; };
   }
 
-  const COMMON_TOKENS = [null, CANONICAL_WASTR, QUOTE_USDC, XC20_USDC, CBRIDGE_USDT, XC20_USDT, CBRIDGE_WETH, XC20_DOT];
+  // Quick-pick text. Where two tokens share a symbol, the label says which one it is.
+  const CHIP_LABELS = new Map(Object.entries(CHAIN.chipLabels || {}).map(([address, label]) => [address.toLowerCase(), label]));
 
-  // Quick-pick text. USDC and USDT each have two contracts, so the chip says which one it is.
-  function commonChipLabel(token) {
-    if (!token || token.native) return token ? token.symbol : "";
-    const addr = token.address.toLowerCase();
-    if (addr === QUOTE_USDC.toLowerCase()) return "USDC · cBridge";
-    if (addr === XC20_USDC.toLowerCase()) return "USDC · Asset Hub";
-    if (addr === CBRIDGE_USDT.toLowerCase()) return "USDT · cBridge";
-    if (addr === XC20_USDT.toLowerCase()) return "USDT · Asset Hub";
-    if (addr === CBRIDGE_WETH.toLowerCase()) return "WETH · cBridge";
-    if (addr === XC20_DOT.toLowerCase()) return "DOT · XC-20";
-    return token.symbol;
+  function chipLabel(token) {
+    return (!token.native && CHIP_LABELS.get(token.address.toLowerCase())) || token.symbol;
   }
 
   function tokenKey(token) {
-    return token.native ? "astr" : token.address.toLowerCase();
+    return token.native ? "native" : token.address.toLowerCase();
   }
 
   function pickedElsewhere(token) {
@@ -1594,7 +1418,7 @@
   function renderCommonTokens() {
     const wrap = $("tokenCommon");
     wrap.textContent = "";
-    COMMON_TOKENS.forEach((address) => {
+    CHAIN.common.forEach((address) => {
       const token = address ? state.tokens.find(t => !t.native && t.address.toLowerCase() === address.toLowerCase()) : NATIVE;
       if (!token) return;
       const chip = document.createElement("button");
@@ -1603,8 +1427,9 @@
       const picked = currentPick();
       if (picked && tokenKey(picked) === tokenKey(token)) chip.setAttribute("aria-pressed", "true");
       chip.appendChild(tokenImage(token, 20));
-      chip.appendChild(document.createTextNode(commonChipLabel(token)));
-      if (!token.native && token.name) chip.title = token.name;
+      chip.appendChild(document.createTextNode(chipLabel(token)));
+      if (hasTokenHint(token)) chip.title = CHAIN.tokenHint.text;
+      else if (!token.native && token.name) chip.title = token.name;
       chip.onclick = () => chooseToken(token);
       wrap.appendChild(chip);
     });
@@ -1652,7 +1477,7 @@
     if (!list.children.length) {
       const empty = document.createElement("p");
       empty.className = "v3-note v3-empty-note";
-      empty.textContent = "No token found. Paste a Astar token address to import it.";
+      empty.textContent = "No token found. Paste a token address on " + CHAIN.name + " to import it.";
       list.appendChild(empty);
     }
   }
@@ -1677,7 +1502,8 @@
       sym.appendChild(tag);
     }
     const name = document.createElement("span");
-    name.textContent = token.native ? "Native ASTR" : (token.name || token.symbol);
+    name.textContent = token.native ? "Native " + CHAIN.native.symbol : (token.name || token.symbol);
+    if (hasTokenHint(token)) button.title = CHAIN.tokenHint.text;
     info.appendChild(sym);
     info.appendChild(name);
     button.appendChild(info);
@@ -1705,7 +1531,7 @@
   async function previewImport(address) {
     const box = $("tokenImport");
     box.hidden = false;
-    box.textContent = "Reading token details from Astar…";
+    box.textContent = "Reading token details from " + CHAIN.name + "…";
     if (!state.rpc) {
       box.textContent = "Public RPC unavailable.";
       return;
@@ -1740,7 +1566,7 @@
         + '<a class="mono v3-small" href="' + esc(V3_CONFIG.explorer + "/token/" + token.address) + '" target="_blank" rel="noopener noreferrer">'
         + esc(token.address) + ' ↗</a>'
         + '<div class="v3-alert bad"><strong>Unknown token.</strong> This token is not on the SoneVibe token list. '
-        + 'Anyone can create a token with any name, including fake copies of real tokens. Check the address on Blockscout before you trade.</div>'
+        + 'Anyone can create a token with any name, including fake copies of real tokens. Check the address on ' + CHAIN.explorerName + ' before you trade.</div>'
         + '<label class="v3-check"><input type="checkbox" data-ack> I understand the risk</label>'
         + '<button type="button" class="btn-primary-pro" data-import disabled>Import ' + esc(token.symbol) + '</button>';
       const ack = box.querySelector("[data-ack]");
@@ -1869,11 +1695,10 @@
   // ---------------------------------------------------------------------------
   // Quotes, swap, mint, positions
   // ---------------------------------------------------------------------------
-  // Default fee for a new position: 0.3% if the factory enabled it, otherwise 0.05%.
-  function preferredNewPositionFee() {
-    if (state.fees.some((tier) => tier.fee === 3000)) return 3000;
-    if (state.fees.some((tier) => tier.fee === 500)) return 500;
-    return state.fees[0] ? state.fees[0].fee : null;
+  // First enabled tier of the network's preference list, otherwise the lowest one.
+  function preferredFee(list) {
+    const pick = (list || []).find((fee) => state.fees.some((tier) => tier.fee === fee));
+    return pick || (state.fees[0] ? state.fees[0].fee : null);
   }
 
   async function loadFees() {
@@ -1902,12 +1727,11 @@
         state.spacing[fee] = spacing;
       }
     });
-    const preferredSwap = state.fees[0];
-    if (!state.fees.some((tier) => tier.fee === state.fee)) state.fee = preferredSwap ? preferredSwap.fee : null;
-    if (!state.fees.some((tier) => tier.fee === state.mintFee)) state.mintFee = preferredNewPositionFee();
+    if (!state.fees.some((tier) => tier.fee === state.fee)) state.fee = preferredFee(CHAIN.defaultSwapFee);
+    if (!state.fees.some((tier) => tier.fee === state.mintFee)) state.mintFee = preferredFee(CHAIN.defaultMintFee);
     renderFees();
     $("feeHint").textContent = state.fees.length
-      ? "Only fee tiers enabled on the SoneVibe DEX V3 factory are shown. Auto checks every tier and picks the best quote."
+      ? "Only fee tiers enabled on the SoneVibe DEX V3 factory are shown. Auto checks every tier and two-hop routes through " + CHAIN.routeText + ", and picks the best quote."
       : "The factory did not report an enabled fee tier.";
     if (state.feeReadFailed) $("feeHint").textContent = "Some factory reads failed. Only confirmed fee tiers are shown.";
     $("statTiers").textContent = state.fees.length ? state.fees.map((tier) => tier.label).join(" · ") : (state.feeReadFailed ? "Unavailable" : "None");
@@ -2080,7 +1904,7 @@
         target: V3_CONFIG.UniswapV3Factory, iface: ifaces().factory, fn: "getPool", args: [reqs[i].a, reqs[i].b, reqs[i].fee]
       })));
       lookups.forEach((i, j) => {
-        if (!found[j]) throw new Error("Could not read the Astar factory pool address.");
+        if (!found[j]) throw new Error("Could not read the " + CHAIN.name + " factory pool address.");
         const addr = found[j][0];
         poolAddrCache.set(poolKey(reqs[i].a, reqs[i].b, reqs[i].fee), { address: isSet(addr) ? ethers.getAddress(addr) : null, at: Date.now() });
       });
@@ -2098,7 +1922,7 @@
     live.forEach((item, j) => {
       const slot0 = reads[2 * j];
       const liq = reads[2 * j + 1];
-      if (!slot0 || !liq) throw new Error("Could not read Astar pool price or liquidity.");
+      if (!slot0 || !liq) throw new Error("Could not read " + CHAIN.name + " pool price or liquidity.");
       result[item.i] = { address: item.address, sqrtPrice: BigInt(slot0[0]), tick: Number(slot0[1]), liquidity: BigInt(liq[0]) };
     });
     return result;
@@ -2119,7 +1943,7 @@
 
   // ---------------------------------------------------------------------------
   // Routing. Direct pools on every enabled tier, plus two-hop routes through
-  // WASTR, USDC, or USDT when the fee tier is on Auto. Every candidate is quoted by
+  // CHAIN.routes when the fee tier is on Auto. Every candidate is quoted by
   // QuoterV2; the best output (exact input) or smallest input (exact output) wins.
   // ---------------------------------------------------------------------------
   function encodePath(tokens, fees) {
@@ -2179,7 +2003,7 @@
     };
   }
 
-  // tokenIn/tokenOut are route addresses (WASTR for native ASTR). feeOnly limits to one direct tier.
+  // tokenIn/tokenOut are route addresses (the wrapped token for the native one). feeOnly limits to one direct tier.
   async function findRoute(tokenIn, tokenOut, amount, exactOut, feeOnly) {
     const tiers = feeOnly != null ? [feeOnly] : state.fees.map((t) => t.fee);
     const candidates = tiers.map((fee) => [{ tokenIn, tokenOut, fee }]);
@@ -2207,7 +2031,7 @@
       if (filled.every((h) => h.pool && h.pool.sqrtPrice > 0n && h.pool.liquidity > 0n)) usable.push({ hops: filled });
     });
     if (!usable.length) {
-      if (state.feeReadFailed && feeOnly == null) throw new Error("Could not check all Astar fee tiers for this route.");
+      if (state.feeReadFailed && feeOnly == null) throw new Error("Could not check all " + CHAIN.name + " fee tiers for this route.");
       throw noRouteError(feeOnly);
     }
     const quotes = await Promise.all(usable.map((route) => (
@@ -2222,7 +2046,7 @@
       const tie = exactOut ? q.amountIn === best.amountIn : q.amountOut === best.amountOut;
       if (better || (tie && q.hops.length < best.hops.length)) best = q;
     });
-    if (!best) throw new Error("QuoterV2 could not quote this amount on the available Astar routes.");
+    if (!best) throw new Error("QuoterV2 could not quote this amount on the available " + CHAIN.name + " routes.");
     best.pool = best.hops[0].pool;
     best.candidates = usable.length;
     return best;
@@ -2295,7 +2119,7 @@
 
   function symbolForAddress(address) {
     if (!address) return "?";
-    if (isWethAddress(address)) return "WASTR";
+    if (isWethAddress(address)) return CHAIN.wrapped.symbol;
     const hit = state.tokens.find((t) => !t.native && t.address && t.address.toLowerCase() === address.toLowerCase());
     return hit ? hit.symbol : shortAddr(address);
   }
@@ -2318,7 +2142,7 @@
       link.target = "_blank";
       link.rel = "noopener noreferrer";
       link.textContent = route.hops.length > 1 ? "Pool " + (i + 1) + " ↗" : "Pool ↗";
-      link.title = "Pool " + hop.pool.address + " on Blockscout";
+      link.title = "Pool " + hop.pool.address + " on " + CHAIN.explorerName;
       frag.appendChild(link);
     });
     return frag;
@@ -2332,7 +2156,7 @@
       return;
     }
     if (isWrap()) {
-      el.textContent = state.tokenIn.native ? "Wrap ASTR → WASTR (1:1, no fee)" : "Unwrap WASTR → ASTR (1:1, no fee)";
+      el.textContent = state.tokenIn.native ? "Wrap " + CHAIN.native.symbol + " → " + CHAIN.wrapped.symbol + " (1:1, no fee)" : "Unwrap " + CHAIN.wrapped.symbol + " → " + CHAIN.native.symbol + " (1:1, no fee)";
       return;
     }
     el.appendChild(routeNodes(quote));
@@ -2342,13 +2166,13 @@
   const tvlCache = new Map();
 
   function tvlSymbol(meta) {
-    return meta.native ? "WASTR" : meta.symbol;
+    return meta.native ? CHAIN.wrapped.symbol : meta.symbol;
   }
 
   // ---------------------------------------------------------------------------
-  // USD prices: read from the chain only. Stablecoins (by known address) ≈ $1,
-  // WASTR priced from a SoneVibe DEX V3 stablecoin pool. No external price fallback on Astar.
-  // Other tokens through the most liquid enabled V3 pool against WASTR, USDC, or USDT.
+  // USD prices: read from the chain only. Stablecoins (by known address and decimals) are about $1.
+  // The wrapped token is priced from a SoneVibe DEX V3 stablecoin pool, or CHAIN.priceFallback if set.
+  // Other tokens go through the most liquid enabled V3 pool against the wrapped token or a stablecoin.
   // ---------------------------------------------------------------------------
   const priceCache = new Map();
 
@@ -2372,6 +2196,26 @@
     return hit && Date.now() - hit.at < USD_CACHE_MS ? hit.price : null;
   }
 
+  async function fallbackNativeUsd() {
+    if (!CHAIN.priceFallback) return null;
+    const stable = CHAIN.reference.stable;
+    const v2 = new ethers.Contract(CHAIN.priceFallback.factory, ["function getPair(address tokenA, address tokenB) view returns (address)"], state.rpc);
+    const pairAddr = await withTimeout(v2.getPair(stable, V3_CONFIG.WETH9), RPC_TIMEOUT_MS, "Price lookup timed out.");
+    if (!isSet(pairAddr)) return null;
+    const pair = new ethers.Contract(pairAddr, [
+      "function getReserves() view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)",
+      "function token0() view returns (address)"
+    ], state.rpc);
+    const [reserves, token0] = await withTimeout(Promise.all([pair.getReserves(), pair.token0()]), RPC_TIMEOUT_MS, "Price lookup timed out.");
+    const r0 = BigInt(reserves[0]);
+    const r1 = BigInt(reserves[1]);
+    if (r0 === 0n || r1 === 0n) return null;
+    // Both sides use 18 decimals on the only network with a fallback.
+    const stableIs0 = token0.toLowerCase() === stable.toLowerCase();
+    const value = stableIs0 ? Number(r0) / Number(r1) : Number(r1) / Number(r0);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  }
+
   async function wbnbUsdPrice() {
     if (state.overviewTask) await state.overviewTask.catch(() => {});
     return state.wbnbUsd;
@@ -2389,7 +2233,10 @@
     if (hit && hit.task) return hit.task;
     const task = (async () => {
       const wbnbUsd = await wbnbUsdPrice();
-      const bases = STABLE_ADDRESSES.map(address => ({ address, usd: 1, decimals: 6 }));
+      const bases = CHAIN.stables
+        .filter((spec) => STABLE_ADDRESSES.includes(spec.address.toLowerCase()))
+        .filter((spec) => !CHAIN.priceStables || CHAIN.priceStables.includes(spec.address))
+        .map((spec) => ({ address: spec.address, usd: 1, decimals: spec.decimals }));
       if (wbnbUsd) bases.push({ address: V3_CONFIG.WETH9, usd: wbnbUsd, decimals: 18 });
       let best = null;
       for (const base of bases) {
@@ -2531,9 +2378,7 @@
     return text;
   }
 
-
-  // ---- 24h stats: optional same-origin file for Astar. The BNB workflow's data/v3-stats.json is not read. ----
-  // Set from deployments/astar.json "stats". Empty means no stats file (never data/v3-stats.json).
+  // ---- 24h stats: same-origin file named by the manifest and allowed by CHAIN.stats. Empty means none. ----
   let STATS_URL = "";
   const STATS_MAX_AGE_S = 2 * 3600;
   // Fee APR is always shown when it can be computed; small or quiet pools get a "low liquidity" hint instead.
@@ -2645,7 +2490,7 @@
       "heroVol7d",
       volOk ? statsUsd(t.volume7dUsd) : "—",
       swapsOk ? (t.swaps7d + " swap" + (t.swaps7d === 1 ? "" : "s")) : "Unavailable",
-      "Sum of SoneVibe DEX V3 swap inputs over the last 7 days, valued using the stablecoin side when available."
+      "Sum of SoneVibe DEX V3 swap inputs over the last 7 days, " + CHAIN.valueText + "."
     );
     setMetric(
       "heroFees7d",
@@ -2732,13 +2577,13 @@
     if (statsFresh()) {
       const t = st.data.totals;
       age.textContent = statsAgeText();
-      age.title = "Built from Astar swap logs about every 15 minutes.";
+      age.title = "Built from " + CHAIN.name + " swap logs about every 15 minutes.";
       note.hidden = t.pools !== 0;
-      if (!note.hidden) note.textContent = "No Astar pools in this snapshot. Swaps require active liquidity; fee APR requires priced liquidity.";
+      if (!note.hidden) note.textContent = "No " + CHAIN.name + " pools in this snapshot. Swaps require active liquidity; fee APR requires priced liquidity.";
       setMetric("heroTvl", statsUsd(t.tvlUsd), t.pricedPools + " of " + t.pools + " pool" + (t.pools === 1 ? "" : "s") + " priced",
         "Tokens held by the pool contracts, valued with on-chain prices.");
       setMetric("heroVol", statsUsd(t.volume24hUsd), t.swaps24h + " swap" + (t.swaps24h === 1 ? "" : "s"),
-        "Valued using the stablecoin side when available.");
+        "V" + CHAIN.valueText.slice(1) + ".");
       setMetric("heroFees", statsUsd(t.fees24hUsd), "LP share " + statsUsd(t.lpFees24hUsd), "Swap volume × fee tier.");
       setMetric("heroApr", aprText(t), aprLowLiq(t) ? LOW_LIQ_TEXT : "Variable, not guaranteed", APR_TITLE);
       renderWeekHero(true);
@@ -2753,7 +2598,7 @@
     if (statsDelayed()) {
       const t = st.data.totals;
       const label = statsDelayedLabel();
-      note.textContent = label + ". Fee APR is hidden while this data is delayed. Variable, not guaranteed. TVL is read live from Astar.";
+      note.textContent = label + ". Fee APR is hidden while this data is delayed. Variable, not guaranteed. TVL is read live from " + CHAIN.name + ".";
       setMetric("heroVol", statsUsd(t.volume24hUsd), label,
         "Last good 24h volume from the stats file. " + t.swaps24h + " swaps. " + label + ".");
       setMetric("heroFees", statsUsd(t.fees24hUsd), label,
@@ -2763,7 +2608,7 @@
         if (el) el.classList.add("v3-muted");
       });
     } else {
-      note.textContent = "Data unavailable. 24h volume, fees and APR are hidden. TVL is read live from Astar.";
+      note.textContent = "Data unavailable. 24h volume, fees and APR are hidden. TVL is read live from " + CHAIN.name + ".";
       setMetric("heroVol", "—", "Data unavailable");
       setMetric("heroFees", "—", "Data unavailable");
     }
@@ -2809,6 +2654,7 @@
     const box = $("poolList");
     if (!box || !state.poolRows || !state.poolRows.length) return;
     box.textContent = "";
+    sortPoolRows(state.poolRows);
     state.poolRows.forEach((row) => box.appendChild(poolCard(row)));
   }
 
@@ -3158,7 +3004,7 @@
     if (state.quoteError) return { label: "No route for this pair", enabled: false };
     if (state.quotedOut == null) return { label: "Fetching best price…", enabled: false };
     if (state.quotedOut === 0n) return { label: "Insufficient liquidity", enabled: false };
-    if (isWrap()) return { label: state.tokenIn.native ? "Wrap ASTR" : "Unwrap WASTR", enabled: true };
+    if (isWrap()) return { label: state.tokenIn.native ? "Wrap " + CHAIN.native.symbol : "Unwrap " + CHAIN.wrapped.symbol, enabled: true };
     if (state.needsApproval) return { label: "Approve " + state.tokenIn.symbol + " (exact) & swap", enabled: true };
     if (state.impactPpm != null && state.impactPpm >= IMPACT_DANGER_PPM) return { label: "Swap anyway", enabled: true };
     return { label: "Review swap", enabled: true };
@@ -3192,8 +3038,8 @@
     if (state.chainId !== V3_CONFIG.chainId) {
       swapBtn.disabled = false;
       mintBtn.disabled = false;
-      swapBtn.textContent = "Switch to Astar";
-      mintBtn.textContent = "Switch to Astar";
+      swapBtn.textContent = "Switch to " + CHAIN.name;
+      mintBtn.textContent = "Switch to " + CHAIN.name;
       return;
     }
     const swap = swapButtonState();
@@ -3325,7 +3171,7 @@
       if (!price) return "Shown in your wallet";
       const wei = BigInt(gas) * BigInt(price);
       const usd = valueUsd(NATIVE, wei);
-      return "≈ " + fmtAmount(wei, 18, 4) + " ASTR" + usdSuffix(usd);
+      return "≈ " + fmtAmount(wei, 18, 4) + " " + CHAIN.native.symbol + usdSuffix(usd);
     } catch (error) {
       return "Shown in your wallet";
     }
@@ -3368,6 +3214,8 @@
 
   // opts.preconfirmed: the caller already showed the exact amount and spender (skip the modal).
   // opts.onPending: called once the approval is broadcast.
+  // Every ERC-20 is checked here.
+  // transferFrom of the caller's own balance is never assumed to work without an exact allowance.
   async function ensureAllowance(token, amount, spender, statusId, opts) {
     const options = opts || {};
     const status = statusId || "swapStatus";
@@ -3395,19 +3243,19 @@
       setStatus(status, "Approving " + token.symbol + " (reset to 0) — waiting for signature…");
       const resetTx = await erc20.approve(spender, 0);
       setStatus(status, "Approving " + token.symbol + " (reset to 0) — pending…", resetTx.hash);
-      await withTimeout(resetTx.wait(), TX_WAIT_TIMEOUT_MS, "Approval reset confirmation timed out. Check Blockscout.");
+      await withTimeout(resetTx.wait(), TX_WAIT_TIMEOUT_MS, "Approval reset confirmation timed out. Check " + CHAIN.explorerName + ".");
     }
     setStatus(status, "Approving " + token.symbol + " — waiting for signature…");
     const tx = await erc20.approve(spender, amount);
     if (options.onPending) options.onPending(tx.hash);
     setStatus(status, "Approving " + token.symbol + " — pending…", tx.hash);
-    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Approval confirmation timed out. Check Blockscout.");
+    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Approval confirmation timed out. Check " + CHAIN.explorerName + ".");
     setStatus(status, token.symbol + " approval confirmed.", tx.hash);
     return true;
   }
 
   // Router calls for a trade. Native output goes to the router, then unwrapWETH9 to the user.
-  // Native ASTR input is msg.value = exact spend + 1 gwei. refundETH() is in the same multicall.
+  // Native input is sent as msg.value (plus the network's buffer); refundETH returns what the swap does not spend.
   function buildSwapCalls(trade, user, dl) {
     const iface = new ethers.Interface(ROUTER_ABI);
     const nativeIn = !!state.tokenIn.native;
@@ -3429,9 +3277,9 @@
         : iface.encodeFunctionData("exactInput", [[encodePath(tokens, fees), recipient, dl, trade.amountIn, trade.limit]]));
     }
     if (nativeOut) calls.push(iface.encodeFunctionData("unwrapWETH9", [trade.exactOut ? trade.amountOut : trade.limit, user]));
-    // Native ASTR is exact spend + 1 gwei, and refundETH() is in the same multicall.
     const value = nativeIn ? nativeMsgValue(tradeSpend(trade)) : 0n;
     if (value > 0n) calls.push(iface.encodeFunctionData("refundETH", []));
+    assertNativeBundle(calls, value, iface);
     return { calls, value };
   }
 
@@ -3446,7 +3294,7 @@
     if (!contractsReady()) return;
     if (!state.user) { openWallet(); return; }
     if (state.chainId !== V3_CONFIG.chainId) {
-      try { await switchToAstar(); } catch (error) { setStatus("swapStatus", "Failed: " + explain(error)); }
+      try { await switchChain(); } catch (error) { setStatus("swapStatus", "Failed: " + explain(error)); }
       return;
     }
     state.busy = true;
@@ -3464,10 +3312,10 @@
         state.txTitle = tradeTitle(fresh);
         setStatus("swapStatus", "Waiting for signature…");
         const tx = state.tokenIn.native
-          ? await weth.deposit({ value: fresh.amountIn })
-          : await weth.withdraw(fresh.amountIn);
+          ? await wrapNative(weth, fresh.amountIn)
+          : await unwrapNative(weth, fresh.amountIn);
         setStatus("swapStatus", "Pending…", tx.hash);
-        await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Transaction confirmation timed out. Check Blockscout.");
+        await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Transaction confirmation timed out. Check " + CHAIN.explorerName + ".");
         setStatus("swapStatus", "Confirmed.", tx.hash);
         $("amountIn").value = "";
         $("amountOut").value = "";
@@ -3476,7 +3324,9 @@
         return;
       }
       if (state.tokenIn.native && nativeBalanceShort(state.balances.in, tradeSpend(fresh))) {
-        throw new Error("Your ASTR balance does not cover this amount, the 1 gwei refund buffer, and gas. Lower the amount or the slippage.");
+        throw new Error("Your " + CHAIN.native.symbol + " balance does not cover "
+          + (NATIVE_VALUE_BUFFER > 0n ? "this amount, the 1 gwei refund buffer, and gas." : "the maximum input with slippage.")
+          + " Lower the amount or the slippage.");
       }
       const router = new ethers.Contract(V3_CONFIG.SwapRouter, ROUTER_ABI, state.signer);
       let needsApproval = false;
@@ -3516,7 +3366,7 @@
       setStatus("swapStatus", "Waiting for signature…");
       const tx = await router.multicall(built.calls, { value: built.value });
       setStatus("swapStatus", "Pending…", tx.hash);
-      const receipt = await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Swap confirmation timed out. Check Blockscout.");
+      const receipt = await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Swap confirmation timed out. Check " + CHAIN.explorerName + ".");
       if (receipt && receipt.status === 0) throw new Error("The swap reverted on-chain.");
       setStatus("swapStatus", "Confirmed.", tx.hash);
       $("amountIn").value = "";
@@ -3524,7 +3374,7 @@
       await refreshBalances();
       scheduleQuote();
     } catch (error) {
-      setStatus("swapStatus", "Failed: " + explain(error));
+      setStatus("swapStatus", "Failed: " + explainFor(error, [state.tokenIn, state.tokenOut]));
     } finally {
       state.busy = false;
       state.txTitle = "";
@@ -3584,19 +3434,6 @@
     return state.range.lower <= bounds.min && state.range.upper >= bounds.max;
   }
 
-  function alignTick(tick, spacing, up) {
-    const aligned = (up ? Math.ceil(tick / spacing) : Math.floor(tick / spacing)) * spacing;
-    return aligned === 0 ? 0 : aligned;
-  }
-
-  function clampRange(lower, upper, spacing) {
-    const bounds = usableTicks(spacing);
-    let lo = Math.max(bounds.min, Math.min(lower, bounds.max - spacing));
-    let hi = Math.min(bounds.max, Math.max(upper, bounds.min + spacing));
-    if (hi <= lo) hi = lo + spacing;
-    return { lower: lo, upper: hi };
-  }
-
   // Presets are relative to the displayed price, so the inverted view mirrors them in tick space.
   function applyPresetTicks(mode) {
     const spacing = mintSpacing();
@@ -3651,19 +3488,8 @@
     scheduleMintPreview();
   }
 
-  // Display price: 2 decimals at or above 1 (e.g. 547.70), 4 significant digits below 1 (e.g. 0.001789).
-  function fmtFloat(value) {
-    if (value === Infinity) return "∞";
-    if (!Number.isFinite(value) || value <= 0) return "0";
-    if (value >= 1e9) return value.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 2 });
-    if (value >= 1) return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    if (value < 1e-8) return "<0.00000001";
-    const digits = Math.min(20, Math.max(4, 3 - Math.floor(Math.log10(value))));
-    return value.toFixed(digits);
-  }
-
   function displayPrice(sqrtPrice, decimals0, decimals1, invert) {
-    return fmtFloat(priceFloat(sqrtPrice, decimals0, decimals1, invert));
+    return fmtPrice(priceFloat(sqrtPrice, decimals0, decimals1, invert));
   }
 
   function setPct(id, value) {
@@ -3729,12 +3555,12 @@
     };
     if (hasMin) make("v3-rangebar-edge").style.left = left + "%";
     if (hasMax) make("v3-rangebar-edge").style.left = right + "%";
-    label("v3-rangebar-label", "Min " + (hasMin ? fmtFloat(view.min) : "0"), hasMin ? left : 0);
-    label("v3-rangebar-label", "Max " + (hasMax ? fmtFloat(view.max) : "∞"), hasMax ? right : 100);
+    label("v3-rangebar-label", "Min " + (hasMin ? fmtPrice(view.min) : "0"), hasMin ? left : 0);
+    label("v3-rangebar-label", "Max " + (hasMax ? fmtPrice(view.max) : "∞"), hasMax ? right : 100);
     if (view.cur != null && Number.isFinite(view.cur) && view.cur > 0) {
       const at = pos(view.cur);
       make("v3-rangebar-dot").style.left = at + "%";
-      label("v3-rangebar-label cur", "Current " + fmtFloat(view.cur), at);
+      label("v3-rangebar-label cur", "Current " + fmtPrice(view.cur), at);
     }
   }
 
@@ -3774,12 +3600,23 @@
       setPct("priceMinPct", null);
       setPct("priceMaxPct", null);
       renderRangeBar(bar, null);
+      const help = $("priceHelp");
+      if (help) help.textContent = "Prices snap to the nearest allowed step for this fee tier. Full range covers every price (0 to ∞).";
       return;
     }
     const view = rangeView(pair, state.range, spacing, state.mintInvert, mintSqrtPrice(pair));
     if (!skipInputs) {
       $("priceMin").value = view.minText;
       $("priceMax").value = view.maxText;
+    }
+    const help = $("priceHelp");
+    if (help) {
+      const sqrt = mintSqrtPrice(pair);
+      const cur = sqrt ? getTickAtSqrtRatio(sqrt) : null;
+      help.textContent = spacing === 1 && !view.full
+        ? "Prices snap to tick spacing 1. Range ticks " + state.range.lower + " to " + state.range.upper
+          + (cur == null ? "." : ". Current tick " + cur + ".")
+        : "Prices snap to the nearest allowed step for this fee tier. Full range covers every price (0 to ∞).";
     }
     setPct("priceMinPct", view.minIsZero ? -100 : (view.cur ? (view.min / view.cur - 1) * 100 : null));
     setPct("priceMaxPct", view.maxIsInf ? Infinity : (view.cur ? (view.max / view.cur - 1) * 100 : null));
@@ -3817,7 +3654,8 @@
       }
       if (sqrt < MIN_SQRT_RATIO) sqrt = MIN_SQRT_RATIO;
       if (sqrt >= MAX_SQRT_RATIO) sqrt = MAX_SQRT_RATIO - 1n;
-      const tick = getTickAtSqrtRatio(sqrt);
+      let tick = getTickAtSqrtRatio(sqrt);
+      if (spacing === 1) tick = preferLabeledTick(tick, text, pair.meta0.decimals, pair.meta1.decimals, inv);
       next[rawSide] = rawSide === "lower"
         ? Math.max(bounds.min, alignTick(tick, spacing, false))
         : Math.min(bounds.max, alignTick(tick, spacing, true));
@@ -4005,16 +3843,18 @@
     const base = inv ? pair.meta1 : pair.meta0;
     const quote = inv ? pair.meta0 : pair.meta1;
     if (state.mintPool) {
+      const tickNote = mintSpacing() === 1 ? " · tick " + state.mintPool.tick : "";
       el.appendChild(document.createTextNode(
         "Current price: 1 " + base.symbol + " = "
         + displayPrice(state.mintPool.sqrtPrice, pair.meta0.decimals, pair.meta1.decimals, inv) + " " + quote.symbol
+        + tickNote
         + (state.mintPool.liquidity === 0n ? " · no active liquidity" : "") + " · "
       ));
       const link = document.createElement("a");
       link.href = V3_CONFIG.explorer + "/address/" + state.mintPool.address;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
-      link.textContent = feeLabel(state.mintFee) + " pool on Blockscout";
+      link.textContent = feeLabel(state.mintFee) + " pool on " + CHAIN.explorerName;
       el.appendChild(link);
       const row = document.createElement("div");
       row.className = "v3-tvl";
@@ -4181,10 +4021,13 @@
       if (!plan) return;
       const view = rangeView(pair, state.range, mintSpacing(), state.mintInvert, plan.pool.sqrtPrice);
       const unit = priceUnit(pair.meta0, pair.meta1, state.mintInvert);
+      const spacingNow = mintSpacing();
       $("rangePreview").textContent = view.full
         ? "Full range (0 – ∞)"
-        : fmtFloat(view.min) + " – " + fmtFloat(view.max) + " " + unit;
-      $("tickPreview").textContent = plan.ticks.tickLower + " to " + plan.ticks.tickUpper;
+        : fmtPrice(view.min) + " – " + fmtPrice(view.max) + " " + unit
+          + (spacingNow === 1 ? " · ticks " + plan.ticks.tickLower + " to " + plan.ticks.tickUpper : "");
+      $("tickPreview").textContent = plan.ticks.tickLower + " to " + plan.ticks.tickUpper
+        + (spacingNow === 1 ? " · current " + plan.pool.tick + " · spacing 1" : "");
       $("mintMinPreview").textContent = fmtAmount(plan.min0, pair.meta0.decimals, 6) + " " + pair.meta0.symbol
         + " + " + fmtAmount(plan.min1, pair.meta1.decimals, 6) + " " + pair.meta1.symbol;
       const short = [];
@@ -4209,7 +4052,7 @@
     if (!contractsReady()) return;
     if (!state.user) { openWallet(); return; }
     if (state.chainId !== V3_CONFIG.chainId) {
-      try { await switchToAstar(); } catch (error) { setStatus("mintStatus", explain(error)); }
+      try { await switchChain(); } catch (error) { setStatus("mintStatus", explain(error)); }
       return;
     }
     state.busy = true;
@@ -4256,7 +4099,7 @@
         state.user,
         deadline()
       ];
-      // Native ASTR is the deposit plus 1 gwei. refundETH() is in the same multicall, never a bare mint with value.
+      // Native value always travels with refundETH() in the same multicall, never as a bare mint.
       await ensureChain();
       const calls = [];
       if (again.isNewPool) {
@@ -4269,19 +4112,20 @@
       }
       calls.push(npm.interface.encodeFunctionData("mint", [mintArgs]));
       if (nativeValue > 0n) calls.push(npm.interface.encodeFunctionData("refundETH", []));
+      assertNativeBundle(calls, nativeValue, npm.interface);
       setStatus("mintStatus", "Waiting for signature…");
       const tx = nativeValue > 0n
         ? await npm.multicall(calls, { value: nativeValue })
         : (calls.length > 1 ? await npm.multicall(calls) : await npm.mint(mintArgs));
       setStatus("mintStatus", "Pending…", tx.hash);
-      await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Mint confirmation timed out. Check Blockscout.");
+      await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Mint confirmation timed out. Check " + CHAIN.explorerName + ".");
       setStatus("mintStatus", "Confirmed.", tx.hash);
       await refreshBalances();
       state.mintPairKey = null;
       await runMintPreview();
       if (state.tab === "positions") loadPositions();
     } catch (error) {
-      setStatus("mintStatus", "Failed: " + explain(error));
+      setStatus("mintStatus", "Failed: " + explainFor(error, [state.mintA, state.mintB]));
     } finally {
       state.busy = false;
       syncButtons();
@@ -4357,7 +4201,7 @@
       return;
     }
     if (!contractsReady()) {
-      list.textContent = state.verifyingContracts ? "Verifying contracts on Astar…" : "Contracts not ready.";
+      list.textContent = state.verifyingContracts ? "Verifying contracts on " + CHAIN.name + "…" : "Contracts not ready.";
       return;
     }
     const owner = state.watch || state.user;
@@ -4550,6 +4394,14 @@
     const d1 = { symbol: displaySymbol(m1) };
     const unit = priceUnit(d0, d1, invert);
     const hasWeth = isWethAddress(m0.address) || isWethAddress(m1.address);
+    const tickNote = spacing === 1
+      ? " · ticks " + position.tickLower + " to " + position.tickUpper
+        + (position.currentTick == null ? "" : " · now " + position.currentTick)
+      : "";
+    const tickDetail = position.tickLower + " to " + position.tickUpper
+      + (spacing === 1
+        ? " · current " + (position.currentTick == null ? "—" : position.currentTick) + " · spacing 1"
+        : "");
     const own = sameAddress(state.positionsOwner, state.user);
     const feesZero = !!(position.fees && position.fees[0] === 0n && position.fees[1] === 0n);
     const badges = [];
@@ -4563,19 +4415,20 @@
     const feeHtml = position.fees ? amountsHtml(position, position.fees[0], position.fees[1]) : "—";
     const amountHtml = position.amounts ? amountsHtml(position, position.amounts[0], position.amounts[1]) : "—";
     const tokenUrl = (meta) => V3_CONFIG.explorer + "/token/" + meta.address;
-    const nftUrl = V3_CONFIG.explorer + "/token/" + V3_CONFIG.NonfungiblePositionManager + "/instance/" + position.tokenId.toString();
+    const nftUrl = V3_CONFIG.explorer + CHAIN.nftPath
+      .replace("{npm}", V3_CONFIG.NonfungiblePositionManager).replace("{id}", position.tokenId.toString());
     card.innerHTML = ""
       + '<div class="v3-pos-head"><div class="v3-pcard-title">' + esc(d0.symbol) + " / " + esc(d1.symbol)
       + ' <span class="v3-badge">' + esc(feeLabel(position.fee)) + '</span>'
       + ' <span class="v3-badge muted">#' + esc(position.tokenId.toString()) + "</span></div>"
       + '<div class="v3-badges">' + badges.join("") + "</div></div>"
-      + '<div class="v3-split"><span class="v3-note" style="margin:0">Price range · ' + esc(unit) + '</span>'
+      + '<div class="v3-split"><span class="v3-note" style="margin:0">Price range · ' + esc(unit + tickNote) + '</span>'
       + '<button type="button" class="v3-mini" data-invert aria-label="Invert price direction">⇄ Invert</button></div>'
       + '<div class="v3-rangebar slim" data-bar aria-hidden="true"></div>'
       + '<div class="v3-pstats">'
-      + '<div class="v3-pstat"><span>Min</span><strong>' + esc(view.minIsZero ? "0" : fmtFloat(view.min)) + "</strong></div>"
-      + '<div class="v3-pstat cur"><span>Current</span><strong>' + esc(view.cur != null ? fmtFloat(view.cur) : "—") + "</strong></div>"
-      + '<div class="v3-pstat"><span>Max</span><strong>' + esc(view.maxIsInf ? "∞" : fmtFloat(view.max)) + "</strong></div>"
+      + '<div class="v3-pstat"><span>Min</span><strong>' + esc(view.minIsZero ? "0" : fmtPrice(view.min)) + "</strong></div>"
+      + '<div class="v3-pstat cur"><span>Current</span><strong>' + esc(view.cur != null ? fmtPrice(view.cur) : "—") + "</strong></div>"
+      + '<div class="v3-pstat"><span>Max</span><strong>' + esc(view.maxIsInf ? "∞" : fmtPrice(view.max)) + "</strong></div>"
       + "</div>"
       + '<div class="detail-row"><span>Your liquidity</span><span class="v3-amt">' + amountHtml + "</span></div>"
       + '<div class="detail-row"><span>Unclaimed fees</span><span class="v3-amt">' + feeHtml + "</span></div>"
@@ -4585,7 +4438,7 @@
       + '<div class="detail-row"><span title="Internal liquidity amount used by the pool contract. It is not a token amount.">Liquidity (contract units) ⓘ</span>'
       + '<span title="' + esc(position.liquidity.toString()) + '">' + esc(compactInt(position.liquidity)) + "</span></div>"
       + '<div class="detail-row"><span title="Price range limits in the pool contract format.">Range ticks ⓘ</span><span>'
-      + esc(position.tickLower + " to " + position.tickUpper) + "</span></div>"
+      + esc(tickDetail) + "</span></div>"
       + '<div class="v3-links">'
       + (position.poolAddress
         ? '<a href="' + esc(V3_CONFIG.explorer + "/address/" + position.poolAddress) + '" target="_blank" rel="noopener noreferrer">Pool ↗</a>'
@@ -4601,14 +4454,14 @@
       + (closed && feesZero ? '<button type="button" class="btn-ghost" data-act="burn" data-sign>Burn empty NFT</button>' : "")
       + "</div>"
       + (hasWeth
-        ? '<label class="v3-check v3-receive-bnb" title="Unwraps WASTR in the same transaction when you collect fees or remove liquidity.">'
-          + '<input type="checkbox" data-field="asBnb" checked> Receive as ASTR (instead of WASTR)</label>'
+        ? '<label class="v3-check v3-receive-bnb" title="Unwraps ' + CHAIN.wrapped.symbol + ' in the same transaction when you collect fees or remove liquidity.">'
+          + '<input type="checkbox" data-field="asBnb" checked> Receive as ' + CHAIN.native.symbol + ' (instead of ' + CHAIN.wrapped.symbol + ')</label>'
         : "")
       + '<div class="v3-subform v3-inc" data-form="add">'
       + (hasWeth
         ? '<div class="v3-seg v3-inc-pay" role="group" aria-label="Pay with">'
-          + '<button type="button" data-pay="bnb" aria-pressed="true">Use ASTR</button>'
-          + '<button type="button" data-pay="wbnb" aria-pressed="false">Use WASTR</button></div>'
+          + '<button type="button" data-pay="bnb" aria-pressed="true">Use ' + CHAIN.native.symbol + '</button>'
+          + '<button type="button" data-pay="wbnb" aria-pressed="false">Use ' + CHAIN.wrapped.symbol + '</button></div>'
         : "")
       + [m0, m1].map((meta, i) => '<div class="token-input-box-pro v3-inc-box" data-box="' + i + '">'
         + '<div class="token-flex-main">'
@@ -4646,7 +4499,7 @@
     card.querySelectorAll("[data-act]").forEach((button) => {
       if (button.hasAttribute("data-sign")) {
         button.disabled = !signOk;
-        if (!signOk) button.title = own ? "Connect a wallet on Astar to sign." : "Read-only view.";
+        if (!signOk) button.title = own ? "Connect a wallet on " + CHAIN.name + " to sign." : "Read-only view.";
       }
       button.onclick = () => onPositionAction(position, button.getAttribute("data-act"), card);
     });
@@ -4672,7 +4525,7 @@
         return;
       }
       const bps = readSlippageBps();
-      const sym = (meta) => (bnbBox && bnbBox.checked && collectBox.checked && isWethAddress(meta.address) ? "ASTR" : meta.symbol);
+      const sym = (meta) => (bnbBox && bnbBox.checked && collectBox.checked && isWethAddress(meta.address) ? CHAIN.native.symbol : meta.symbol);
       const fmt = (a0, a1) => fmtAmount(a0, m0.decimals, 4) + " " + sym(m0) + " + " + fmtAmount(a1, m1.decimals, 4) + " " + sym(m1);
       preview.textContent = "You receive ≈ " + fmt(out.out0, out.out1) + usdSuffix(pairUsd(m0, out.out0, m1, out.out1))
         + (collectOut(collectBox) && position.fees ? " plus fees " + fmt(position.fees[0], position.fees[1]) + usdSuffix(pairUsd(m0, position.fees[0], m1, position.fees[1])) : "")
@@ -4726,7 +4579,7 @@
     return (a > b ? a - b : b - a) * 1000000n / a;
   }
 
-  // Side metadata as paid: the WASTR side becomes native ASTR when "Use ASTR" is on.
+  // Side metadata as paid: the wrapped side becomes the native token when that option is on.
   function incPayMeta(meta, payBnb) {
     return payBnb && isWethAddress(meta.address) ? NATIVE : meta;
   }
@@ -4814,7 +4667,7 @@
     const view = rangeView({ meta0: position.meta0, meta1: position.meta1 },
       { lower: position.tickLower, upper: position.tickUpper }, spacing, invert, sqrt);
     const unit = priceUnit({ symbol: displaySymbol(position.meta0) }, { symbol: displaySymbol(position.meta1) }, invert);
-    return { cur: view.cur != null ? fmtFloat(view.cur) + " " + unit : "—", view, unit };
+    return { cur: view.cur != null ? fmtPrice(view.cur) + " " + unit : "—", view, unit };
   }
 
   function incAmountsText(position, a0, a1, pay) {
@@ -4891,7 +4744,7 @@
       const check = incButtonState(ctl, typed(0), typed(1));
       const own = sameAddress(state.positionsOwner, state.user);
       const signOk = canSign() && own && !state.busy;
-      button.textContent = signOk ? check.label : (own ? "Connect a wallet on Astar" : "Read-only view");
+      button.textContent = signOk ? check.label : (own ? "Connect a wallet on " + CHAIN.name : "Read-only view");
       button.disabled = !signOk || !check.ok;
       const desired = ctl.sqrt ? incDesired(position, ctl.sqrt, ctl.from, typed(0), typed(1)) : null;
       if (desired && (desired.d0 > 0n || desired.d1 > 0n)) {
@@ -5009,7 +4862,7 @@
     if (/Transaction too old/i.test(raw)) return "The 20-minute deadline passed. Nothing was deposited. Try again.";
     if (/\bSTF\b/.test(raw)) return "The position manager could not pull a token. Check your balance and the exact approval, then try again.";
     if (/Not approved/i.test(raw)) return "This wallet does not own this position.";
-    if (/insufficient funds/i.test(raw)) return "Not enough ASTR for this amount, the 1 gwei refund buffer, and the network fee.";
+    if (/insufficient funds/i.test(raw)) return "Not enough " + CHAIN.native.symbol + " for this amount" + (NATIVE_VALUE_BUFFER > 0n ? ", the 1 gwei refund buffer, and" : " plus") + " the network fee.";
     return explain(error);
   }
 
@@ -5017,11 +4870,13 @@
     const iface = new ethers.Interface(NPM_ABI);
     const args = [position.tokenId, plan.d0, plan.d1, plan.min0, plan.min1, deadline()];
     if (plan.nativeValue > 0n) {
-      return {
-        method: "multicall",
-        args: [[iface.encodeFunctionData("increaseLiquidity", [args]), iface.encodeFunctionData("refundETH", [])]],
-        value: nativeMsgValue(plan.nativeValue)
-      };
+      const calls = [
+        iface.encodeFunctionData("increaseLiquidity", [args]),
+        iface.encodeFunctionData("refundETH", [])
+      ];
+      const value = nativeMsgValue(plan.nativeValue);
+      assertNativeBundle(calls, value, iface);
+      return { method: "multicall", args: [calls], value: value };
     }
     return { method: "increaseLiquidity", args: [args], value: 0n };
   }
@@ -5036,7 +4891,9 @@
       kind: "add",
       label: "Add liquidity",
       detail: plan.nativeValue > 0n
-        ? "One transaction that sends " + trimUnits(nativeMsgValue(plan.nativeValue), 18) + " ASTR. The 1 gwei above the deposit is refunded in the same transaction."
+        ? "One transaction that sends " + trimUnits(nativeMsgValue(plan.nativeValue), 18) + " " + CHAIN.native.symbol + (NATIVE_VALUE_BUFFER > 0n
+          ? ". The 1 gwei above the deposit is refunded in the same transaction."
+          : ". Any " + CHAIN.native.symbol + " it does not use is refunded in the same transaction.")
         : "One transaction. The contract takes at most the amounts shown."
     });
     return steps;
@@ -5073,7 +4930,7 @@
       ? state.posInvert[position.tokenId.toString()] : positionInvert(position));
     $("incPrice").textContent = price.cur || "—";
     const view = price.view;
-    $("incRange").textContent = (view ? (view.minIsZero ? "0" : fmtFloat(view.min)) + " – " + (view.maxIsInf ? "∞" : fmtFloat(view.max)) + " " + price.unit : "—")
+    $("incRange").textContent = (view ? (view.minIsZero ? "0" : fmtPrice(view.min)) + " – " + (view.maxIsInf ? "∞" : fmtPrice(view.max)) + " " + price.unit : "—")
       + (plan.inRange ? " · In range" : " · Out of range");
     $("incRange").className = plan.inRange ? "v3-impact-ok" : "v3-impact-warn";
     $("incAfter").innerHTML = amountsHtml(position, plan.after[0], plan.after[1]);
@@ -5110,7 +4967,7 @@
     $("incNow").hidden = !step || status === "done";
     if (step) {
       $("incNow").textContent = "Step " + (index + 1) + " of " + state.incSteps.length + ": " + step.label
-        + (status === "active" ? " — confirm in your wallet" : (status === "pending" ? " — waiting for Astar" : ""));
+        + (status === "active" ? " — confirm in your wallet" : (status === "pending" ? " — waiting for " + CHAIN.name : ""));
     }
   }
 
@@ -5214,7 +5071,7 @@
           if (done) return true;
         } catch (error) {
           state.incRetry = true;
-          const text = explainIncrease(error);
+          const text = explainFor(error, [position.meta0, position.meta1], explainIncrease(error));
           $("incWarn").textContent = text;
           $("incWarn").hidden = false;
           setStatus("positionStatus", "Failed: " + text);
@@ -5278,7 +5135,7 @@
     const tx = await npm[call.method](...call.args, { value: call.value });
     markIncStep(addIndex, "pending");
     setStatus("positionStatus", "Pending…", tx.hash);
-    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Add liquidity confirmation timed out. Check Blockscout.");
+    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Add liquidity confirmation timed out. Check " + CHAIN.explorerName + ".");
     markIncStep(addIndex, "done");
     setStatus("positionStatus", "Confirmed. Liquidity added.", tx.hash);
     await refreshBalances();
@@ -5298,7 +5155,7 @@
       return;
     }
     if (!canSign() || !sameAddress(state.positionsOwner, state.user)) {
-      setStatus("positionStatus", "Connect the owner wallet on Astar to manage this position.");
+      setStatus("positionStatus", "Connect the owner wallet on " + CHAIN.name + " to manage this position.");
       return;
     }
     if (state.busy) return;
@@ -5317,7 +5174,7 @@
     } catch (error) {
       if (action === "confirm-add" && error && error.message === "Cancelled.") setStatus("positionStatus", "Add liquidity closed.");
       else if (action !== "confirm-add" || !$("incModal").classList.contains("open")) {
-        setStatus("positionStatus", "Failed: " + (action === "confirm-add" ? explainIncrease(error) : explain(error)));
+        setStatus("positionStatus", "Failed: " + explainFor(error, [position.meta0, position.meta1], action === "confirm-add" ? explainIncrease(error) : explain(error)));
       }
     } finally {
       state.txTitle = "";
@@ -5373,7 +5230,7 @@
       tx = await npm.multicall(calls);
     }
     setStatus("positionStatus", "Pending…", tx.hash);
-    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Remove liquidity confirmation timed out. Check Blockscout.");
+    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Remove liquidity confirmation timed out. Check " + CHAIN.explorerName + ".");
     setStatus("positionStatus", collectOut
       ? (burn ? "Confirmed. Tokens sent to your wallet and the NFT was burned." : "Confirmed. Tokens sent to your wallet.")
       : "Confirmed. Collect to receive the tokens.", tx.hash);
@@ -5389,7 +5246,7 @@
     setStatus("positionStatus", "Waiting for signature…");
     const tx = await npm.burn(position.tokenId);
     setStatus("positionStatus", "Pending…", tx.hash);
-    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Burn confirmation timed out. Check Blockscout.");
+    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Burn confirmation timed out. Check " + CHAIN.explorerName + ".");
     setStatus("positionStatus", "Confirmed. The NFT was burned.", tx.hash);
   }
 
@@ -5425,8 +5282,8 @@
       tx = await npm.collect([position.tokenId, state.user, MAX_UINT128, MAX_UINT128]);
     }
     setStatus("positionStatus", "Pending…", tx.hash);
-    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Collect confirmation timed out. Check Blockscout.");
-    setStatus("positionStatus", unwrap ? "Confirmed. WASTR was paid out as ASTR." : "Confirmed.", tx.hash);
+    await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Collect confirmation timed out. Check " + CHAIN.explorerName + ".");
+    setStatus("positionStatus", unwrap ? "Confirmed. " + CHAIN.wrapped.symbol + " was paid out as " + CHAIN.native.symbol + "." : "Confirmed.", tx.hash);
     await refreshBalances();
   }
 
@@ -5604,9 +5461,51 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Deep links: ?tab=swap|positions|new|pools&in=ASTR&out=0x…&fee=3000
-  // Native ASTR is the only symbol accepted. Every other token is matched by
-  // normalized address against the loaded list (manifest tokens included).
+  // Network selector: opens the same tab on the other network, with the same pair when both tokens exist there.
+  // ---------------------------------------------------------------------------
+  function twinParam(target, token) {
+    if (!token) return null;
+    if (token.native) return target.native.symbol;
+    if (isWethAddress(token.address)) return target.wrapped.address;
+    const key = Object.keys(CHAIN.twins).find((name) => normalizeAddress(CHAIN.twins[name]) === normalizeAddress(token.address));
+    return (key && target.twins[key]) || null;
+  }
+
+  function networkUrl(target) {
+    const params = new URLSearchParams();
+    if (TAB_TO_URL[state.tab] && state.tab !== "swap") params.set("tab", TAB_TO_URL[state.tab]);
+    const mint = state.tab === "mint";
+    const tokenIn = twinParam(target, mint ? state.mintA : state.tokenIn);
+    const tokenOut = twinParam(target, mint ? state.mintB : state.tokenOut);
+    if (tokenIn && tokenOut) {
+      params.set("in", tokenIn);
+      params.set("out", tokenOut);
+    }
+    const query = params.toString();
+    return target.page + (query ? "?" + query : "");
+  }
+
+  function setupNetworkSelect() {
+    const select = $("networkSelect");
+    select.textContent = "";
+    Object.values(CHAINS).forEach((chain) => {
+      const option = document.createElement("option");
+      option.value = String(chain.chainId);
+      option.textContent = chain.name;
+      select.appendChild(option);
+    });
+    select.value = String(CHAIN.chainId);
+    select.onchange = () => {
+      const target = Object.values(CHAINS).find((chain) => String(chain.chainId) === select.value);
+      if (target && target !== CHAIN) window.location.assign(networkUrl(target));
+    };
+    // Back/forward can restore the page with the other network still selected.
+    window.addEventListener("pageshow", () => { select.value = String(CHAIN.chainId); });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Deep links: ?tab=swap|positions|new|pools&in=<gas token symbol>&out=0x…&fee=3000
+  // Tokens are matched against the loaded list by address, and by symbol where CHAIN.linkBySymbol is set.
   // ---------------------------------------------------------------------------
   const TAB_TO_URL = { swap: "swap", positions: "positions", mint: "new", pools: "pools" };
   const URL_TO_TAB = { swap: "swap", positions: "positions", new: "mint", pools: "pools" };
@@ -5614,16 +5513,16 @@
   function findListedToken(text) {
     const q = String(text || "").trim();
     if (!q) return null;
-    if (q.toUpperCase() === "ASTR") return NATIVE;
-    const addr = normalizeAddress(q);
-    if (!addr) return null;
-    return state.tokens.find((token) => !token.native && normalizeAddress(token.address) === addr) || null;
+    if (q.toUpperCase() === CHAIN.native.symbol) return NATIVE;
+    if (normalizeAddress(q)) return listedToken(q);
+    if (!CHAIN.linkBySymbol) return null;
+    return state.tokens.find((token) => !token.native && !token.imported && token.symbol.toUpperCase() === q.toUpperCase()) || null;
   }
 
   function tokenParam(token) {
     if (!token) return null;
-    if (token.native) return "ASTR";
-    return token.address || null;
+    if (token.native) return CHAIN.native.symbol;
+    return CHAIN.linkBySymbol && !token.imported ? token.symbol : token.address;
   }
 
   function applyDeepLink() {
@@ -5725,7 +5624,7 @@
       return;
     }
     if (!contractsReady() || !state.rpc) {
-      poolErrorState(box, "Pools load after the contracts are verified on Astar.");
+      poolErrorState(box, "Pools load after the contracts are verified on " + CHAIN.name + ".");
       return;
     }
     if (state.poolsLoaded && !force) return;
@@ -5764,14 +5663,14 @@
         return Object.assign({}, f, { b0, b1, usd });
       }));
       if (seq !== state.poolsSeq) return;
-      rows.sort((x, y) => (y.usd || 0) - (x.usd || 0) || (y.pool.liquidity > x.pool.liquidity ? 1 : -1));
+      sortPoolRows(rows);
       state.poolRows = rows;
       renderHero();
       box.textContent = "";
       if (!rows.length) {
         const empty = document.createElement("div");
         empty.className = "v3-empty";
-        empty.innerHTML = "<p>No initialized Astar V3 pools for the listed tokens yet. Swaps need active liquidity; the first position can initialize and fund a pool.</p>";
+        empty.innerHTML = "<p>No initialized " + CHAIN.name + " V3 pools for the listed tokens yet. Swaps need active liquidity; the first position can initialize and fund a pool.</p>";
         const add = document.createElement("button");
         add.type = "button";
         add.className = "btn-primary";
@@ -5784,12 +5683,24 @@
       }
       state.poolsLoaded = true;
     } catch (error) {
-      if (seq === state.poolsSeq) poolErrorState(box, "Could not read pools from Astar: " + explain(error));
+      if (seq === state.poolsSeq) poolErrorState(box, "Could not read pools from " + CHAIN.name + ": " + explain(error));
       if (state.heroScan && !state.poolRows && !statsFresh()) {
         state.heroScan = false;
         setMetric("heroTvl", "—", "Could not read pools");
       }
     }
+  }
+
+  // TVL is live; volumes come from the stats file. A pool without the figure goes last, then TVL decides.
+  function sortPoolRows(rows) {
+    const by = $("poolSort").value;
+    const figure = (row) => {
+      if (by === "tvl") return row.usd || 0;
+      const daily = poolStats(row.pool.address);
+      const volume = daily && (by === "volume7d" ? daily.volume7d : daily.volume24h);
+      return volume && Number.isFinite(volume.usd) ? volume.usd : -1;
+    };
+    rows.sort((x, y) => figure(y) - figure(x) || (y.usd || 0) - (x.usd || 0) || (y.pool.liquidity > x.pool.liquidity ? 1 : -1));
   }
 
   function poolCard(row) {
@@ -5842,10 +5753,10 @@
     }
     const daily = poolStats(pool.address);
     if (daily) {
-      stat("24h volume", statsUsd(daily.volume24h.usd), daily.swaps24h + " swaps in the last 24h, valued using the stablecoin side when available. " + statsAgeText() + ".");
+      stat("24h volume", statsUsd(daily.volume24h.usd), daily.swaps24h + " swaps in the last 24h, " + CHAIN.valueText + ". " + statsAgeText() + ".");
       stat("24h fees", statsUsd(daily.fees24h.usd), "24h volume × " + feeLabel(req.fee) + " fee tier. " + statsAgeText() + ".");
       stat("Volume (7d)", hasUsdField(daily.volume7d) ? statsUsd(daily.volume7d.usd) : "—",
-        (Number.isInteger(daily.swaps7d) ? daily.swaps7d + " swaps in the last 7 days, valued using the stablecoin side when available. " : "7d volume is not in the stats file. ") + statsAgeText() + ".");
+        (Number.isInteger(daily.swaps7d) ? daily.swaps7d + " swaps in the last 7 days, " + CHAIN.valueText + ". " : "7d volume is not in the stats file. ") + statsAgeText() + ".");
       stat("Fees (7d)", hasUsdField(daily.fees7d) ? statsUsd(daily.fees7d.usd) : "—",
         "Each swap's input × " + feeLabel(req.fee) + " fee tier over the last 7 days. " + statsAgeText() + ".");
       stat("Fee APR", aprText(daily) + (aprLowLiq(daily) ? " · low liquidity" : ""), APR_TITLE + (aprLowLiq(daily) ? " " + LOW_LIQ_TEXT + "." : ""));
@@ -5868,7 +5779,7 @@
     link.href = V3_CONFIG.explorer + "/address/" + pool.address;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    link.textContent = "Pool on Blockscout ↗";
+    link.textContent = "Pool on " + CHAIN.explorerName + " ↗";
     const swap = document.createElement("button");
     swap.type = "button";
     swap.className = "btn-ghost";
@@ -5917,10 +5828,10 @@
     return card;
   }
 
-  // Shortcuts retain the ERC-20 shown on the pool card.
+  // Shortcuts keep the token shown on the pool card; the wrapped one trades as native where it is shown that way.
   function displayToken(meta) {
-    const listed = meta && meta.address ? state.tokens.find((t) => !t.native && t.address.toLowerCase() === meta.address.toLowerCase()) : null;
-    return listed || meta;
+    if (CHAIN.wrappedReadsAsNative && meta && meta.address && isWethAddress(meta.address)) return NATIVE;
+    return (meta && meta.address && listedToken(meta.address)) || meta;
   }
 
   // ---------------------------------------------------------------------------
@@ -6044,7 +5955,7 @@
     NonfungiblePositionManager: "Position manager (NFT)",
     SwapRouter: "Swap router",
     QuoterV2: "Quoter V2",
-    WETH9: "WASTR"
+    WETH9: CHAIN.wrapped.symbol
   };
 
   function renderContractLinks() {
@@ -6053,7 +5964,7 @@
     if (!allAddressesConfigured()) {
       if (!state.deployment) {
         const item = document.createElement("li");
-        item.textContent = "Astar deployment configuration unavailable.";
+        item.textContent = CHAIN.name + " deployment configuration unavailable.";
         list.appendChild(item);
         return;
       }
@@ -6091,7 +6002,7 @@
       link.className = "mono";
       link.textContent = shortAddr(V3_CONFIG[key]) + " ↗";
       link.title = V3_CONFIG[key];
-      link.setAttribute("aria-label", (CONTRACT_NAMES[key] || key) + " " + V3_CONFIG[key] + " on Blockscout");
+      link.setAttribute("aria-label", (CONTRACT_NAMES[key] || key) + " " + V3_CONFIG[key] + " on " + CHAIN.explorerName);
       item.appendChild(name);
       item.appendChild(link);
       list.appendChild(item);
@@ -6102,30 +6013,31 @@
     renderContractLinks();
     const value = $("statVerified");
     const sub = $("statVerifiedSub");
+    $("verifiedChip").hidden = !state.contractsVerified;
     if (state.contractsVerified) {
       value.textContent = ADDRESS_KEYS.length + " / " + ADDRESS_KEYS.length + " verified";
-      sub.textContent = "Contract code present at all five addresses. Factory owner was read, and factory() and WETH9() on the router, position manager, and quoter match the deployment factory and canonical WASTR.";
+      sub.textContent = "Contract code present at all five addresses. Factory owner was read, and factory() and WETH9() on the router, position manager, and quoter match the deployment factory and canonical " + CHAIN.wrapped.symbol + ".";
     } else if (!allAddressesConfigured()) {
       if (state.closedReason === "pre-deploy") {
         value.textContent = "Not published";
-        sub.textContent = "Astar V3 contracts are not published. No on-chain calls are made.";
+        sub.textContent = CHAIN.name + " V3 contracts are not published. No on-chain calls are made.";
       } else if (state.closedReason === "weth") {
         value.textContent = "Rejected";
-        sub.textContent = "Wrapped native must be canonical WASTR. No on-chain calls are made.";
+        sub.textContent = "Wrapped native must be canonical " + CHAIN.wrapped.symbol + ". No on-chain calls are made.";
       } else {
         value.textContent = "Unavailable";
-        sub.textContent = "Required Astar contract addresses could not be loaded.";
+        sub.textContent = "Required " + CHAIN.name + " contract addresses could not be loaded.";
       }
     } else if (state.verifyingContracts) {
       value.textContent = "Checking…";
-      sub.textContent = "Reading Astar";
+      sub.textContent = "Reading " + CHAIN.name;
     } else {
       value.textContent = "Not verified";
       sub.textContent = state.verifyError || "Contracts not ready";
     }
   }
 
-  // Live ASTR price: slot0 of a SoneVibe DEX V3 stable/WASTR pool. No external price fallback on Astar.
+  // Live price of the gas token: slot0 of a SoneVibe DEX V3 pool, then CHAIN.priceFallback if the network has one.
   async function loadOverview() {
     const value = $("statPrice");
     const sub = $("statPriceSub");
@@ -6145,12 +6057,14 @@
     let pair = null;
     let referenceFee = null;
     try {
-      const wbnb = await tokenMeta(REFERENCE_PAIR.tokenB);
+      const wbnb = await tokenMeta(V3_CONFIG.WETH9);
       const candidates = [];
-      for (const address of STABLE_ADDRESSES) {
+      const stables = CHAIN.reference ? [CHAIN.reference.stable.toLowerCase()] : STABLE_ADDRESSES;
+      const tiers = CHAIN.reference ? state.fees.filter((tier) => tier.fee === CHAIN.reference.fee) : state.fees;
+      for (const address of stables) {
         const stable = state.tokens.find(t => t.address && t.address.toLowerCase() === address) || await tokenMeta(address);
         const route = alignedPair(stable, wbnb);
-        for (const { fee } of state.fees) candidates.push({ route, a: route.token0, b: route.token1, fee });
+        for (const { fee } of tiers) candidates.push({ route, a: route.token0, b: route.token1, fee });
       }
       const pools = await poolStates(candidates);
       pools.forEach((p, i) => {
@@ -6165,7 +6079,7 @@
     }
     if (pool && pool.sqrtPrice > 0n && pool.liquidity > 0n) {
       state.overviewPool = pool;
-      const wbnbIs0 = pair.token0.toLowerCase() === REFERENCE_PAIR.tokenB.toLowerCase();
+      const wbnbIs0 = pair.token0.toLowerCase() === V3_CONFIG.WETH9.toLowerCase();
       const wbnbUsd = priceFloat(pool.sqrtPrice, pair.meta0.decimals, pair.meta1.decimals, !wbnbIs0);
       state.wbnbUsd = Number.isFinite(wbnbUsd) && wbnbUsd > 0 ? wbnbUsd : null;
       const invert = defaultInvert(pair.meta0, pair.meta1);
@@ -6174,14 +6088,21 @@
       showPriceChip();
       sub.textContent = "";
       sub.appendChild(document.createTextNode(priceUnit({ symbol: displaySymbol(pair.meta0) }, { symbol: displaySymbol(pair.meta1) }, invert) + " · SoneVibe DEX V3 " + feeLabel(referenceFee) + " pool · "));
-      addLink(V3_CONFIG.explorer + "/address/" + pool.address, "Blockscout ↗");
+      addLink(V3_CONFIG.explorer + "/address/" + pool.address, CHAIN.explorerName + " ↗");
       return;
     }
-    state.wbnbUsd = null;
     state.overviewPool = null;
+    state.wbnbUsd = await fallbackNativeUsd().catch(() => null);
+    if (state.wbnbUsd) {
+      value.textContent = fmtUsd(state.wbnbUsd);
+      value.title = "On-chain price";
+      showPriceChip();
+      sub.textContent = CHAIN.priceFallback.text;
+      return;
+    }
     value.textContent = "—";
     showPriceChip();
-    sub.textContent = "No price available from a liquid Astar WASTR pool against USDC or USDT.";
+    sub.textContent = CHAIN.noPriceText;
   }
 
   function bind() {
@@ -6221,12 +6142,13 @@
     $("incCancel").onclick = () => closeIncrease(false);
     $("incConfirm").onclick = () => closeIncrease(true);
     $("btnSwitchChain").onclick = async () => {
-      try { await switchToAstar(); } catch (error) { setStatus("swapStatus", explain(error)); }
+      try { await switchChain(); } catch (error) { setStatus("swapStatus", explain(error)); }
     };
     $("tabSwap").onclick = () => showTab("swap");
     $("tabPositions").onclick = () => showTab("positions");
     $("tabNew").onclick = () => showTab("mint");
     $("tabPools").onclick = () => showTab("pools");
+    $("poolSort").onchange = renderPoolRows;
     $("btnRefreshPools").onclick = () => loadPools(true);
     $("btnRecent").onclick = openRecent;
     $("closeRecent").onclick = () => $("recentModal").classList.remove("open");
@@ -6375,6 +6297,7 @@
       state.deployment = null;
     }
     bind();
+    setupNetworkSelect();
     restoreSettings();
     slippageLabel();
     renderWallet();
@@ -6463,6 +6386,7 @@
     quoteRoute: quoteRoute,
     nativeMsgValue: nativeMsgValue,
     NATIVE_VALUE_BUFFER: NATIVE_VALUE_BUFFER,
+    assertNativeBundle: assertNativeBundle,
     V3_CONFIG: V3_CONFIG
   };
   if (typeof window !== "undefined") window.V3_PAGE = api;
