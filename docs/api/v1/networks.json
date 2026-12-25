@@ -8,9 +8,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json",
       "status": "indexed",
-      "block": 141326743,
-      "updatedAt": 1798164859,
-      "expiresAt": 1798172059
+      "block": 141383385,
+      "updatedAt": 1798190379,
+      "expiresAt": 1798197579
     },
     {
       "chainId": 8453,
@@ -18,9 +18,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/base.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json",
       "status": "indexed",
-      "block": 74871417,
-      "updatedAt": 1798164659,
-      "expiresAt": 1798171859
+      "block": 74995645,
+      "updatedAt": 1798189504,
+      "expiresAt": 1798196704
     },
     {
       "chainId": 1868,
@@ -38,9 +38,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json",
       "status": "empty",
-      "block": 16040074,
-      "updatedAt": 1798165854,
-      "expiresAt": 1798173054
+      "block": 16043769,
+      "updatedAt": 1798188570,
+      "expiresAt": 1798195770
     },
     {
       "chainId": 420420419,
@@ -48,9 +48,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json",
       "status": "indexed",
-      "block": 24841029,
-      "updatedAt": 1798166712,
-      "expiresAt": 1798173912
+      "block": 24851990,
+      "updatedAt": 1798188888,
+      "expiresAt": 1798196088
     }
   ],
   "networks": [
@@ -149,6 +149,10 @@
       },
       "wrappedNative": "0x4200000000000000000000000000000000000006",
       "feeTiers": [
+        {
+          "fee": 50,
+          "tickSpacing": 1
+        },
         {
           "fee": 500,
           "tickSpacing": 10
