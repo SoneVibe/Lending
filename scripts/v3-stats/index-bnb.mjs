@@ -23,6 +23,18 @@
 // commit=true before it returns, including when the scan stops short of the
 // head. The public JSON is still written only when the scan reaches the snapshot.
 //
+// On 2026-12-25 some bsc.api.pocket.network backends answered eth_getLogs with
+// "invalid argument 0: block range exceeds maximum 500" for spans of 501 to
+// 5000 blocks that other backends on the same host served, and that a later
+// retry of the same span also served. Spans of 500 succeeded. index.mjs treats
+// that message as a range error and halves the chunk for the rest of the scan,
+// which multiplies request volume until HTTP 429 and the retry budget stop the
+// run. bnbFetch retries that one message on the same URL when the requested
+// span is greater than 500, then returns the error so a permanent limit still
+// shrinks the chunk. A real "exceed maximum block range 5000" is left alone.
+// Requests are paced, and the shared retry budget is 8 minutes so a catch-up
+// can finish header confirmation after the log scan.
+//
 // Window boundaries use resolveBnbBoundary instead of the shared binary search.
 // It measures the tip block time (0.45s only when that sample is unusable),
 // brackets the estimate, then binary-searches inside the bracket. Intermediate
@@ -61,12 +73,25 @@ const MAX_DOUBLINGS = 20;
 const MAX_PROBES = 64;
 const MAX_RETRY_ATTEMPTS = 5;
 const MAX_DELAY_MS = 10_000;
-const MAX_TOTAL_BACKOFF_MS = 90_000;
+// Shared across the run. 90s was exhausted by 429 backoff after false 500-block
+// range errors shrank the scan; 8 minutes still leaves room in the 20-minute job.
+export const MAX_TOTAL_BACKOFF_MS = 480_000;
+// Pocket backends that advertise a 500-block cap. Retry only above this span.
+export const POCKET_FALSE_RANGE_LIMIT = 500;
+export const MAX_FALSE_RANGE_ATTEMPTS = 5;
+const FALSE_RANGE_RETRY_MS = 120;
+// Light spacing between BNB RPC calls so the log pair is less likely to 429.
+export const REQUEST_PACE_MS = 100;
 
 const retryBudget = { remainingMs: MAX_TOTAL_BACKOFF_MS };
+let lastRequestAt = 0;
 
 export function resetBnbRetryBudget() {
   retryBudget.remainingMs = MAX_TOTAL_BACKOFF_MS;
+}
+
+export function resetBnbRequestPace() {
+  lastRequestAt = 0;
 }
 
 // Header sources only. Not used to confirm logs.
@@ -153,15 +178,43 @@ function budgetFor(hooks) {
   return retryBudget;
 }
 
+function sleepFor(hooks) {
+  return hooks && hooks.sleep ? hooks.sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function nowFor(hooks) {
+  return hooks && hooks.now ? hooks.now : Date.now;
+}
+
+function paceMsFor(hooks) {
+  if (hooks && hooks.paceMs != null) return Math.max(0, Number(hooks.paceMs) || 0);
+  // Tests pass hooks and keep the previous timing unless they set paceMs.
+  if (hooks) return 0;
+  return REQUEST_PACE_MS;
+}
+
+async function paceRequest(hooks) {
+  const paceMs = paceMsFor(hooks);
+  if (!(paceMs > 0)) return 0;
+  const now = nowFor(hooks);
+  const wait = lastRequestAt + paceMs - now();
+  lastRequestAt = now();
+  if (!(wait > 0)) return 0;
+  await sleepFor(hooks)(wait);
+  lastRequestAt = now();
+  return wait;
+}
+
 async function spendDelay(attempt, retryAfter, hooks) {
-  const sleep = hooks && hooks.sleep ? hooks.sleep : (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const random = hooks && hooks.random ? hooks.random : Math.random;
-  const now = hooks && hooks.now ? hooks.now : Date.now;
-  const delay = retryDelayMs(attempt, retryAfter, random, now());
+  const delay = retryDelayMs(attempt, retryAfter, hooks && hooks.random ? hooks.random : Math.random, nowFor(hooks)());
+  return spendBudgetedDelay(delay, hooks);
+}
+
+async function spendBudgetedDelay(delay, hooks) {
   const budget = budgetFor(hooks);
   if (delay > budget.remainingMs) throw new Error("RPC retry budget exhausted");
   budget.remainingMs -= delay;
-  await sleep(delay);
+  await sleepFor(hooks)(delay);
   return delay;
 }
 
@@ -179,6 +232,7 @@ export async function callWithRetry(originalFetch, url, options, hooks) {
   let lastError = null;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
+      await paceRequest(hooks);
       const res = await originalFetch(url, request);
       const text = await res.text();
       const contentType = res.headers && res.headers.get ? (res.headers.get("content-type") || "application/json") : "application/json";
@@ -215,6 +269,73 @@ export function requestedBlock(options) {
   }
 }
 
+function parseRpcBody(options) {
+  if (!options || typeof options.body !== "string") return null;
+  try { return JSON.parse(options.body); }
+  catch { return null; }
+}
+
+// Inclusive eth_getLogs span. Null when the request is not a numbered log range.
+export function getLogsBlockSpan(options) {
+  const body = parseRpcBody(options);
+  if (!body || body.method !== "eth_getLogs") return null;
+  const filter = body.params && body.params[0];
+  if (!filter || filter.fromBlock == null || filter.toBlock == null) return null;
+  try {
+    const from = BigInt(filter.fromBlock);
+    const to = BigInt(filter.toBlock);
+    if (to < from) return null;
+    const span = to - from + 1n;
+    if (span > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+    return Number(span);
+  } catch {
+    return null;
+  }
+}
+
+export function rpcErrorText(text) {
+  if (typeof text !== "string" || !text) return "";
+  try {
+    const json = JSON.parse(text);
+    if (json && json.error) {
+      const err = json.error;
+      if (typeof err === "string") return err;
+      if (err && typeof err.message === "string") return err.message;
+    }
+  } catch {
+    return text;
+  }
+  return text;
+}
+
+// True only for the intermittent Pocket 500-block message on a span that is
+// actually larger than 500. "exceed maximum block range 5000" does not match.
+export function isFalsePocketRangeError(text, span) {
+  if (!Number.isSafeInteger(span) || span <= POCKET_FALSE_RANGE_LIMIT) return false;
+  return /block range exceeds maximum 500\b/i.test(rpcErrorText(text));
+}
+
+async function readResponseText(res) {
+  if (res && typeof res.clone === "function") return res.clone().text();
+  return res.text();
+}
+
+// Retry the false 500-block error on the same URL. After the attempt cap, return
+// the error so index.mjs can still shrink a span the node truly cannot serve.
+async function recoverFalseRange(originalFetch, url, options, hooks, first) {
+  const span = getLogsBlockSpan(options);
+  if (!(span > POCKET_FALSE_RANGE_LIMIT)) return first;
+  const attempts = hooks && hooks.falseRangeAttempts ? hooks.falseRangeAttempts : MAX_FALSE_RANGE_ATTEMPTS;
+  let res = first;
+  for (let attempt = 1; attempt < attempts; attempt++) {
+    const text = await readResponseText(res);
+    if (!isFalsePocketRangeError(text, span)) return res;
+    await spendBudgetedDelay(FALSE_RANGE_RETRY_MS, hooks);
+    res = await callWithRetry(originalFetch, url, options, hooks);
+  }
+  return res;
+}
+
 // B2: a fallback header is usable only when it is the block that was requested.
 export function headerNumberMatches(requested, result) {
   if (requested == null) return true;
@@ -224,12 +345,13 @@ export function headerNumberMatches(requested, result) {
 }
 
 export async function bnbFetch(originalFetch, url, options, fallbacks = BNB_HEADER_FALLBACKS, hooks) {
-  const res = await callWithRetry(originalFetch, url, options, hooks);
+  let res = await callWithRetry(originalFetch, url, options, hooks);
   let method = "";
   if (options && typeof options.body === "string") {
     try { method = JSON.parse(options.body).method || ""; }
     catch { method = ""; }
   }
+  if (method === "eth_getLogs") res = await recoverFalseRange(originalFetch, url, options, hooks, res);
   if (method !== "eth_getBlockByNumber") return res;
   const text = await res.text();
   let json;
