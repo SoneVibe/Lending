@@ -8,9 +8,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json",
       "status": "indexed",
-      "block": 141261934,
-      "updatedAt": 1798135690,
-      "expiresAt": 1798142890
+      "block": 141326743,
+      "updatedAt": 1798164859,
+      "expiresAt": 1798172059
     },
     {
       "chainId": 8453,
@@ -18,9 +18,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/base.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json",
       "status": "indexed",
-      "block": 74802094,
-      "updatedAt": 1798150794,
-      "expiresAt": 1798157994
+      "block": 74871417,
+      "updatedAt": 1798164659,
+      "expiresAt": 1798171859
     },
     {
       "chainId": 1868,
@@ -38,9 +38,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json",
       "status": "empty",
-      "block": 16037796,
-      "updatedAt": 1798151874,
-      "expiresAt": 1798159074
+      "block": 16039619,
+      "updatedAt": 1798163076,
+      "expiresAt": 1798170276
     },
     {
       "chainId": 420420419,
@@ -48,9 +48,9 @@
       "manifest": "https://sonevibe.github.io/Lending/deployments/polkadot-hub.json",
       "stats": "https://sonevibe.github.io/Lending/data/v3-stats-polkadot-hub.json",
       "status": "indexed",
-      "block": 24832782,
-      "updatedAt": 1798150056,
-      "expiresAt": 1798157256
+      "block": 24839647,
+      "updatedAt": 1798163928,
+      "expiresAt": 1798171128
     }
   ],
   "pools": [
@@ -69,16 +69,16 @@
         "address": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
         "symbol": "WBNB",
         "decimals": 18,
-        "usd": 466.32088472
+        "usd": 464.14455274
       },
       "tickSpacing": 10,
       "createdBlock": 137129661,
       "active": true,
-      "tvlUsd": 8.99,
-      "volume24hUsd": 3.74,
-      "swaps24h": 67,
-      "volume7dUsd": 31.72,
-      "swaps7d": 527
+      "tvlUsd": 8.98,
+      "volume24hUsd": 5.36,
+      "swaps24h": 72,
+      "volume7dUsd": 32.04,
+      "swaps7d": 526
     },
     {
       "chainId": 56,
@@ -115,7 +115,7 @@
         "address": "0x2170Ed0880ac9A755fd29B2688956BD959F933F8",
         "symbol": "ETH",
         "decimals": 18,
-        "usd": 1564.5169649
+        "usd": 1570.01084633
       },
       "token1": {
         "address": "0x55d398326f99059fF775485246999027B3197955",
@@ -126,11 +126,11 @@
       "tickSpacing": 10,
       "createdBlock": 137306871,
       "active": true,
-      "tvlUsd": 862.68,
-      "volume24hUsd": 1878.01,
-      "swaps24h": 416,
-      "volume7dUsd": 15859.01,
-      "swaps7d": 3401
+      "tvlUsd": 860.97,
+      "volume24hUsd": 2031.25,
+      "swaps24h": 445,
+      "volume7dUsd": 15518.73,
+      "swaps7d": 3343
     },
     {
       "chainId": 56,
@@ -141,7 +141,7 @@
         "address": "0x2170Ed0880ac9A755fd29B2688956BD959F933F8",
         "symbol": "ETH",
         "decimals": 18,
-        "usd": 1564.5169649
+        "usd": 1570.01084633
       },
       "token1": {
         "address": "0x55d398326f99059fF775485246999027B3197955",
@@ -178,11 +178,11 @@
       "tickSpacing": 1,
       "createdBlock": 139950860,
       "active": true,
-      "tvlUsd": 1227.73,
-      "volume24hUsd": 26012.64,
-      "swaps24h": 432,
-      "volume7dUsd": 59219.01,
-      "swaps7d": 1292
+      "tvlUsd": 1224.91,
+      "volume24hUsd": 20618.91,
+      "swaps24h": 301,
+      "volume7dUsd": 59888.67,
+      "swaps7d": 1262
     },
     {
       "chainId": 56,
@@ -204,11 +204,37 @@
       "tickSpacing": 1,
       "createdBlock": 140573409,
       "active": true,
-      "tvlUsd": 121.34,
-      "volume24hUsd": 1129.34,
-      "swaps24h": 103,
-      "volume7dUsd": 3532.32,
-      "swaps7d": 324
+      "tvlUsd": 121.18,
+      "volume24hUsd": 1007.96,
+      "swaps24h": 77,
+      "volume7dUsd": 3685.86,
+      "swaps7d": 333
+    },
+    {
+      "chainId": 56,
+      "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "address": "0xB84c12089AD2010Aad23C0eE8F4c51b53cBdd285",
+      "fee": 50,
+      "token0": {
+        "address": "0x55d398326f99059fF775485246999027B3197955",
+        "symbol": "USDT",
+        "decimals": 18,
+        "usd": 1
+      },
+      "token1": {
+        "address": "0xbe9D156892E55e7154BcD3cB0FEA677F9D3103E1",
+        "symbol": "SPCXB",
+        "decimals": 18,
+        "usd": 155.0373712
+      },
+      "tickSpacing": 1,
+      "createdBlock": 141275872,
+      "active": true,
+      "tvlUsd": 3.88,
+      "volume24hUsd": 0.24,
+      "swaps24h": 4,
+      "volume7dUsd": 0.24,
+      "swaps7d": 4
     },
     {
       "chainId": 8453,
@@ -233,8 +259,8 @@
       "tvlUsd": null,
       "volume24hUsd": 0,
       "swaps24h": 0,
-      "volume7dUsd": 96.64,
-      "swaps7d": 159
+      "volume7dUsd": 76.31,
+      "swaps7d": 129
     },
     {
       "chainId": 8453,
@@ -259,8 +285,8 @@
       "tvlUsd": null,
       "volume24hUsd": 0,
       "swaps24h": 0,
-      "volume7dUsd": 80.33,
-      "swaps7d": 146
+      "volume7dUsd": 63.41,
+      "swaps7d": 117
     },
     {
       "chainId": 420420419,
