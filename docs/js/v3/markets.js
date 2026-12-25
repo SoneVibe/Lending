@@ -19,6 +19,7 @@ export const metric = n => Number.isFinite(n) && n >= 0;
 export const active = p => Number(p.liquidity) > 0 && Number(p.sqrtPriceX96) > 0;
 export const fresh = (s, now = Date.now()) => !!s && now - s.updatedAt * 1000 <= 7200000 && s.updatedAt * 1000 <= now + 600000;
 export const keyOf = (chain, p) => `${chain.chainId}:${p.address.toLowerCase()}`;
+export const exposureOf = (chainId, address) => exposures.get(`${chainId}:${String(address || "").toLowerCase()}`) || null;
 export const pairOf = (chain, p) => `${chain.chainId}:${[p.token0, p.token1].map(t => t.address.toLowerCase()).sort().join(":")}`;
 
 export function validManifest(chain, d) {

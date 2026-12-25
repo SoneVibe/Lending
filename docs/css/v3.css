@@ -13,6 +13,8 @@
 .v3-note { color: var(--text-muted); font-size: .85rem; line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
 .v3-note.v3-warn { color: var(--warning); }
 .v3-note.v3-bad { color: var(--danger); }
+.v3-exposure { margin-top: 10px; }
+.v3-exposure a { color: var(--accent, #7dd3fc); }
 .v3-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
 .v3-tabs .btn-ghost[aria-selected="true"] { border-color: var(--success); color: #fff; }
 .v3-panel { width: 100%; max-width: 560px; min-width: 0; }
