@@ -46,7 +46,9 @@ const BASE = {
 };
 const SONEIUM = {
   USDCE: "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369",
-  USDT: "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35"
+  USDT: "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35",
+  ASTR: "0x2CAE934a1e84F693fbb78CA5ED3B0A6893259441",
+  WBTC: "0x0555E30da8f98308EdB960aa94C0Db47230d2B9c"
 };
 const ASTAR = {
   WASTR: "0x37795FdD8C165CaB4D6c05771D564d80439CD093", // canonical, not the old ArthSwap WASTR 0xAeaa…F720
@@ -162,7 +164,7 @@ export const CHAINS = {
     routeText: "WETH, USDC.e, or USDT",
     defaultQuote: [SONEIUM.USDCE],
     twins: { USDC: SONEIUM.USDCE, USDT: SONEIUM.USDT },
-    common: [null, WETH_PREDEPLOY, SONEIUM.USDCE, SONEIUM.USDT],
+    common: [null, WETH_PREDEPLOY, SONEIUM.USDCE, SONEIUM.USDT, SONEIUM.ASTR, SONEIUM.WBTC],
     majorSymbols: ["WETH", "ETH"],
     valueText: STABLE_SIDE_VALUE,
     noPriceText: "No price available from a liquid Soneium WETH/USDC.e or WETH/USDT pool."
