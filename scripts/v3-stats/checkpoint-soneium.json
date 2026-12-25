@@ -1,21 +1,21 @@
 {
-  "checksum": "6cc4d2733bcb4ed90412e36bfcad1c3eece9f902d1334a11326ec88658e92ace",
+  "checksum": "7dc98ca049eea2d779e952927a004fb6bbf23cdc8c807bb171fe922e2f05a6dd",
   "body": {
     "version": 4,
     "chainId": 1868,
     "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
     "deployBlock": 31935876,
-    "cursor": 32435619,
+    "cursor": 32535555,
     "anchor": {
-      "number": 32435555,
-      "hash": "0x0b50e6e9e65d1113717d86ba951bb66bae1f9a534d8410460e53a998c788827c"
+      "number": 32535491,
+      "hash": "0x049a506a93c614d1fa032049dee431145d08e44ce9b63153ad9048836c4466b2"
     },
     "counts": {
-      "pools": 0,
-      "swaps": 0
+      "pools": 3,
+      "swaps": 6
     },
     "aggregates": {
-      "aggregatedThroughBlock": 32128218,
+      "aggregatedThroughBlock": 32228154,
       "volume1e18": "0",
       "fees1e18": "0",
       "swaps": 0,
@@ -23,6 +23,11 @@
       "unpricedFeesByToken": {}
     },
     "feeTiers": [
+      {
+        "fee": 50,
+        "tickSpacing": 1,
+        "block": 32516231
+      },
       {
         "fee": 500,
         "tickSpacing": 10,
@@ -39,7 +44,93 @@
         "block": 31935876
       }
     ],
-    "pools": [],
-    "swaps": []
+    "pools": [
+      {
+        "address": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
+        "token0": "0x2CAE934a1e84F693fbb78CA5ED3B0A6893259441",
+        "token1": "0x4200000000000000000000000000000000000006",
+        "fee": 50,
+        "tickSpacing": 1,
+        "createdBlock": 32516579
+      },
+      {
+        "address": "0xF60Ed729426885C5Ef39EFF0C085da3F6332A032",
+        "token0": "0x4200000000000000000000000000000000000006",
+        "token1": "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369",
+        "fee": 50,
+        "tickSpacing": 1,
+        "createdBlock": 32516850
+      },
+      {
+        "address": "0x793199126543e20c53b6C8aa9C711CD7A96FFF0D",
+        "token0": "0x2CAE934a1e84F693fbb78CA5ED3B0A6893259441",
+        "token1": "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369",
+        "fee": 50,
+        "tickSpacing": 1,
+        "createdBlock": 32517382
+      }
+    ],
+    "swaps": [
+      {
+        "block": 32517792,
+        "pool": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
+        "tx": "0x24301e489bb8d25ec997c87b420ed6233f9e06aa769e255ca9c88b52dcece5ef",
+        "logIndex": 2,
+        "amount0": "1000000000000000000",
+        "amount1": "-2370783377469",
+        "stable0": "0",
+        "stable1": "0"
+      },
+      {
+        "block": 32517792,
+        "pool": "0xF60Ed729426885C5Ef39EFF0C085da3F6332A032",
+        "tx": "0x24301e489bb8d25ec997c87b420ed6233f9e06aa769e255ca9c88b52dcece5ef",
+        "logIndex": 5,
+        "amount0": "2370783377469",
+        "amount1": "-3696",
+        "stable0": "0",
+        "stable1": "3696"
+      },
+      {
+        "block": 32517862,
+        "pool": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
+        "tx": "0x3620c3f6bc4994c6f73200702d76735128a42c09463ee0612ad61b3fe20c1532",
+        "logIndex": 2,
+        "amount0": "1000000000000000000",
+        "amount1": "-2370387308589",
+        "stable0": "0",
+        "stable1": "0"
+      },
+      {
+        "block": 32530091,
+        "pool": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
+        "tx": "0xac4fa111009bf61caa0ea014108db605aff07bce360bfefe7c5c4cd20689594b",
+        "logIndex": 8,
+        "amount0": "108182910183050353159",
+        "amount1": "-254117604822129",
+        "stable0": "0",
+        "stable1": "0"
+      },
+      {
+        "block": 32530611,
+        "pool": "0xF60Ed729426885C5Ef39EFF0C085da3F6332A032",
+        "tx": "0x53e51b82cf5bda14e3b080b08d09155d542668f77ba8e9f498b3e98088f7bd73",
+        "logIndex": 9,
+        "amount0": "-105056742214682",
+        "amount1": "167239",
+        "stable0": "0",
+        "stable1": "167239"
+      },
+      {
+        "block": 32535097,
+        "pool": "0xF60Ed729426885C5Ef39EFF0C085da3F6332A032",
+        "tx": "0xda2deb9321b05c82afc344e34a14bbff542e7029eb0ff681719a575babebd1a4",
+        "logIndex": 5,
+        "amount0": "98750000000000",
+        "amount1": "-157377",
+        "stable0": "0",
+        "stable1": "157377"
+      }
+    ]
   }
 }
