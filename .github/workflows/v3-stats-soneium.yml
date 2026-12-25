@@ -91,6 +91,12 @@ jobs:
     permissions:
       actions: write
     steps:
+      - name: Refresh agent-api feeds
+        if: needs.build.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run agent-api.yml --repo "$GITHUB_REPOSITORY" --ref main || true
       - name: Sleep and dispatch next run
         env:
           GH_TOKEN: ${{ github.token }}
