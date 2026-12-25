@@ -17,6 +17,7 @@ import { exposureOf } from "./markets.js";
 import {
   isTransientQuoteError, isQuoteRevert, isInsufficientLiquidityError, noQuoteError
 } from "./quote-errors.js";
+import { recheckWalletSession } from "./wallet-session.js";
 
 (function () {
   "use strict";
@@ -888,7 +889,11 @@ import {
     return null;
   }
 
+  // Bumped on connect/clear so an in-flight recheck cannot revive a closed session.
+  let walletCheckId = 0;
+
   function clearWallet() {
+    walletCheckId += 1;
     detachWalletEvents(state.eth);
     sessionStorage.removeItem(KIND_KEY);
     if (window.SessionManager) window.SessionManager.clear();
@@ -925,31 +930,55 @@ import {
   }
 
   function onAccountsChanged(accounts) {
-    recheckAccounts(accounts).catch(() => {});
+    runWalletRecheck(accounts).catch(() => {});
   }
 
-  // Some wallets emit an empty accountsChanged while a confirmation popup is open.
-  // Clear the session only when eth_accounts is also empty.
-  async function recheckAccounts(accounts) {
-    if (!accounts || !accounts.length) {
-      try {
-        accounts = state.eth ? await state.eth.request({ method: "eth_accounts" }) : [];
-      } catch (error) {
-        if (state.busy) return;
-        accounts = [];
+  // MetaMask can emit disconnect or accountsChanged([]) on a brief RPC drop or
+  // service-worker restart. Re-read eth_accounts before treating that as a logout.
+  async function refreshWalletSession(eth, user, checkId) {
+    const stillCurrent = () => checkId === walletCheckId && state.eth === eth && state.user === user;
+    if (!stillCurrent()) return;
+    const provider = new ethers.BrowserProvider(eth);
+    let signer = null;
+    try {
+      signer = await provider.getSigner();
+    } catch (error) {
+      signer = null;
+    }
+    if (!stillCurrent()) return;
+    state.provider = provider;
+    state.signer = signer;
+    try {
+      const chainId = await walletChainId();
+      if (!stillCurrent()) return;
+      state.chainId = chainId;
+    } catch (error) {}
+    if (!stillCurrent()) return;
+    renderWallet();
+    renderBanners();
+    syncButtons();
+  }
+
+  async function runWalletRecheck(hintedAccounts) {
+    const checkId = ++walletCheckId;
+    const eth = state.eth;
+    const user = state.user;
+    await recheckWalletSession({
+      eth,
+      user,
+      requestAccounts: (provider) => provider.request({ method: "eth_accounts" }),
+      isCurrent: () => checkId === walletCheckId && state.eth === eth && state.user === user,
+      isBusy: () => state.busy,
+      refresh: () => refreshWalletSession(eth, user, checkId),
+      reload: () => window.location.reload(),
+      clear: () => {
+        if (checkId === walletCheckId && state.eth === eth) clearWallet();
       }
-    }
-    if (!accounts || !accounts.length) {
-      clearWallet();
-      return;
-    }
-    if (state.user && ethers.getAddress(accounts[0]) === state.user) return;
-    // A different account: reload so no state from the previous account can be reused.
-    window.location.reload();
+    }, hintedAccounts);
   }
 
   function onDisconnect() {
-    clearWallet();
+    runWalletRecheck().catch(() => {});
   }
 
   function detachWalletEvents(eth) {
@@ -973,6 +1002,7 @@ import {
       }
       throw new Error("The wallet did not return an account.");
     }
+    walletCheckId += 1;
     state.kind = kind;
     state.eth = eth;
     state.user = ethers.getAddress(accounts[0]);
@@ -6287,9 +6317,9 @@ import {
       window.open(V3_CONFIG.explorer + "/address/" + state.user, "_blank", "noopener,noreferrer");
     };
     $("btnDisconnect").onclick = async () => {
-      sessionStorage.removeItem(KIND_KEY);
-      if (window.SessionManager) window.SessionManager.clear();
-      try { if (state.eth && state.eth.disconnect) await state.eth.disconnect(); } catch (error) {}
+      const eth = state.eth;
+      clearWallet();
+      try { if (eth && eth.disconnect) await eth.disconnect(); } catch (error) {}
       window.location.reload();
     };
     $("closeWallet").onclick = () => $("walletModal").classList.remove("open");
