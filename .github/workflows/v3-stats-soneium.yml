@@ -50,8 +50,11 @@ jobs:
         working-directory: scripts/v3-stats
         env:
           V3_STATS_NETWORK: soneium
-          # Optional private Soneium RPCs. Empty/unset falls back to public defaults in index.mjs.
-          V3_STATS_RPCS: ${{ secrets.V3_STATS_SONEIUM_RPCS }}
+          # Optional private Soneium RPCs. Empty/unset falls back to public defaults that
+          # support archive eth_getLogs. publicnode rejects archive logs without a token.
+          V3_STATS_RPCS: ${{ secrets.V3_STATS_SONEIUM_RPCS || 'https://rpc.soneium.org,https://soneium.drpc.org,https://soneium-mainnet.rpc.sentio.xyz' }}
+          # drpc max 101 blocks and sentio max 100; 100 keeps 2-RPC confirmation aligned.
+          V3_STATS_LOG_RANGE: "100"
           # Soneium public RPCs prefer smaller getLogs windows; keep steps modest vs BNB default 5M.
           V3_STATS_STEP: 100000
         run: node index.mjs

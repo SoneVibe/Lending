@@ -38,6 +38,7 @@
   "nativeCurrencyLabel": "ETH",
   "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
   "feeTiers": [
+    { "fee": 50, "tickSpacing": 1 },
     { "fee": 500, "tickSpacing": 10 },
     { "fee": 3000, "tickSpacing": 60 },
     { "fee": 10000, "tickSpacing": 200 }
