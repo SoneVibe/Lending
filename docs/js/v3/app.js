@@ -4172,6 +4172,19 @@ import {
     let minted = false;
     try {
       await ensureChain();
+      const startUser = state.user;
+      const assertMintSession = () => {
+        if (!state.user || !state.signer) {
+          throw new Error("Wallet disconnected. Reconnect and submit again. An approval already confirmed stays at the exact amount.");
+        }
+        if (!sameAddress(state.user, startUser)) {
+          throw new Error("The connected account changed. Submit again with the original wallet. An approval already confirmed stays at the exact amount.");
+        }
+        if (state.chainId !== V3_CONFIG.chainId) {
+          throw new Error("The network changed. Switch back to " + CHAIN.name + " and submit again.");
+        }
+      };
+      assertMintSession();
       await refreshMintPool();
       const plan = describeMint();
       if (!plan || plan.liquidity === 0n) throw new Error("Those amounts do not add liquidity at the current price.");
@@ -4191,9 +4204,7 @@ import {
         const ok = await ensureAllowance(second, amountFor(second), V3_CONFIG.NonfungiblePositionManager, "mintStatus");
         if (!ok) { setStatus("mintStatus", "Approval cancelled."); return; }
       }
-      if (!state.user || !state.signer) {
-        throw new Error("Wallet disconnected. Reconnect and submit again. An approval already confirmed stays at the exact amount.");
-      }
+      assertMintSession();
       await refreshMintPool();
       const again = describeMint();
       if (!again || state.mintFee !== fee || again.used0 < plan.min0 || again.used1 < plan.min1) {
@@ -4201,6 +4212,10 @@ import {
         await runMintPreview();
         return;
       }
+      // Native value always travels with refundETH() in the same multicall, never as a bare mint.
+      await ensureChain();
+      assertMintSession();
+      const npm = new ethers.Contract(V3_CONFIG.NonfungiblePositionManager, NPM_ABI, state.signer);
       const mintArgs = [
         plan.pair.token0,
         plan.pair.token1,
@@ -4214,12 +4229,6 @@ import {
         state.user,
         deadline()
       ];
-      // Native value always travels with refundETH() in the same multicall, never as a bare mint.
-      await ensureChain();
-      if (!state.user || !state.signer) {
-        throw new Error("Wallet disconnected. Reconnect and submit again. An approval already confirmed stays at the exact amount.");
-      }
-      const npm = new ethers.Contract(V3_CONFIG.NonfungiblePositionManager, NPM_ABI, state.signer);
       const calls = [];
       if (again.isNewPool) {
         calls.push(npm.interface.encodeFunctionData("createAndInitializePoolIfNecessary", [
@@ -4238,6 +4247,11 @@ import {
         : (calls.length > 1 ? await npm.multicall(calls) : await npm.mint(mintArgs));
       setStatus("mintStatus", "Pending…", tx.hash);
       await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Mint confirmation timed out. Check " + CHAIN.explorerName + ".");
+      if (!state.user || !sameAddress(state.user, startUser) || state.chainId !== V3_CONFIG.chainId) {
+        setStatus("mintStatus", "Mint confirmed, but the connected account or network changed. Check the transaction on " + CHAIN.explorerName + ".", tx.hash);
+        minted = true;
+        return;
+      }
       setStatus("mintStatus", "Confirmed.", tx.hash);
       await refreshBalances();
       state.mintPairKey = null;
@@ -5314,7 +5328,7 @@ import {
     document.querySelectorAll("#positionList [data-sign]").forEach((button) => {
       if (button.getAttribute("data-act") === "confirm-add") return;
       button.disabled = !signOk;
-      button.title = signOk ? "" : (state.busy ? "Transaction in progress…" : (own ? "Connect a wallet on " + CHAIN.name + " to sign." : "Read-only view."));
+      button.title = signOk ? "" : (state.busy ? "Transaction in progress." : (own ? "Connect a wallet on " + CHAIN.name + " to sign." : "Read-only view."));
     });
   }
 

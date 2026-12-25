@@ -91,4 +91,12 @@ test("no usable pool is outside quote classification", () => {
   assert.equal(isInsufficientLiquidityError(noPool), false);
   assert.equal(isQuoteRevert(noPool), false);
   assert.equal(isTransientQuoteError(noPool), false);
+  const error = noQuoteError({
+    exactOut: true,
+    errors: [noPool],
+    probeOk: false,
+    chainName: "BNB Chain"
+  });
+  assert.equal(error.message, generic);
+  assert.notEqual(error.message, INSUFFICIENT_LIQUIDITY);
 });
