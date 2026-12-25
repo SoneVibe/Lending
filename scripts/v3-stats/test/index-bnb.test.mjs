@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { NETWORKS } from "../network.mjs";
 import {
   BNB_DEPLOY_BLOCK, BNB_HEADER_FALLBACKS, BNB_STATS_LOG_RANGE, BNB_STATS_RPCS, BNB_STATS_STEP, FALLBACK_BLOCK_TIME_SEC,
-  HEADER_TIMEOUT_MS, bnbFetch, bnbHeaderBody, confirmHeaderOnTwo, headerFallbackOrder, headerNumberMatches,
-  isRetryableStatus, isRetryableThrown, measuredBlockTime, parseRetryAfter, readHeaderFromRpc,
-  requestedBlock, resetBnbRetryBudget, resolveBnbBoundary, retryDelayMs, rotatingHeaderFetch
+  HEADER_TIMEOUT_MS, MAX_FALSE_RANGE_ATTEMPTS, MAX_TOTAL_BACKOFF_MS, POCKET_FALSE_RANGE_LIMIT, REQUEST_PACE_MS,
+  bnbFetch, bnbHeaderBody, confirmHeaderOnTwo, getLogsBlockSpan, headerFallbackOrder, headerNumberMatches,
+  isFalsePocketRangeError, isRetryableStatus, isRetryableThrown, measuredBlockTime, parseRetryAfter, readHeaderFromRpc,
+  requestedBlock, resetBnbRequestPace, resetBnbRetryBudget, resolveBnbBoundary, retryDelayMs, rotatingHeaderFetch
 } from "../index-bnb.mjs";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
@@ -486,6 +487,151 @@ test("one lying endpoint cannot publish an early boundary", () => {
   });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.match(run.stdout, /ok/);
+});
+
+function logsCall(from, to) {
+  return JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "eth_getLogs",
+    params: [{ address: "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0", fromBlock: "0x" + from.toString(16), toBlock: "0x" + to.toString(16) }]
+  });
+}
+
+const FALSE_RANGE = { jsonrpc: "2.0", id: 1, error: { code: -32602, message: "invalid argument 0: block range exceeds maximum 500" } };
+const REAL_RANGE = { jsonrpc: "2.0", id: 1, error: { code: -32602, message: "exceed maximum block range 5000" } };
+
+test("the shared BNB retry budget is large enough for a catch-up after 429 backoff", () => {
+  assert.equal(POCKET_FALSE_RANGE_LIMIT, 500);
+  assert.equal(MAX_FALSE_RANGE_ATTEMPTS, 5);
+  assert.equal(REQUEST_PACE_MS, 100);
+  assert.equal(MAX_TOTAL_BACKOFF_MS, 480_000);
+  assert.ok(MAX_TOTAL_BACKOFF_MS > 90_000);
+});
+
+test("a false Pocket 500-block error is recognized only when the span exceeds 500", () => {
+  assert.equal(getLogsBlockSpan({ body: logsCall(1, 5000) }), 5000);
+  assert.equal(getLogsBlockSpan({ body: logsCall(10, 10) }), 1);
+  assert.equal(getLogsBlockSpan({ body: logsCall(20, 10) }), null);
+  assert.equal(getLogsBlockSpan({ body: JSON.stringify({ method: "eth_getBlockByNumber", params: ["0x1", false] }) }), null);
+  assert.equal(getLogsBlockSpan({ body: JSON.stringify({ method: "eth_getLogs", params: [{ fromBlock: "latest", toBlock: "0x10" }] }) }), null);
+  assert.equal(getLogsBlockSpan({}), null);
+
+  const message = JSON.stringify(FALSE_RANGE);
+  assert.equal(isFalsePocketRangeError(message, 5000), true);
+  assert.equal(isFalsePocketRangeError(message, 2500), true);
+  assert.equal(isFalsePocketRangeError(message, 625), true);
+  assert.equal(isFalsePocketRangeError(message, 501), true);
+  assert.equal(isFalsePocketRangeError(message, 500), false);
+  assert.equal(isFalsePocketRangeError(message, 312), false);
+  assert.equal(isFalsePocketRangeError(message, 50), false);
+  assert.equal(isFalsePocketRangeError(JSON.stringify(REAL_RANGE), 20000), false);
+  assert.equal(isFalsePocketRangeError(JSON.stringify(REAL_RANGE), 10000), false);
+  assert.equal(isFalsePocketRangeError(JSON.stringify({ error: { message: "block range exceeds maximum 5000" } }), 5000), false);
+  assert.equal(isFalsePocketRangeError("not json but block range exceeds maximum 500", 5000), true);
+  assert.equal(isFalsePocketRangeError(JSON.stringify({ result: [] }), 5000), false);
+});
+
+test("bnbFetch retries a false 500-block error on a wide span and then returns the logs", async () => {
+  resetBnbRetryBudget();
+  const delays = [];
+  let attempts = 0;
+  const recovered = await bnbFetch(async () => {
+    attempts += 1;
+    if (attempts < 3) return Response.json(FALSE_RANGE);
+    return Response.json({ jsonrpc: "2.0", id: 1, result: [{ logIndex: "0x1" }] });
+  }, "https://bsc.api.pocket.network", { body: logsCall(141261871, 141266870) }, [], {
+    sleep: async (ms) => { delays.push(ms); },
+    random: () => 0,
+    budget: { remainingMs: 480_000 }
+  });
+  assert.equal((await recovered.json()).result.length, 1);
+  assert.equal(attempts, 3);
+  assert.deepEqual(delays, [120, 120]);
+});
+
+test("bnbFetch does not retry a 500-block error when the span is 500 or less", async () => {
+  let attempts = 0;
+  const kept = await bnbFetch(async () => {
+    attempts += 1;
+    return Response.json(FALSE_RANGE);
+  }, "https://bsc.api.pocket.network", { body: logsCall(1, 500) }, [], {
+    sleep: async () => { throw new Error("span of 500 must not retry"); },
+    budget: { remainingMs: 480_000 }
+  });
+  assert.equal(attempts, 1);
+  assert.match((await kept.json()).error.message, /maximum 500/);
+
+  attempts = 0;
+  const small = await bnbFetch(async () => {
+    attempts += 1;
+    return Response.json(FALSE_RANGE);
+  }, "https://bsc.api.pocket.network", { body: logsCall(1, 312) }, [], {
+    sleep: async () => { throw new Error("span of 312 must not retry"); },
+    budget: { remainingMs: 480_000 }
+  });
+  assert.equal(attempts, 1);
+  assert.match((await small.json()).error.message, /maximum 500/);
+});
+
+test("a real 5000-block range error is returned without retrying", async () => {
+  let attempts = 0;
+  const kept = await bnbFetch(async () => {
+    attempts += 1;
+    return Response.json(REAL_RANGE);
+  }, "https://bsc.api.pocket.network", { body: logsCall(1, 20000) }, [], {
+    sleep: async () => { throw new Error("real range error must not retry"); },
+    budget: { remainingMs: 480_000 }
+  });
+  assert.equal(attempts, 1);
+  assert.match((await kept.json()).error.message, /maximum block range 5000/);
+});
+
+test("a permanent false 500-block error stops after the attempt cap", async () => {
+  let attempts = 0;
+  const kept = await bnbFetch(async () => {
+    attempts += 1;
+    return Response.json(FALSE_RANGE);
+  }, "https://bsc.api.pocket.network", { body: logsCall(1, 5000) }, [], {
+    sleep: async () => {},
+    budget: { remainingMs: 480_000 },
+    falseRangeAttempts: 4
+  });
+  assert.equal(attempts, 4);
+  assert.match((await kept.json()).error.message, /maximum 500/);
+});
+
+test("false-range retries fail closed when the shared budget cannot pay the delay", async () => {
+  let attempts = 0;
+  await assert.rejects(() => bnbFetch(async () => {
+    attempts += 1;
+    return Response.json(FALSE_RANGE);
+  }, "https://bsc.api.pocket.network", { body: logsCall(1, 2500) }, [], {
+    sleep: async () => {},
+    budget: { remainingMs: 0 }
+  }), /budget exhausted/);
+  assert.equal(attempts, 1);
+});
+
+test("BNB RPC calls are paced, and pacing does not spend the retry budget", async () => {
+  resetBnbRequestPace();
+  const delays = [];
+  let now = 1_000;
+  const hooks = {
+    paceMs: 100,
+    now: () => now,
+    sleep: async (ms) => { delays.push(ms); now += ms; },
+    budget: { remainingMs: 50 }
+  };
+  const fetchOk = async () => {
+    now += 10;
+    return Response.json({ jsonrpc: "2.0", id: 1, result: [] });
+  };
+  await bnbFetch(fetchOk, "https://bsc.api.pocket.network", { body: logsCall(1, 10) }, [], hooks);
+  await bnbFetch(fetchOk, "https://bsc.api.pocket.network", { body: logsCall(11, 20) }, [], hooks);
+  await bnbFetch(fetchOk, "https://bsc.mytokenpocket.vip", { body: logsCall(21, 30) }, [], hooks);
+  assert.deepEqual(delays, [90, 90]);
+  assert.equal(hooks.budget.remainingMs, 50);
 });
 
 test("the resolver is installed before any boundary search", () => {
