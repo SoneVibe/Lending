@@ -62,7 +62,14 @@ jobs:
       - name: Commit
         if: steps.stats.outputs.commit == 'true'
         run: |
-          git add -- docs/data/v3-stats-soneium.json scripts/v3-stats/checkpoint-soneium.json
+          files=()
+          [ -f docs/data/v3-stats-soneium.json ] && files+=(docs/data/v3-stats-soneium.json)
+          [ -f scripts/v3-stats/checkpoint-soneium.json ] && files+=(scripts/v3-stats/checkpoint-soneium.json)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No change."
+            exit 0
+          fi
+          git add -- "${files[@]}"
           if git diff --cached --quiet; then
             echo "No change."
             exit 0
