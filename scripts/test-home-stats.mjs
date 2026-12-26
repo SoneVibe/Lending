@@ -16,6 +16,10 @@ const networks = (...snapshots) => snapshots.map(snapshot => ({snapshot}));
 test("V3 snapshots are validated against the matching deployment and token list", () => {
   for (const c of Object.values(CHAINS)) {
     const d = json(c.manifest);
+    if (d.status === "pre-deploy") {
+      assert(!validManifest(c,d), c.name);
+      continue;
+    }
     assert(validManifest(c,d));
     let snapshot;
     try { snapshot = json(c.stats); } catch (e) { if (e.code === "ENOENT") continue; throw e; }

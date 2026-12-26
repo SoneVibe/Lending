@@ -20,7 +20,7 @@ const facts = rows => `<dl class="facts">${rows.map(([label, value]) =>
 const poolLink = (p, tab) => link(p.chain, tab, p.token0, p.token1, {fee: p.fee});
 const analytics = key => `analytics.html#${key === "bnb" ? "v3" : "v3-" + key}`;
 const mainRoles = {UniswapV3Factory:"Factory", SwapRouter:"Router", QuoterV2:"QuoterV2", NonfungiblePositionManager:"Position manager", WETH9:"Wrapped native"};
-const networks = new Map(Object.entries(CHAINS).map(([key, chain]) => [key, {key, chain, pools: []}]));
+const networks = new Map(Object.entries(CHAINS).filter(([, chain]) => chain.listed !== false).map(([key, chain]) => [key, {key, chain, pools: []}]));
 const current = () => networks.get($("network").value);
 let markets = [], opportunities = [], pairs = [];
 let sort = "trending", mode = "trade";

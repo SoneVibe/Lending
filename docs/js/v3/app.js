@@ -32,7 +32,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     nativeSymbol: CHAIN.native.symbol,
     explorer: CHAIN.explorer,
     rpcUrls: CHAIN.rpcUrls,
-    deadlineSeconds: 20 * 60,
+    deadlineSeconds: CHAIN.deadlineSeconds || 20 * 60,
     defaultSlippagePercent: 0.5,
     UniswapV3Factory: "",
     NonfungiblePositionManager: "",
@@ -132,7 +132,7 @@ import { recheckWalletSession } from "./wallet-session.js";
   ];
   const ERC20_ABI = [
     "function allowance(address owner, address spender) view returns (uint256)",
-    "function approve(address spender, uint256 amount) returns (bool)",
+    "function approve(address spender, uint256 amount)",
     "function balanceOf(address owner) view returns (uint256)",
     "function decimals() view returns (uint8)",
     "function symbol() view returns (string)",
@@ -644,6 +644,21 @@ import { recheckWalletSession } from "./wallet-session.js";
 
   function deadline() {
     return BigInt(Math.floor(Date.now() / 1000) + V3_CONFIG.deadlineSeconds);
+  }
+
+  function deadlineLabel() {
+    const seconds = V3_CONFIG.deadlineSeconds;
+    if (seconds % 60 === 0) {
+      const minutes = seconds / 60;
+      return minutes + (minutes === 1 ? " minute" : " minutes");
+    }
+    return seconds + " seconds";
+  }
+
+  function deadlineAdjective() {
+    const seconds = V3_CONFIG.deadlineSeconds;
+    if (seconds % 60 === 0) return (seconds / 60) + "-minute";
+    return seconds + "-second";
   }
 
   function allowedSpender(spender) {
@@ -3221,7 +3236,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     $("revFee").textContent = routeFees(trade.route).map(feeLabel).join(" + ") + " pool fee" + (trade.route.hops.length > 1 ? "s" : "") + " (included in the quote)";
     $("revRoute").textContent = "";
     $("revRoute").appendChild(routeNodes(trade.route));
-    $("revSlip").textContent = slippageLabel() + " · 20 minutes";
+    $("revSlip").textContent = slippageLabel() + " · " + deadlineLabel();
     const warn = $("revWarn");
     warn.hidden = !danger;
     warn.textContent = danger
@@ -3338,6 +3353,7 @@ import { recheckWalletSession } from "./wallet-session.js";
 
   // True when approve(spender, amount) would fail from the current allowance, so it must be
   // set to 0 first (USDT-style tokens). Most tokens accept a direct change: one prompt, not two.
+  // Empty return data is success: some tokens, including mainnet USDT, return nothing.
   async function approveNeedsReset(token, spender, amount) {
     try {
       const iface = new ethers.Interface(ERC20_ABI);
@@ -3347,7 +3363,14 @@ import { recheckWalletSession } from "./wallet-session.js";
         "Approval check timed out."
       );
       if (!out || out === "0x") return false;
-      return !iface.decodeFunctionResult("approve", out)[0];
+      try {
+        const decoded = iface.decodeFunctionResult("approve", out);
+        if (decoded.length) return !decoded[0];
+      } catch (error) {
+        // A 32-byte word is still treated as a bool when present.
+      }
+      if (/^0x0{64}$/i.test(out)) return true;
+      return false;
     } catch (error) {
       return true;
     }
@@ -4652,7 +4675,7 @@ import { recheckWalletSession } from "./wallet-session.js";
       + '<label class="v3-check"><input type="checkbox" data-field="burn"> Burn the empty NFT (only at 100% with collect)</label>'
       + '<div class="v3-preview" data-preview>—</div>'
       + '<button type="button" class="btn-primary-pro" data-act="confirm-remove" data-sign>Remove</button>'
-      + '<p class="v3-note">Minimum amounts use your slippage setting (' + esc(slippageLabel()) + "). Deadline: 20 minutes.</p>"
+      + '<p class="v3-note">Minimum amounts use your slippage setting (' + esc(slippageLabel()) + "). Deadline: " + deadlineLabel() + ".</p>"
       + "</div>";
     renderRangeBar(card.querySelector("[data-bar]"), view);
     card.querySelector("[data-invert]").onclick = () => {
@@ -5023,7 +5046,7 @@ import { recheckWalletSession } from "./wallet-session.js";
       error && error.info && error.info.error && error.info.error.message];
     const raw = parts.filter(Boolean).join(" ");
     if (/Price slippage check/i.test(raw)) return "The price moved more than your slippage (" + slippageLabel() + ") before the transaction ran. Nothing was deposited. Review the new amounts and try again.";
-    if (/Transaction too old/i.test(raw)) return "The 20-minute deadline passed. Nothing was deposited. Try again.";
+    if (/Transaction too old/i.test(raw)) return "The " + deadlineAdjective() + " deadline passed. Nothing was deposited. Try again.";
     if (/\bSTF\b/.test(raw)) return "The position manager could not pull a token. Check your balance and the exact approval, then try again.";
     if (/Not approved/i.test(raw)) return "This wallet does not own this position.";
     if (/insufficient funds/i.test(raw)) return "Not enough " + CHAIN.native.symbol + " for this amount" + (NATIVE_VALUE_BUFFER > 0n ? ", the 1 gwei refund buffer, and" : " plus") + " the network fee.";
@@ -5099,7 +5122,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     $("incRange").className = plan.inRange ? "v3-impact-ok" : "v3-impact-warn";
     $("incAfter").innerHTML = amountsHtml(position, plan.after[0], plan.after[1]);
     $("incMin").textContent = incAmountsText(position, plan.min0, plan.min1, plan.pay);
-    $("incSlip").textContent = slippageLabel() + " · 20 minutes";
+    $("incSlip").textContent = slippageLabel() + " · " + deadlineLabel();
     const ol = $("incSteps");
     ol.textContent = "";
     state.incSteps = incSteps(plan);
@@ -5668,6 +5691,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     const select = $("networkSelect");
     select.textContent = "";
     Object.values(CHAINS).forEach((chain) => {
+      if (chain.listed === false && chain !== CHAIN) return;
       const option = document.createElement("option");
       option.value = String(chain.chainId);
       option.textContent = chain.name;
