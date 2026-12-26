@@ -26,7 +26,7 @@ const REF = arg("ref", "origin/main");
 const NEW_ONLY = process.argv.includes("--new-only");
 const SHOTS = arg("shots", "");
 const { CHAINS } = await import("data:text/javascript;base64," + fs.readFileSync(path.join(root, "docs/js/v3/chains.js")).toString("base64"));
-const wanted = arg("chain", Object.keys(CHAINS).join(",")).split(",");
+const wanted = arg("chain", Object.keys(CHAINS).filter((key) => CHAINS[key].listed !== false).join(",")).split(",");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ---- static server: /old/ is the git ref, /new/ is the working tree ----

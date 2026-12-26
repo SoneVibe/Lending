@@ -1,0 +1,75 @@
+{
+  "status": "pre-deploy",
+  "name": "SoneVibe V3",
+  "chainId": 1,
+  "network": "Ethereum",
+  "explorer": "https://etherscan.io",
+  "rpcUrls": [
+    "https://ethereum-rpc.publicnode.com",
+    "https://eth.drpc.org",
+    "https://rpc.flashbots.net"
+  ],
+  "contracts": {
+    "UniswapV3Factory": "",
+    "SwapRouter": "",
+    "NonfungiblePositionManager": "",
+    "QuoterV2": "",
+    "NonfungibleTokenPositionDescriptor": "",
+    "NFTDescriptor": "",
+    "WETH9": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  },
+  "nativeCurrencyLabel": "ETH",
+  "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
+  "feeTiers": [
+    { "fee": 50, "tickSpacing": 1 },
+    { "fee": 300, "tickSpacing": 6 },
+    { "fee": 500, "tickSpacing": 10 },
+    { "fee": 3000, "tickSpacing": 60 },
+    { "fee": 10000, "tickSpacing": 200 }
+  ],
+  "pools": [],
+  "tokens": [
+    {
+      "chainId": 1,
+      "symbol": "WETH",
+      "name": "Wrapped Ether",
+      "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+      "decimals": 18,
+      "logoURI": "icons/weth.svg"
+    },
+    {
+      "chainId": 1,
+      "symbol": "USDC",
+      "name": "USD Coin",
+      "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "decimals": 6,
+      "logoURI": "icons/usdc.svg"
+    },
+    {
+      "chainId": 1,
+      "symbol": "USDT",
+      "name": "Tether USD",
+      "address": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+      "decimals": 6,
+      "logoURI": "icons/usdt.svg"
+    },
+    {
+      "chainId": 1,
+      "symbol": "JPYC",
+      "name": "JPY Coin",
+      "address": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+      "decimals": 18,
+      "logoURI": "icons/jpyc.svg"
+    }
+  ],
+  "stats": "data/v3-stats-ethereum.json",
+  "abi": {
+    "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+    "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+    "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+    "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+    "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+    "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+  },
+  "note": "Pre-deploy staging manifest. Contract addresses stay empty until Ethereum mainnet deployment is approved and completed. The page fails closed: no RPC, no stats, and no actions. WETH9 is canonical Ether WETH."
+}

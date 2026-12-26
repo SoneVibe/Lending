@@ -27,7 +27,10 @@
      linkBySymbol            deep links accept and write symbols as well as addresses
      reference               fixed pool for the price chip. Without it: the most liquid stable pool.
      priceFallback           PancakeSwap V2 factory read when the reference pool is empty
-     tokenHint               warning for one token with unusual transfer rules */
+     tokenHint               warning for one token with unusual transfer rules
+     deadlineSeconds         optional swap/mint deadline; omitted networks keep 20 minutes
+     listed                  false keeps a staged network out of live selectors and Home
+     notice                  optional English hint shown by the shell page */
 
 const WETH_PREDEPLOY = "0x4200000000000000000000000000000000000006";
 const ONCHAIN_VALUE = "valued at the current on-chain price";
@@ -65,6 +68,12 @@ const HUB = {
   USDC: "0x0000053900000000000000000000000001200000",
   DOTUSD: "0x00001EC100000000000000000000000001200000",
   WUD: "0x00007a6900000000000000000000000001200000"
+};
+const ETHEREUM = {
+  WETH: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+  USDC: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  USDT: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+  JPYC: "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29"
 };
 
 export const CHAINS = {
@@ -253,5 +262,38 @@ export const CHAINS = {
     },
     valueText: STABLE_SIDE_VALUE,
     noPriceText: "No price available from a liquid Polkadot Hub WDOT pool against USDt, USDC, or dotUSD."
+  },
+
+  ethereum: {
+    chainId: 1,
+    page: "v3-ethereum.html",
+    manifest: "deployments/ethereum.json",
+    stats: "data/v3-stats-ethereum.json",
+    name: "Ethereum",
+    explorer: "https://etherscan.io",
+    explorerName: "Etherscan",
+    nftPath: "/nft/{npm}/{id}",
+    rpcUrls: ["https://ethereum-rpc.publicnode.com", "https://eth.drpc.org", "https://rpc.flashbots.net"],
+    storage: "V3_ETHEREUM",
+    native: { symbol: "ETH", name: "Ether", logoURI: "icons/weth.svg" },
+    wrapped: { symbol: "WETH", address: ETHEREUM.WETH },
+    gasReserve: 2000000000000000n, // 0.002 ETH
+    nativeBuffer: 0n,
+    feeCandidates: [50, 100, 300, 500, 2500, 3000, 10000],
+    defaultSwapFee: [300, 50, 500],
+    defaultMintFee: [300, 50, 500],
+    stables: [{ address: ETHEREUM.USDC, decimals: 6 }, { address: ETHEREUM.USDT, decimals: 6 }],
+    routes: [ETHEREUM.WETH, ETHEREUM.USDC, ETHEREUM.USDT, ETHEREUM.JPYC],
+    routeText: "WETH, USDC, USDT, or JPYC",
+    defaultQuote: [ETHEREUM.USDC],
+    twins: { USDC: ETHEREUM.USDC, USDT: ETHEREUM.USDT },
+    common: [null, ETHEREUM.WETH, ETHEREUM.USDC, ETHEREUM.USDT, ETHEREUM.JPYC],
+    majorSymbols: ["WETH", "ETH"],
+    linkBySymbol: true,
+    deadlineSeconds: 300,
+    listed: false,
+    notice: "Ethereum mainnet transactions can be sandwiched in the public mempool. Prefer a private RPC. The swap deadline is 5 minutes.",
+    valueText: STABLE_SIDE_VALUE,
+    noPriceText: "No price available from a liquid Ethereum WETH/USDC or WETH/USDT pool."
   }
 };
