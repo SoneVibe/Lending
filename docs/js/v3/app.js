@@ -1379,7 +1379,13 @@ import { recheckWalletSession } from "./wallet-session.js";
       .map((spec) => normalizeAddress(spec.address));
     const wrapped = normalizeAddress(CHAIN.wrapped.address);
     const routes = CHAIN.routes
-      .filter((address) => normalizeAddress(address) === wrapped || stables.includes(normalizeAddress(address)))
+      .filter((address) => {
+        const normalized = normalizeAddress(address);
+        if (normalized === wrapped || stables.includes(normalized)) return true;
+        // Listed non-USD route tokens (for example a JPY stable) stay hops, never $1 stables.
+        const listed = deploymentTokenByAddress(address);
+        return !!(listed && Number(listed.decimals) >= 0 && Number(listed.decimals) <= 36);
+      })
       .map((address) => ethers.getAddress(address));
     STABLE_ADDRESSES = stables;
     ROUTE_BASES = routes;

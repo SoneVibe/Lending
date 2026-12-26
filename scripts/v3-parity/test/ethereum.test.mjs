@@ -16,6 +16,7 @@ const LIVE = ["bnb", "base", "soneium", "astar", "polkadot"];
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
+const JPYC = "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29";
 const EMPTY_CONTRACTS = [
   "UniswapV3Factory",
   "SwapRouter",
@@ -87,13 +88,16 @@ test("ethereum registry matches the pre-deploy manifest and stays unlisted", () 
   assert.equal(chain.wrapped.symbol, "WETH");
   assert.equal(chain.wrapped.address, WETH);
   assert.deepEqual(chain.feeCandidates, [50, 100, 300, 500, 2500, 3000, 10000]);
-  assert.deepEqual(chain.defaultSwapFee, [50, 500]);
-  assert.deepEqual(chain.defaultMintFee, [50, 500]);
+  assert.deepEqual(chain.defaultSwapFee, [300, 50, 500]);
+  assert.deepEqual(chain.defaultMintFee, [300, 50, 500]);
+  assert.ok(chain.feeCandidates.includes(300));
   assert.deepEqual(chain.stables, [{ address: USDC, decimals: 6 }, { address: USDT, decimals: 6 }]);
-  assert.deepEqual(chain.routes, [WETH, USDC, USDT]);
+  assert.equal(chain.stables.some((stable) => stable.address === JPYC), false);
+  assert.deepEqual(chain.routes, [WETH, USDC, USDT, JPYC]);
+  assert.equal(chain.routeText, "WETH, USDC, USDT, or JPYC");
   assert.deepEqual(chain.defaultQuote, [USDC]);
   assert.deepEqual(chain.twins, { USDC, USDT });
-  assert.deepEqual(chain.common, [null, WETH, USDC, USDT]);
+  assert.deepEqual(chain.common, [null, WETH, USDC, USDT, JPYC]);
   assert.equal(chain.deadlineSeconds, 300);
   assert.equal(chain.listed, false);
   assert.match(chain.notice, /private RPC/);
@@ -108,6 +112,7 @@ test("ethereum registry matches the pre-deploy manifest and stays unlisted", () 
   assert.deepEqual(manifest.nativeCurrency, { name: "Ether", symbol: "ETH", decimals: 18 });
   assert.deepEqual(manifest.feeTiers, [
     { fee: 50, tickSpacing: 1 },
+    { fee: 300, tickSpacing: 6 },
     { fee: 500, tickSpacing: 10 },
     { fee: 3000, tickSpacing: 60 },
     { fee: 10000, tickSpacing: 200 }
@@ -125,6 +130,15 @@ test("ethereum registry matches the pre-deploy manifest and stays unlisted", () 
   assert.equal(tokens.USDT.address, USDT);
   assert.equal(tokens.USDT.decimals, 6);
   assert.equal(tokens.USDT.logoURI, "icons/usdt.svg");
+  assert.equal(tokens.JPYC.chainId, 1);
+  assert.equal(tokens.JPYC.symbol, "JPYC");
+  assert.equal(tokens.JPYC.name, "JPY Coin");
+  assert.equal(tokens.JPYC.address, JPYC);
+  assert.equal(tokens.JPYC.decimals, 18);
+  assert.equal(tokens.JPYC.logoURI, "icons/jpyc.svg");
+  const icon = fs.readFileSync(path.join(docs, "icons/jpyc.svg"), "utf8");
+  assert.match(icon, /<svg[\s>]/);
+  assert.equal(/https?:\/\/(?!www\.w3\.org\/2000\/svg)/i.test(icon), false);
   for (const token of manifest.tokens) {
     assert.equal(token.chainId, 1);
     assert.ok(fs.existsSync(path.join(docs, token.logoURI)), token.logoURI);

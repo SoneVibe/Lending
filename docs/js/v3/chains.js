@@ -72,7 +72,8 @@ const HUB = {
 const ETHEREUM = {
   WETH: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
   USDC: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
-  USDT: "0xdAC17F958D2ee523a2206206994597C13D831ec7"
+  USDT: "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+  JPYC: "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29"
 };
 
 export const CHAINS = {
@@ -279,14 +280,14 @@ export const CHAINS = {
     gasReserve: 2000000000000000n, // 0.002 ETH
     nativeBuffer: 0n,
     feeCandidates: [50, 100, 300, 500, 2500, 3000, 10000],
-    defaultSwapFee: [50, 500],
-    defaultMintFee: [50, 500],
+    defaultSwapFee: [300, 50, 500],
+    defaultMintFee: [300, 50, 500],
     stables: [{ address: ETHEREUM.USDC, decimals: 6 }, { address: ETHEREUM.USDT, decimals: 6 }],
-    routes: [ETHEREUM.WETH, ETHEREUM.USDC, ETHEREUM.USDT],
-    routeText: "WETH, USDC, or USDT",
+    routes: [ETHEREUM.WETH, ETHEREUM.USDC, ETHEREUM.USDT, ETHEREUM.JPYC],
+    routeText: "WETH, USDC, USDT, or JPYC",
     defaultQuote: [ETHEREUM.USDC],
     twins: { USDC: ETHEREUM.USDC, USDT: ETHEREUM.USDT },
-    common: [null, ETHEREUM.WETH, ETHEREUM.USDC, ETHEREUM.USDT],
+    common: [null, ETHEREUM.WETH, ETHEREUM.USDC, ETHEREUM.USDT, ETHEREUM.JPYC],
     majorSymbols: ["WETH", "ETH"],
     linkBySymbol: true,
     deadlineSeconds: 300,

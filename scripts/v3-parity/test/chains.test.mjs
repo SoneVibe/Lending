@@ -33,7 +33,9 @@ for (const [key, chain] of Object.entries(CHAINS)) {
       if (listed.has(low(address))) assert.equal(listed.get(low(address)).decimals, decimals, address);
     }
     const known = new Set([low(chain.wrapped.address), ...chain.stables.map((s) => low(s.address))]);
-    for (const address of chain.routes.concat(chain.defaultQuote, Object.values(chain.twins))) assert.ok(known.has(low(address)), address);
+    for (const address of chain.defaultQuote.concat(Object.values(chain.twins))) assert.ok(known.has(low(address)), address);
+    const routeKnown = new Set([...known, ...listed.keys()]);
+    for (const address of chain.routes) assert.ok(routeKnown.has(low(address)), address);
   });
 
   test(key + ": the page loads this network and no other", () => {
