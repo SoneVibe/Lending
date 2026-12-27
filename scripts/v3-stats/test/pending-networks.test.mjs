@@ -144,8 +144,42 @@ test("polkadot-hub is deployed with its own factory, WDOT, and stable anchors", 
   }
 });
 
+test("ethereum is deployed with its own factory, WETH, and stable anchors", () => {
+  const cfg = networkConfig("ethereum");
+  assert.equal(cfg.NETWORK_ID, "ethereum");
+  assert.equal(cfg.CHAIN_ID, 1);
+  assert.equal(cfg.FACTORY, "0x9873067f133cA54a93D6627a09F26c5BF1702093");
+  assert.equal(cfg.DEPLOY, 26718057);
+  assert.equal(cfg.FILE_SUFFIX, "-ethereum");
+  assert.equal(cfg.DEFAULT_STEP, 100_000);
+  assert.equal(cfg.DEFAULT_LOG_RANGE, 100);
+  assert.equal(cfg.DEPLOYED, true);
+  assert.equal(cfg.STABLE_ANCHOR, true);
+  assert.equal(cfg.wrappedNative, "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2");
+  assert.deepEqual(cfg.stables, [
+    "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+  ]);
+  assert.equal(cfg.DEFAULT_RPCS[0], "https://ethereum-rpc.publicnode.com");
+  assert.ok(cfg.DEFAULT_RPCS.includes("https://eth.drpc.org"));
+  assert.ok(cfg.DEFAULT_RPCS.includes("https://rpc.flashbots.net"));
+  assert.ok(cfg.DEFAULT_RPCS.length >= 2);
+  assert.notEqual(cfg.FACTORY, "0xCe4a761e8673928E40F9C573777590b7d7e2212D");
+  assert.notEqual(cfg.FACTORY, "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0");
+  assert.equal(cfg.stables.includes("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"), false);
+  assert.equal(cfg.stables.includes("0x55d398326f99059fF775485246999027B3197955"), false);
+  assert.equal(cfg.stables.includes("0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369"), false);
+  assert.equal(cfg.stables.includes("0x6a2d262D56735DbA19Dd70682B39F6bE9a931D98"), false);
+
+  for (const [key, value] of [["V3_STATS_OUT", "../../docs/data/v3-stats.json"], ["V3_STATS_STATE", "./checkpoint.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-base.json"], ["V3_STATS_STATE", "./checkpoint-base.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-soneium.json"], ["V3_STATS_STATE", "./checkpoint-soneium.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-astar.json"], ["V3_STATS_STATE", "./checkpoint-astar.json"], ["V3_STATS_OUT", "../../docs/data/v3-stats-polkadot-hub.json"], ["V3_STATS_STATE", "./checkpoint-polkadot-hub.json"]]) {
+    const blocked = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "ethereum", [key]: value });
+    assert.equal(blocked.status, 1, blocked.stdout + blocked.stderr);
+    assert.match(blocked.stderr, /other network's files/);
+  }
+});
+
 test("an unknown stats network is rejected", () => {
-  const runResult = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "ethereum" });
+  const runResult = run(["index.mjs", "--self-check"], { V3_STATS_NETWORK: "unknown-network" });
   assert.equal(runResult.status, 1);
   assert.match(runResult.stderr, /Unknown V3_STATS_NETWORK/);
 });

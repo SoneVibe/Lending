@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 const docs = new URL('../../docs/', import.meta.url);
 const site = 'https://sonevibe.github.io/Lending/';
 const deployments = [
-  [56, 'bsc'], [8453, 'base'], [1868, 'soneium'], [592, 'astar'], [420420419, 'polkadot-hub']
+  [56, 'bsc'], [8453, 'base'], [1868, 'soneium'], [592, 'astar'], [420420419, 'polkadot-hub'], [1, 'ethereum']
 ];
 const address = /^0x[0-9a-f]{40}$/i;
 const maxAge = 2 * 60 * 60; // Same freshness window as V3 Analytics, in seconds.
