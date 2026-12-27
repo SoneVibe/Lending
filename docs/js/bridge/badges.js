@@ -152,14 +152,14 @@ function wrapBadge(node, size) {
   return wrap;
 }
 
-function imageBadge(src, size, fallback) {
+function imageBadge(src, size, fallback, alt) {
   const px = size || 28;
   const img = document.createElement("img");
   img.className = "br-badge-img";
   img.src = src;
   img.width = px;
   img.height = px;
-  img.alt = "";
+  img.alt = alt || "";
   img.decoding = "async";
   img.draggable = false;
   img.setAttribute("draggable", "false");
@@ -208,7 +208,13 @@ export function createPairBadge(chain, token, size) {
   return wrap;
 }
 
-export function createProviderBadge(providerId, size) {
+const PROVIDER_ICON = {
+  relay: { src: "icons/bridge/providers/relay.png", alt: "Relay" },
+  lifi: { src: "icons/bridge/providers/lifi.png", alt: "LI.FI" },
+  across: { src: "icons/bridge/providers/across.png", alt: "Across" }
+};
+
+function svgProviderBadge(providerId, size) {
   const colors = {
     relay: { bg: "#F5F3FF", fg: "#5B21B6", letter: "R" },
     lifi: { bg: "#ECFDF5", fg: "#047857", letter: "L" },
@@ -230,4 +236,13 @@ export function createProviderBadge(providerId, size) {
   add(root, text);
   root.setAttribute("class", "br-svg");
   return root;
+}
+
+export function createProviderBadge(providerId, size) {
+  const px = size || 28;
+  const icon = PROVIDER_ICON[providerId];
+  if (icon) {
+    return imageBadge(icon.src, px, () => svgProviderBadge(providerId, px), icon.alt);
+  }
+  return wrapBadge(svgProviderBadge(providerId, px), px);
 }

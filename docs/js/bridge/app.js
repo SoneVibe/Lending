@@ -374,6 +374,21 @@ function addReviewRow(parent, label, value, mono) {
   parent.appendChild(row);
 }
 
+function addReviewProviderRow(parent, quote) {
+  const row = document.createElement("div");
+  row.className = "br-row";
+  const left = document.createElement("span");
+  left.textContent = "Provider & ETA";
+  const right = document.createElement("span");
+  right.className = "br-provider-value";
+  right.appendChild(createProviderBadge(quote.provider, 20));
+  const text = document.createElement("span");
+  text.textContent = quote.providerName + " · " + formatEta(quote.etaSeconds);
+  right.appendChild(text);
+  row.append(left, right);
+  parent.appendChild(row);
+}
+
 function addExplorerLink(parent, chainId, address, label) {
   addReviewRow(parent, label, address || "—", true);
   const href = explorerAddressUrl(chainId, address);
@@ -402,7 +417,7 @@ function renderReview() {
   addReviewRow(body, "From", formatUnits(amount, fromToken.decimals) + " " + fromToken.symbol + " on " + fromChain.name);
   addReviewRow(body, "To", formatUnits(quote.toAmount, toToken.decimals) + " " + toToken.symbol + " on " + currentToChain().name);
   addReviewRow(body, "Minimum received", quote.toAmountMin ? formatUnits(quote.toAmountMin, toToken.decimals) + " " + toToken.symbol : "Not provided");
-  addReviewRow(body, "Provider & ETA", quote.providerName + " · " + formatEta(quote.etaSeconds));
+  addReviewProviderRow(body, quote);
   addReviewRow(body, "Interface fee", quote.interfaceFeeText || "0% (none)");
   if (quote.interfaceFeeBps > 0) {
     const feeRecipient = quote.interfaceFeeRecipient || "";
@@ -441,6 +456,16 @@ function renderTracker() {
   const box = $("trackerBox");
   show(box, !!state.tracker);
   if (!state.tracker) return;
+  const providerBox = $("trackerProvider");
+  if (providerBox) {
+    providerBox.replaceChildren();
+    if (state.tracker.provider) {
+      providerBox.appendChild(createProviderBadge(state.tracker.provider, 22));
+      const name = document.createElement("strong");
+      name.textContent = state.tracker.providerName || state.tracker.provider;
+      providerBox.appendChild(name);
+    }
+  }
   const list = $("trackerSteps");
   list.replaceChildren();
   const native = isNativeToken(currentFromToken());
@@ -771,6 +796,8 @@ async function executeSelected() {
   state.tracker = {
     fromChainId: state.fromChainId,
     toChainId: state.toChainId,
+    provider: live.provider,
+    providerName: live.providerName,
     sourceTx: "",
     destTx: "",
     steps: {}

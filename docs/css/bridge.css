@@ -243,6 +243,9 @@
   flex-wrap: wrap;
 }
 .br-row span:last-child { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.br-provider-value, .br-provider-ident { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.br-provider-ident { display: flex; justify-content: flex-start; margin: 0 0 12px; }
+.br-provider-ident strong { font-size: .92rem; }
 .br-review a, .br-recent a, .br-track-links a { color: var(--success); display: inline-flex; align-items: center; min-height: 44px; margin: 0 12px 0 0; }
 .br-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .br-actions .btn-primary { min-height: 44px; width: 100%; }

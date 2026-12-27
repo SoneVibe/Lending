@@ -21,6 +21,9 @@ Files that carry an `SPDX-License-Identifier` header keep that license. Third-pa
 | `docs/icons/base-usdt.png` | [ethereum-optimism/ethereum-optimism.github.io](https://github.com/ethereum-optimism/ethereum-optimism.github.io/blob/c0334ff024f850e963e7c2f0539628860d5d0407/data/USDT/logo.png) Superchain USDT logo (commit `c0334ff`) | See upstream repository |
 | `docs/icons/bridge/chains/56.png`, `1.png`, `8453.png`, `42161.png`, `docs/icons/bridge/tokens/*.png` | Official PancakeSwap chain and token logos from `assets.pancakeswap.finance` and `tokens.pancakeswap.finance` | PancakeSwap brand assets; used only as local Bridge UI icons |
 | `docs/icons/bridge/chains/1868.png` | Official Soneium chain logo from `https://assets.relay.link/icons/1868/light.png` | Soneium brand asset; used only as a local Bridge UI icon |
+| `docs/icons/bridge/providers/relay.png` | Official Relay logo from `https://relay.link/apple-touch-icon.png` | Relay brand asset; used only as a local Bridge UI icon |
+| `docs/icons/bridge/providers/lifi.png` | Official LI.FI logo from `https://icons.llamao.fi/icons/protocols/li.fi?w=128&h=128`, converted from WebP to PNG | LI.FI brand asset; used only as a local Bridge UI icon |
+| `docs/icons/bridge/providers/across.png` | Official Across logo from `https://icons.llamao.fi/icons/protocols/across?w=128&h=128`, converted from WebP to PNG | Across brand asset; used only as a local Bridge UI icon |
 
 ## Loaded at runtime, not stored in this repository
 
