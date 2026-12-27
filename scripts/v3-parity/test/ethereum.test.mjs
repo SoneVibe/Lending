@@ -171,7 +171,10 @@ test("live ethereum deployment is complete; pre-deploy still fails closed", () =
   const start = boot.indexOf("await startData()");
   assert.ok(closed > 0 && start > closed, "boot must return before startData when addresses are missing");
   assert.match(boot.slice(closed, start), /return;/);
-  assert.equal(fs.existsSync(path.join(docs, CHAINS.ethereum.stats)), false);
+  assert.equal(fs.existsSync(path.join(docs, CHAINS.ethereum.stats)), true);
+  const stats = JSON.parse(read(CHAINS.ethereum.stats));
+  assert.equal(stats.chainId, 1);
+  assert.equal(stats.factory.toLowerCase(), CONTRACTS.UniswapV3Factory.toLowerCase());
   const landing = fs.readFileSync(path.join(docs, "landing.js"), "utf8");
   assert.match(landing, /catalogReady && \(!source \|\| source\.status === "missing"\)/);
   assert.match(app, /if \(!row \|\| row\.status === "missing"\) throw new Error\("First index pending\."\);/);

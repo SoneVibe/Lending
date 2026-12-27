@@ -1,0 +1,59 @@
+{
+  "checksum": "4678ac8405991c42531b2ed0a7e3a28d6148ef6f399f8d9f31acacb3e02f9c1a",
+  "body": {
+    "version": 4,
+    "chainId": 1,
+    "factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+    "deployBlock": 26718057,
+    "cursor": 26718433,
+    "anchor": {
+      "number": 26718369,
+      "hash": "0x80fb2538a054a53dc5f89a56ea278ba0180f9305676e7739b5ea8051e29613da"
+    },
+    "counts": {
+      "pools": 1,
+      "swaps": 0
+    },
+    "aggregates": {
+      "aggregatedThroughBlock": 26718056,
+      "volume1e18": "0",
+      "fees1e18": "0",
+      "swaps": 0,
+      "unpricedSwaps": 0,
+      "unpricedFeesByToken": {}
+    },
+    "feeTiers": [
+      {
+        "fee": 300,
+        "tickSpacing": 6,
+        "block": 26718125
+      },
+      {
+        "fee": 500,
+        "tickSpacing": 10,
+        "block": 26718057
+      },
+      {
+        "fee": 3000,
+        "tickSpacing": 60,
+        "block": 26718057
+      },
+      {
+        "fee": 10000,
+        "tickSpacing": 200,
+        "block": 26718057
+      }
+    ],
+    "pools": [
+      {
+        "address": "0x8D125075DA5E2588C503828987EeEdECf9eC2CE9",
+        "token0": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "token1": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+        "fee": 300,
+        "tickSpacing": 6,
+        "createdBlock": 26718308
+      }
+    ],
+    "swaps": []
+  }
+}

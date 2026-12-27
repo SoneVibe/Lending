@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "chainId": 1,
+  "factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+  "updatedAt": 1798335395,
+  "updatedAtIso": "2026-12-27T01:36:35.000Z",
+  "window": {
+    "seconds": 86400,
+    "fromBlock": 26718057,
+    "toBlock": 26718433,
+    "fromTimestamp": 1798330859,
+    "toTimestamp": 1798335395
+  },
+  "window7d": {
+    "seconds": 604800,
+    "fromBlock": 26718057,
+    "toBlock": 26718433,
+    "fromTimestamp": 1798330859,
+    "toTimestamp": 1798335395
+  },
+  "discovery": {
+    "deployBlock": 26718057,
+    "scannedToBlock": 26718433,
+    "blockHash": "0x3bcb01ea2ca28c10605acb5baae791b745ff4fc5fbd815e51aee4615bc749ee2",
+    "feeTiers": [
+      {
+        "fee": 300,
+        "tickSpacing": 6,
+        "block": 26718125
+      },
+      {
+        "fee": 500,
+        "tickSpacing": 10,
+        "block": 26718057
+      },
+      {
+        "fee": 3000,
+        "tickSpacing": 60,
+        "block": 26718057
+      },
+      {
+        "fee": 10000,
+        "tickSpacing": 200,
+        "block": 26718057
+      }
+    ]
+  },
+  "prices": {
+    "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48": {
+      "usd": 1,
+      "source": "stablecoin"
+    },
+    "0xdAC17F958D2ee523a2206206994597C13D831ec7": {
+      "usd": 1,
+      "source": "stablecoin"
+    },
+    "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29": {
+      "usd": 0.00618431,
+      "source": "SoneVibe V3 pool 0x8D125075DA5E2588C503828987EeEdECf9eC2CE9"
+    }
+  },
+  "notes": [
+    "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to that network's stablecoins at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.",
+    "Volume = the stablecoin side of each swap, counted once, at $1 of that stablecoin (by address and decimals). It does not use a snapshot or spot price.",
+    "Fee USD = that stable-leg volume × the pool fee tier from PoolCreated / 1000000. The fee token amount is the input × the same tier. lpUsd excludes the protocol share (slot0.feeProtocol) at the snapshot.",
+    "A swap with no stablecoin leg is counted once in unpricedSwaps. Its volumeUsd and feesUsd are omitted, not reported as zero. history.unpricedFeesByToken keeps those fees in each input token's own units.",
+    "Changing the snapshot price changes TVL. It does not change historical volume or fee USD.",
+    "volume token0 and token1 are input amounts. volume usd is the stablecoin side.",
+    "Fee APR = LP fees (24h) x 365 / TVL. Variable, not guaranteed.",
+    "daily7d = each UTC day in the 7d window, oldest first: day, volumeUsd, feesUsd, swaps, unpricedSwaps. Days with no swaps are zeros. Sums match the 7d totals.",
+    "activity24h counts pool Swap recipients, including contracts and routers, not people. Repeat means at least two distinct transactions. topRecipientSwaps counts events, not volume. Null means incomplete coverage. History and volume may include bots and experiments, not just organic trading."
+  ],
+  "history": {
+    "fromBlock": 26718057,
+    "toBlock": 26718433,
+    "volumeUsd": 0,
+    "feesUsd": 0,
+    "swaps": 0,
+    "unpricedSwaps": 0,
+    "unpricedFeesByToken": {}
+  },
+  "activity24h": null,
+  "totals": {
+    "tvlUsd": 1139.85,
+    "volume24hUsd": 0,
+    "fees24hUsd": 0,
+    "lpFees24hUsd": 0,
+    "feeApr": 0,
+    "swaps24h": 0,
+    "pools": 1,
+    "pricedPools": 1,
+    "volume7dUsd": 0,
+    "fees7dUsd": 0,
+    "lpFees7dUsd": 0,
+    "swaps7d": 0,
+    "daily7d": [
+      {
+        "day": "2026-12-27",
+        "volumeUsd": 0,
+        "feesUsd": 0,
+        "swaps": 0,
+        "unpricedSwaps": 0
+      }
+    ]
+  },
+  "pools": [
+    {
+      "address": "0x8D125075DA5E2588C503828987EeEdECf9eC2CE9",
+      "token0": {
+        "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "symbol": "USDC",
+        "decimals": 6,
+        "usd": 1
+      },
+      "token1": {
+        "address": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+        "symbol": "JPYC",
+        "decimals": 18,
+        "usd": 0.00618431
+      },
+      "fee": 300,
+      "tickSpacing": 6,
+      "createdBlock": 26718308,
+      "sqrtPriceX96": "1007474207114942791252444741223322268",
+      "tick": 327183,
+      "liquidity": "724783876313431489",
+      "feeProtocol": 0,
+      "balances": {
+        "token0": "567.198312",
+        "token1": "92597.653586754733572708"
+      },
+      "tvlUsd": 1139.85,
+      "swaps24h": 0,
+      "volume24h": {
+        "token0": "0.0",
+        "token1": "0.0",
+        "usd": 0
+      },
+      "fees24h": {
+        "token0": "0.0",
+        "token1": "0.0",
+        "usd": 0,
+        "lpUsd": 0
+      },
+      "feeApr": 0,
+      "swaps7d": 0,
+      "daily7d": [
+        {
+          "day": "2026-12-27",
+          "volumeUsd": 0,
+          "swaps": 0,
+          "unpricedSwaps": 0
+        }
+      ],
+      "volume7d": {
+        "token0": "0.0",
+        "token1": "0.0",
+        "usd": 0
+      },
+      "fees7d": {
+        "token0": "0.0",
+        "token1": "0.0",
+        "usd": 0,
+        "lpUsd": 0
+      }
+    }
+  ]
+}

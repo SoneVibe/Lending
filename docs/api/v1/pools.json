@@ -51,6 +51,16 @@
       "block": 24922594,
       "updatedAt": 1798333128,
       "expiresAt": 1798340328
+    },
+    {
+      "chainId": 1,
+      "factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/ethereum.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-ethereum.json",
+      "status": "indexed",
+      "block": 26718433,
+      "updatedAt": 1798335395,
+      "expiresAt": 1798342595
     }
   ],
   "pools": [
@@ -413,6 +423,32 @@
       "createdBlock": 24311328,
       "active": true,
       "tvlUsd": 2.26,
+      "volume24hUsd": 0,
+      "swaps24h": 0,
+      "volume7dUsd": 0,
+      "swaps7d": 0
+    },
+    {
+      "chainId": 1,
+      "factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+      "address": "0x8D125075DA5E2588C503828987EeEdECf9eC2CE9",
+      "fee": 300,
+      "token0": {
+        "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "symbol": "USDC",
+        "decimals": 6,
+        "usd": 1
+      },
+      "token1": {
+        "address": "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29",
+        "symbol": "JPYC",
+        "decimals": 18,
+        "usd": 0.00618431
+      },
+      "tickSpacing": 6,
+      "createdBlock": 26718308,
+      "active": true,
+      "tvlUsd": 1139.85,
       "volume24hUsd": 0,
       "swaps24h": 0,
       "volume7dUsd": 0,

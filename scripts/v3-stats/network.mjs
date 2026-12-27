@@ -1,5 +1,5 @@
 // One process indexes one network. Preserve the legacy BNB defaults and files.
-// Base, Soneium, Astar, and Polkadot Hub use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
+// Base, Soneium, Astar, Polkadot Hub, and Ethereum use the stable-anchor scan, each with its own factory, wrapped native, and stablecoins.
 
 const BNB_RPCS = [
   "https://bsc.publicnode.com",
@@ -44,6 +44,12 @@ const POLKADOT_HUB_USDT = "0x000007c000000000000000000000000001200000"; // asset
 const POLKADOT_HUB_USDC = "0x0000053900000000000000000000000001200000"; // asset 1337, USDC, USD Coin, 6 decimals
 const POLKADOT_HUB_WDOT = "0xaf905e66038EcE89e03D843B35a11D262053B630"; // Wrapped DOT, 18 decimals
 const POLKADOT_HUB_STABLES = [POLKADOT_HUB_USDT, POLKADOT_HUB_USDC];
+
+// Ethereum mainnet stables and WETH, matching docs/js/v3/chains.js. Not the Base, BNB, Soneium, Astar, or Polkadot Hub addresses.
+const ETHEREUM_USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"; // USD Coin, 6 decimals
+const ETHEREUM_USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7"; // Tether USD, 6 decimals
+const ETHEREUM_WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"; // canonical WETH9
+const ETHEREUM_STABLES = [ETHEREUM_USDC, ETHEREUM_USDT];
 
 export const NETWORKS = {
   bnb: {
@@ -127,6 +133,25 @@ export const NETWORKS = {
     step: 100_000,
     wrappedNative: POLKADOT_HUB_WDOT,
     nativeCurrencyLabel: "DOT",
+  },
+  ethereum: {
+    chainId: 1,
+    factory: "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+    deployBlock: 26718057,
+    suffix: "-ethereum",
+    deployed: true,
+    valuation: "stable-anchor",
+    stables: ETHEREUM_STABLES,
+    rpcs: [
+      "https://ethereum-rpc.publicnode.com",
+      // drpc's free plan rejects eth_getLogs ranges over 100 blocks.
+      "https://eth.drpc.org",
+      "https://rpc.flashbots.net"
+    ],
+    logRange: 100,
+    step: 100_000,
+    wrappedNative: ETHEREUM_WETH,
+    nativeCurrencyLabel: "ETH",
   },
 };
 

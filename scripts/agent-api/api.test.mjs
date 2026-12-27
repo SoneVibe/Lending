@@ -14,7 +14,7 @@ test('feeds match deployment manifests and snapshots, deterministically', () => 
   const feeds = buildFeeds(sources);
   assert.deepEqual(buildFeeds(sources), feeds);
   const pools = feeds.pools.pools;
-  assert.equal(feeds.networks.networks.length, 5);
+  assert.equal(feeds.networks.networks.length, 6);
   assert.ok(pools.length > 0);
   for (const source of sources) {
     const { chainId, manifest, snapshot } = source;

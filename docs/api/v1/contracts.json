@@ -51,6 +51,16 @@
       "block": 24922594,
       "updatedAt": 1798333128,
       "expiresAt": 1798340328
+    },
+    {
+      "chainId": 1,
+      "factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+      "manifest": "https://sonevibe.github.io/Lending/deployments/ethereum.json",
+      "stats": "https://sonevibe.github.io/Lending/data/v3-stats-ethereum.json",
+      "status": "indexed",
+      "block": 26718433,
+      "updatedAt": 1798335395,
+      "expiresAt": 1798342595
     }
   ],
   "contracts": [
@@ -186,6 +196,34 @@
       },
       "rpcUrls": [
         "https://eth-rpc.polkadot.io"
+      ]
+    },
+    {
+      "chainId": 1,
+      "factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+      "addresses": {
+        "UniswapV3Factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+        "SwapRouter": "0x6BEaD827b076f0a5f50b70CE435ACf531dEF575A",
+        "NonfungiblePositionManager": "0x9ECD17887F99FEb1b8270B59dC46bea97A406277",
+        "QuoterV2": "0x77d509Afa243EF87226117d2f4C573014258987f",
+        "NonfungibleTokenPositionDescriptor": "0x44dF8ED3917c12DE14062Ad57f70eD48E479c9aa",
+        "NFTDescriptor": "0x3e1e46AfE5a14b1D511c08ed5Ce0dc24531fa757",
+        "WETH9": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+      },
+      "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+      "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+      "abi": {
+        "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+        "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+        "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+        "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+        "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+        "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+      },
+      "rpcUrls": [
+        "https://ethereum-rpc.publicnode.com",
+        "https://eth.drpc.org",
+        "https://rpc.flashbots.net"
       ]
     }
   ]
