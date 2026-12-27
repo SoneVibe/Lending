@@ -16,6 +16,7 @@ import {
 } from "./providers.js";
 import {
   assertExactAmount,
+  assertQuoteMatchesExecution,
   assertWalletChain,
   encodeApprove,
   encodeApproveReset,
@@ -51,6 +52,7 @@ const state = {
   user: "",
   busy: false
 };
+const boundProviders = new WeakSet();
 
 const $ = (id) => document.getElementById(id);
 
@@ -246,6 +248,36 @@ function selectQuote(quote) {
   $("reviewBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+function clearSelectedQuote() {
+  state.selected = null;
+  renderReview();
+  renderQuotes();
+}
+
+function executionExpectation(amount) {
+  return {
+    user: state.user,
+    fromChainId: state.fromChainId,
+    toChainId: state.toChainId,
+    fromTokenKey: state.fromTokenKey,
+    toTokenKey: state.toTokenKey,
+    fromAmount: amount.toString()
+  };
+}
+
+function quoteNeedsRefresh(quote, amount) {
+  if (!quote) return true;
+  if (Date.now() - quote.quotedAt > QUOTE_MAX_AGE_MS) return true;
+  if (!quote.quotedFor) return true;
+  if (quote.quotedFor !== normalizeAddress(state.user)) return true;
+  if (Number(quote.fromChainId) !== Number(state.fromChainId)) return true;
+  if (Number(quote.toChainId) !== Number(state.toChainId)) return true;
+  if (String(quote.fromTokenKey || "") !== String(state.fromTokenKey)) return true;
+  if (String(quote.toTokenKey || "") !== String(state.toTokenKey)) return true;
+  if (String(quote.fromAmount || "") !== String(amount)) return true;
+  return false;
+}
+
 async function fetchQuotes() {
   const fromToken = currentFromToken();
   const toToken = currentToToken();
@@ -292,6 +324,18 @@ function injectedProvider() {
   return window.ethereum || null;
 }
 
+function bindAccountsChanged(eth) {
+  if (!eth || boundProviders.has(eth) || typeof eth.on !== "function") return;
+  boundProviders.add(eth);
+  eth.on("accountsChanged", (accounts) => {
+    const next = Array.isArray(accounts) && accounts.length ? normalizeAddress(accounts[0]) : "";
+    state.user = next;
+    $("btnConnect").textContent = next ? shortAddress(next) : "Connect Wallet";
+    clearSelectedQuote();
+    fetchQuotes();
+  });
+}
+
 async function connectWallet() {
   const eth = injectedProvider();
   if (!eth) {
@@ -303,7 +347,10 @@ async function connectWallet() {
   state.eth = eth;
   state.user = normalizeAddress(accounts[0]);
   $("btnConnect").textContent = shortAddress(state.user);
+  clearSelectedQuote();
+  bindAccountsChanged(eth);
   setStatus("Wallet connected.", "ok");
+  await fetchQuotes();
 }
 
 async function walletChainId() {
@@ -377,15 +424,17 @@ async function executeSelected() {
   const fromToken = currentFromToken();
   const amount = parseUnits(state.amount, fromToken.decimals);
   if (amount == null || amount <= 0n) throw new Error("Enter a valid amount.");
-  if (Date.now() - quote.quotedAt > QUOTE_MAX_AGE_MS) {
-    setStatus("Quote is stale. Fetching a fresh quote…", "wait");
+  if (quoteNeedsRefresh(quote, amount) || quoteNeedsRefresh(state.selected, amount)) {
+    setStatus("Refreshing the quote for the connected wallet…", "wait");
     await fetchQuotes();
     const refreshed = state.quotes.find((item) => item.provider === quote.provider && item.available);
     if (!refreshed) throw new Error("That provider is no longer available for this route.");
     state.selected = refreshed;
+    renderQuotes();
     renderReview();
   }
   const live = state.selected;
+  if (!live || !live.available) throw new Error("Select an available quote first.");
   const check = validateBridgeTx(live.tx, fromChain.chainId);
   if (!check.ok) throw new Error(check.errors.join(" "));
   if (!isNativeToken(fromToken) && !isNonZeroAddress(live.spender)) {
@@ -407,6 +456,7 @@ async function executeSelected() {
       });
       for (const step of steps) {
         await ensureSourceChain(fromChain);
+        assertQuoteMatchesExecution(live, executionExpectation(amount));
         const data = step.reset
           ? encodeApproveReset(step.spender)
           : encodeApprove(step.spender, step.amount);
@@ -418,6 +468,7 @@ async function executeSelected() {
     await ensureSourceChain(fromChain);
     const again = validateBridgeTx(live.tx, fromChain.chainId);
     if (!again.ok) throw new Error(again.errors.join(" "));
+    assertQuoteMatchesExecution(live, executionExpectation(amount));
     setStatus("Confirm the bridge transaction in your wallet…", "wait");
     const value = isNativeToken(fromToken) ? amount.toString() : (live.tx.value || "0");
     if (isNativeToken(fromToken)) {
@@ -564,14 +615,25 @@ function bind() {
   $("fromChain").addEventListener("change", () => {
     state.fromChainId = Number($("fromChain").value);
     renderSelectors();
+    clearSelectedQuote();
   });
   $("toChain").addEventListener("change", () => {
     state.toChainId = Number($("toChain").value);
     renderSelectors();
+    clearSelectedQuote();
   });
-  $("fromToken").addEventListener("change", () => { state.fromTokenKey = $("fromToken").value; });
-  $("toToken").addEventListener("change", () => { state.toTokenKey = $("toToken").value; });
-  $("amount").addEventListener("input", () => { state.amount = $("amount").value; });
+  $("fromToken").addEventListener("change", () => {
+    state.fromTokenKey = $("fromToken").value;
+    clearSelectedQuote();
+  });
+  $("toToken").addEventListener("change", () => {
+    state.toTokenKey = $("toToken").value;
+    clearSelectedQuote();
+  });
+  $("amount").addEventListener("input", () => {
+    state.amount = $("amount").value;
+    clearSelectedQuote();
+  });
   $("btnFlip").addEventListener("click", () => {
     const fromChainId = state.fromChainId;
     const fromTokenKey = state.fromTokenKey;
@@ -580,6 +642,7 @@ function bind() {
     state.fromTokenKey = state.toTokenKey;
     state.toTokenKey = fromTokenKey;
     renderSelectors();
+    clearSelectedQuote();
   });
   $("btnQuote").addEventListener("click", () => { fetchQuotes(); });
   $("btnConnect").addEventListener("click", () => { connectWallet().catch((error) => setStatus(error.message || "Wallet connection failed.", "bad")); });

@@ -10,6 +10,7 @@ import {
   CHAINS,
   ETHEREUM_USDT,
   NATIVE_ADDRESS,
+  QUOTE_SENDER,
   ZERO_ADDRESS,
   chainById,
   providerTokenAddress,
@@ -18,6 +19,7 @@ import {
 import {
   MAX_UINT256,
   assertExactAmount,
+  assertQuoteMatchesExecution,
   assertWalletChain,
   decodeApprove,
   encodeApprove,
@@ -259,6 +261,58 @@ test("status normalization maps provider states to the Bridge labels", () => {
   assert.equal(normalizeStatus("across", { status: "filled", fillTxnRef: "0x1" }).state, "completed");
   assert.equal(normalizeStatus("across", { status: "pending" }).state, "in-flight");
   assert.equal(normalizeStatus("across", { status: "refunded" }).state, "failed/refunded");
+});
+
+test("assertQuoteMatchesExecution binds a quote to the connected wallet and route", () => {
+  const user = "0x2222222222222222222222222222222222222222";
+  const other = "0x3333333333333333333333333333333333333333";
+  const expected = {
+    user,
+    fromChainId: 1,
+    toChainId: 56,
+    fromTokenKey: "USDC",
+    toTokenKey: "USDT",
+    fromAmount: "100000000"
+  };
+  const quote = {
+    quotedFor: user,
+    fromChainId: 1,
+    toChainId: 56,
+    fromTokenKey: "USDC",
+    toTokenKey: "USDT",
+    fromAmount: "100000000"
+  };
+  assert.equal(assertQuoteMatchesExecution(quote, expected), true);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, quotedFor: "" }, expected), /not bound/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, quotedFor: QUOTE_SENDER }, expected), /placeholder/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, quotedFor: other }, expected), /does not match the connected account/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, fromChainId: 8453 }, expected), /source chain/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, toChainId: 42161 }, expected), /destination chain/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, fromTokenKey: "USDT" }, expected), /source token/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, toTokenKey: "USDC" }, expected), /destination token/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, fromAmount: "1" }, expected), /amount/);
+});
+
+test("normalized quotes record the wallet and route they were built for", () => {
+  const request = {
+    fromChainId: 1,
+    toChainId: 56,
+    fromToken: { key: "USDC" },
+    toToken: { key: "USDT" },
+    fromAmount: "100000000",
+    fromAddress: "0x2222222222222222222222222222222222222222"
+  };
+  const lifi = normalizeLifiQuote({
+    estimate: { toAmount: "1", toAmountMin: "1", approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE" },
+    transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x", value: "0", chainId: 1 }
+  }, request);
+  assert.equal(lifi.quotedFor, request.fromAddress);
+  assert.equal(lifi.fromTokenKey, "USDC");
+  assert.equal(lifi.fromAmount, "100000000");
+  const unbound = normalizeLifiQuote({ message: "No route" }, { ...request, fromAddress: "" });
+  assert.equal(unbound.quotedFor, "");
+  const placeholder = normalizeLifiQuote({ message: "No route" }, { ...request, fromAddress: QUOTE_SENDER });
+  assert.equal(placeholder.quotedFor, "");
 });
 
 test("nav.js and bridge.html expose the Bridge link, and API strings are escaped", () => {

@@ -26,7 +26,19 @@ export const PROVIDERS = [
   { id: "across", name: "Across" }
 ];
 
-export function unavailableQuote(providerId, reason) {
+export function quoteBinding(request) {
+  const fromAddress = normalizeAddress(request && request.fromAddress);
+  return {
+    quotedFor: !fromAddress || fromAddress === QUOTE_SENDER ? "" : fromAddress,
+    fromChainId: request && request.fromChainId,
+    toChainId: request && request.toChainId,
+    fromTokenKey: request && request.fromToken && request.fromToken.key,
+    toTokenKey: request && request.toToken && request.toToken.key,
+    fromAmount: request && request.fromAmount != null ? String(request.fromAmount) : ""
+  };
+}
+
+export function unavailableQuote(providerId, reason, request) {
   const meta = PROVIDERS.find((item) => item.id === providerId) || { id: providerId, name: providerId };
   return {
     provider: meta.id,
@@ -42,7 +54,8 @@ export function unavailableQuote(providerId, reason) {
     spender: "",
     tx: null,
     requestId: "",
-    quotedAt: Date.now()
+    quotedAt: Date.now(),
+    ...quoteBinding(request)
   };
 }
 
@@ -88,15 +101,15 @@ function tokenAmountText(amount, decimals, symbol) {
 }
 
 export function normalizeLifiQuote(payload, request) {
-  if (!payload || typeof payload !== "object") return unavailableQuote("lifi", "Unavailable for this route");
+  if (!payload || typeof payload !== "object") return unavailableQuote("lifi", "Unavailable for this route", request);
   if (payload.message && !payload.estimate) {
-    return unavailableQuote("lifi", String(payload.message));
+    return unavailableQuote("lifi", String(payload.message), request);
   }
   const estimate = payload.estimate || {};
   const tx = payload.transactionRequest || {};
   const toAmount = toBigInt(estimate.toAmount);
   const toAmountMin = toBigInt(estimate.toAmountMin);
-  if (toAmount == null || toAmount <= 0n) return unavailableQuote("lifi", "Unavailable for this route");
+  if (toAmount == null || toAmount <= 0n) return unavailableQuote("lifi", "Unavailable for this route", request);
   const chainId = parseChainId(tx.chainId) || request.fromChainId;
   const tool = (payload.toolDetails && payload.toolDetails.name) || payload.tool || "LI.FI";
   const fees = Array.isArray(estimate.feeCosts) ? estimate.feeCosts : [];
@@ -129,17 +142,18 @@ export function normalizeLifiQuote(payload, request) {
       chainId
     },
     requestId: payload.transactionId || payload.id || "",
-    quotedAt: Date.now()
+    quotedAt: Date.now(),
+    ...quoteBinding(request)
   };
 }
 
 export function normalizeRelayQuote(payload, request) {
-  if (!payload || typeof payload !== "object") return unavailableQuote("relay", "Unavailable for this route");
-  if (payload.message && !payload.details) return unavailableQuote("relay", String(payload.message));
+  if (!payload || typeof payload !== "object") return unavailableQuote("relay", "Unavailable for this route", request);
+  if (payload.message && !payload.details) return unavailableQuote("relay", String(payload.message), request);
   const details = payload.details || {};
   const out = details.currencyOut || {};
   const toAmount = toBigInt(out.amount);
-  if (toAmount == null || toAmount <= 0n) return unavailableQuote("relay", "Unavailable for this route");
+  if (toAmount == null || toAmount <= 0n) return unavailableQuote("relay", "Unavailable for this route", request);
   const steps = Array.isArray(payload.steps) ? payload.steps : [];
   let spender = "";
   let deposit = null;
@@ -161,7 +175,7 @@ export function normalizeRelayQuote(payload, request) {
       }
     }
   }
-  if (!deposit) return unavailableQuote("relay", "Unavailable for this route");
+  if (!deposit) return unavailableQuote("relay", "Unavailable for this route", request);
   const fees = payload.fees || {};
   const feeBits = [];
   for (const key of ["relayer", "relayerGas", "relayerService", "app"]) {
@@ -189,15 +203,16 @@ export function normalizeRelayQuote(payload, request) {
     spender,
     tx: deposit,
     requestId: payload.requestId || (steps[0] && steps[0].requestId) || "",
-    quotedAt: Date.now()
+    quotedAt: Date.now(),
+    ...quoteBinding(request)
   };
 }
 
 export function normalizeAcrossQuote(payload, request) {
-  if (!payload || typeof payload !== "object") return unavailableQuote("across", "Unavailable for this route");
-  if (payload.message && !payload.swapTx) return unavailableQuote("across", String(payload.message));
+  if (!payload || typeof payload !== "object") return unavailableQuote("across", "Unavailable for this route", request);
+  if (payload.message && !payload.swapTx) return unavailableQuote("across", String(payload.message), request);
   const toAmount = toBigInt(payload.expectedOutputAmount);
-  if (toAmount == null || toAmount <= 0n) return unavailableQuote("across", "Unavailable for this route");
+  if (toAmount == null || toAmount <= 0n) return unavailableQuote("across", "Unavailable for this route", request);
   const swapTx = payload.swapTx || {};
   const checks = payload.checks || {};
   const allowance = checks.allowance || {};
@@ -239,7 +254,8 @@ export function normalizeAcrossQuote(payload, request) {
     apiApprovalInfinite: Array.isArray(payload.approvalTxns) && payload.approvalTxns.some((item) => {
       const decoded = decodeApprove(item && item.data);
       return decoded && decoded.amount === ((1n << 256n) - 1n);
-    })
+    }),
+    ...quoteBinding(request)
   };
 }
 
@@ -271,7 +287,7 @@ export async function quoteLifi(request) {
   const result = await fetchJson("https://li.quest/v1/quote?" + params.toString());
   if (!result.ok) {
     const message = result.data && (result.data.message || result.data.detail);
-    return unavailableQuote("lifi", message || "Unavailable for this route");
+    return unavailableQuote("lifi", message || "Unavailable for this route", request);
   }
   return normalizeLifiQuote(result.data, request);
 }
@@ -294,7 +310,7 @@ export async function quoteRelay(request) {
   });
   if (!result.ok) {
     const message = result.data && (result.data.message || result.data.errorCode);
-    return unavailableQuote("relay", message || "Unavailable for this route");
+    return unavailableQuote("relay", message || "Unavailable for this route", request);
   }
   return normalizeRelayQuote(result.data, request);
 }
@@ -313,7 +329,7 @@ export async function quoteAcross(request) {
   const result = await fetchJson("https://app.across.to/api/swap/approval?" + params.toString());
   if (!result.ok) {
     const message = result.data && result.data.message;
-    return unavailableQuote("across", message || "Unavailable for this route");
+    return unavailableQuote("across", message || "Unavailable for this route", request);
   }
   return normalizeAcrossQuote(result.data, request);
 }
@@ -323,7 +339,7 @@ export async function quoteAll(request) {
   const settled = await Promise.allSettled(jobs);
   const quotes = settled.map((item, index) => {
     if (item.status === "fulfilled") return item.value;
-    return unavailableQuote(PROVIDERS[index].id, "Unavailable for this route");
+    return unavailableQuote(PROVIDERS[index].id, "Unavailable for this route", request);
   });
   return rankQuotes(quotes);
 }

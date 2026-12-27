@@ -3,6 +3,7 @@
 import {
   ETHEREUM_USDT,
   MAX_UINT256,
+  QUOTE_SENDER,
   ZERO_ADDRESS,
   chainById,
   isNativeToken
@@ -180,4 +181,19 @@ export function shortAddress(value) {
   const address = normalizeAddress(value);
   if (!address) return "";
   return address.slice(0, 6) + "…" + address.slice(-4);
+}
+
+export function assertQuoteMatchesExecution(quote, expected) {
+  if (!quote || typeof quote !== "object") throw new Error("Quote is missing.");
+  const quotedFor = normalizeAddress(quote.quotedFor);
+  const user = normalizeAddress(expected && expected.user);
+  if (!quotedFor) throw new Error("Quote is not bound to a connected wallet.");
+  if (quotedFor === QUOTE_SENDER) throw new Error("Quote was built for a placeholder address and cannot be executed.");
+  if (!user || quotedFor !== user) throw new Error("Quote wallet does not match the connected account.");
+  if (Number(quote.fromChainId) !== Number(expected.fromChainId)) throw new Error("Quote source chain does not match the current route.");
+  if (Number(quote.toChainId) !== Number(expected.toChainId)) throw new Error("Quote destination chain does not match the current route.");
+  if (String(quote.fromTokenKey || "") !== String(expected.fromTokenKey || "")) throw new Error("Quote source token does not match the current route.");
+  if (String(quote.toTokenKey || "") !== String(expected.toTokenKey || "")) throw new Error("Quote destination token does not match the current route.");
+  if (String(quote.fromAmount || "") !== String(expected.fromAmount || "")) throw new Error("Quote amount does not match the current amount.");
+  return true;
 }
