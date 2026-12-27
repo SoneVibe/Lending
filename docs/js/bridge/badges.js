@@ -1,5 +1,21 @@
-/* Inline SVG chain and token badges. Built with createElementNS only. */
+/* Local PNG chain and token badges, with inline SVG fallbacks. Built with createElement and createElementNS only. */
 
+const CHAIN_ICON = {
+  56: "icons/bridge/chains/56.png",
+  1: "icons/bridge/chains/1.png",
+  8453: "icons/bridge/chains/8453.png",
+  42161: "icons/bridge/chains/42161.png",
+  1868: "icons/bridge/chains/1868.png"
+};
+
+const TOKEN_ICON = {
+  BNB: "icons/bridge/tokens/bnb.png",
+  ETH: "icons/bridge/tokens/eth.png",
+  USDC: "icons/bridge/tokens/usdc.png",
+  "USDC.e": "icons/bridge/tokens/usdc.png",
+  USDT: "icons/bridge/tokens/usdt.png",
+  DAI: "icons/bridge/tokens/dai.png"
+};
 
 const CHAIN_STYLE = {
   56: { bg: "#F3BA2F", fg: "#1A1403", mark: "bnb" },
@@ -110,34 +126,95 @@ function paintMark(root, mark, fg) {
   else markEth(root, fg);
 }
 
-export function createChainBadge(chain, size) {
-  const style = CHAIN_STYLE[chain && chain.chainId] || { bg: "#334155", fg: "#fff", mark: "eth" };
+function svgChainBadge(chainId, size) {
+  const style = CHAIN_STYLE[chainId] || { bg: "#334155", fg: "#fff", mark: "eth" };
   const root = circleBadge(size || 28, style.bg);
   paintMark(root, style.mark, style.fg);
   root.setAttribute("class", "br-svg");
   return root;
 }
 
-export function createTokenBadge(token, size) {
-  const key = token && (token.key || token.symbol);
-  const style = TOKEN_STYLE[key] || { bg: "#334155", fg: "#fff", mark: "eth" };
+function svgTokenBadge(tokenKey, size) {
+  const style = TOKEN_STYLE[tokenKey] || { bg: "#334155", fg: "#fff", mark: "eth" };
   const root = circleBadge(size || 28, style.bg);
   paintMark(root, style.mark, style.fg);
   root.setAttribute("class", "br-svg");
   return root;
+}
+
+function wrapBadge(node, size) {
+  const px = size || 28;
+  const wrap = document.createElement("span");
+  wrap.className = "br-badge-wrap";
+  wrap.style.width = px + "px";
+  wrap.style.height = px + "px";
+  wrap.appendChild(node);
+  return wrap;
+}
+
+function imageBadge(src, size, fallback, alt) {
+  const px = size || 28;
+  const img = document.createElement("img");
+  img.className = "br-badge-img";
+  img.src = src;
+  img.width = px;
+  img.height = px;
+  img.alt = alt || "";
+  img.decoding = "async";
+  img.draggable = false;
+  img.setAttribute("draggable", "false");
+  const wrap = wrapBadge(img, px);
+  img.addEventListener("error", () => {
+    wrap.replaceChildren(fallback());
+  });
+  return wrap;
+}
+
+export function chainBadge(chainId, size) {
+  const id = Number(chainId);
+  const px = size || 28;
+  if (CHAIN_ICON[id]) {
+    return imageBadge(CHAIN_ICON[id], px, () => svgChainBadge(id, px));
+  }
+  return wrapBadge(svgChainBadge(id, px), px);
+}
+
+export function tokenBadge(tokenKey, size) {
+  const key = String(tokenKey || "");
+  const px = size || 28;
+  const src = TOKEN_ICON[key];
+  if (src) {
+    return imageBadge(src, px, () => svgTokenBadge(key, px));
+  }
+  return wrapBadge(svgTokenBadge(key, px), px);
+}
+
+export function createChainBadge(chain, size) {
+  return chainBadge(chain && chain.chainId, size);
+}
+
+export function createTokenBadge(token, size) {
+  const key = token && (token.key || token.symbol);
+  return tokenBadge(key, size);
 }
 
 export function createPairBadge(chain, token, size) {
   const wrap = document.createElement("span");
   wrap.className = "br-pair-badge";
   wrap.appendChild(createTokenBadge(token, size || 28));
-  const chainBadge = createChainBadge(chain, Math.round((size || 28) * 0.52));
-  chainBadge.classList.add("br-pair-chain");
-  wrap.appendChild(chainBadge);
+  const chainNode = createChainBadge(chain, Math.round((size || 28) * 0.52));
+  chainNode.classList.add("br-pair-chain");
+  wrap.appendChild(chainNode);
   return wrap;
 }
 
-export function createProviderBadge(providerId, size) {
+const PROVIDER_ICON = {
+  relay: { src: "icons/bridge/providers/relay.png", alt: "Relay" },
+  lifi: { src: "icons/bridge/providers/lifi.png", alt: "LI.FI" },
+  across: { src: "icons/bridge/providers/across.png", alt: "Across" }
+};
+
+function svgProviderBadge(providerId, size) {
   const colors = {
     relay: { bg: "#F5F3FF", fg: "#5B21B6", letter: "R" },
     lifi: { bg: "#ECFDF5", fg: "#047857", letter: "L" },
@@ -159,4 +236,13 @@ export function createProviderBadge(providerId, size) {
   add(root, text);
   root.setAttribute("class", "br-svg");
   return root;
+}
+
+export function createProviderBadge(providerId, size) {
+  const px = size || 28;
+  const icon = PROVIDER_ICON[providerId];
+  if (icon) {
+    return imageBadge(icon.src, px, () => svgProviderBadge(providerId, px), icon.alt);
+  }
+  return wrapBadge(svgProviderBadge(providerId, px), px);
 }

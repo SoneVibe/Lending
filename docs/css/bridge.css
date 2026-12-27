@@ -124,6 +124,9 @@
 .br-pick-caret { color: var(--text-muted); font-size: .8rem; }
 .br-pair-badge { position: relative; width: 32px; height: 32px; display: inline-flex; flex-shrink: 0; }
 .br-pair-badge .br-pair-chain { position: absolute; right: -3px; bottom: -3px; border-radius: 50%; box-shadow: 0 0 0 2px #0c0e18; }
+.br-badge-wrap { display: inline-flex; flex-shrink: 0; line-height: 0; border-radius: 50%; }
+.br-badge-img { border-radius: 50%; object-fit: cover; display: block; flex-shrink: 0; }
+.br-badge-wrap .br-svg, .br-badge-wrap .br-badge-img { width: 100%; height: 100%; }
 .br-svg { display: block; }
 .br-usd { font-variant-numeric: tabular-nums; }
 .br-chips { display: flex; gap: 6px; }
@@ -240,6 +243,9 @@
   flex-wrap: wrap;
 }
 .br-row span:last-child { text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.br-provider-value, .br-provider-ident { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.br-provider-ident { display: flex; justify-content: flex-start; margin: 0 0 12px; }
+.br-provider-ident strong { font-size: .92rem; }
 .br-review a, .br-recent a, .br-track-links a { color: var(--success); display: inline-flex; align-items: center; min-height: 44px; margin: 0 12px 0 0; }
 .br-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .br-actions .btn-primary { min-height: 44px; width: 100%; }
@@ -303,6 +309,7 @@
 .br-picker-close { width: 44px; font-size: 1.4rem; }
 .br-picker-chains {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   overflow-x: auto;
   padding: 12px 0;
