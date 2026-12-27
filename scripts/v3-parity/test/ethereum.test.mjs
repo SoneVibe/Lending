@@ -1,4 +1,4 @@
-// Ethereum mainnet staging: registry, pre-deploy fail-closed, deadline, and USDT approve.
+// Ethereum mainnet: registry, live deployment, deadline, and USDT approve.
 // Run: node --test scripts/v3-parity/test/*.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -17,14 +17,23 @@ const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 const JPYC = "0xE7C3D8C9a439feDe00D2600032D5dB0Be71C3c29";
-const EMPTY_CONTRACTS = [
-  "UniswapV3Factory",
-  "SwapRouter",
-  "NonfungiblePositionManager",
-  "QuoterV2",
-  "NonfungibleTokenPositionDescriptor",
-  "NFTDescriptor"
-];
+const CONTRACTS = {
+  UniswapV3Factory: "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+  SwapRouter: "0x6BEaD827b076f0a5f50b70CE435ACf531dEF575A",
+  NonfungiblePositionManager: "0x9ECD17887F99FEb1b8270B59dC46bea97A406277",
+  QuoterV2: "0x77d509Afa243EF87226117d2f4C573014258987f",
+  NonfungibleTokenPositionDescriptor: "0x44dF8ED3917c12DE14062Ad57f70eD48E479c9aa",
+  NFTDescriptor: "0x3e1e46AfE5a14b1D511c08ed5Ce0dc24531fa757",
+  WETH9: WETH
+};
+const DEPLOYMENT_TRANSACTIONS = {
+  UniswapV3Factory: "0xcf4b0f94148ad2d0c175a3f5b625dc16ee71f5d70ae2f7eab4b7187cef7009c5",
+  SwapRouter: "0xba791bd23c3a4cb255b8596805750818acabdb678559169b0624d2bfe931814b",
+  NFTDescriptor: "0x2dec8cebb1f2c37471eb005da1b65fa17a183d9b92987acc1965a3c8d99b61e1",
+  NonfungibleTokenPositionDescriptor: "0xc83329f5ce3086de5358efd94399fa7eb4d7fe6bd7e8ec78571ea41505ee0cc1",
+  NonfungiblePositionManager: "0xac195648efa0630b3b8ef943f3761a7fa18e4d542929889d94b481c51c2c23e7",
+  QuoterV2: "0x6d143829a1db68c137bde0e95d60ca7a2b19ec1bef0e4751616f71523055e853"
+};
 
 function extractAsyncFn(src, name) {
   const needle = "async function " + name + "(";
@@ -69,7 +78,7 @@ async function loadEthers() {
   return null;
 }
 
-test("ethereum registry matches the pre-deploy manifest and stays unlisted", () => {
+test("ethereum registry matches the live manifest and is listed", () => {
   const chain = CHAINS.ethereum;
   assert.equal(chain.chainId, 1);
   assert.equal(chain.page, "v3-ethereum.html");
@@ -87,6 +96,7 @@ test("ethereum registry matches the pre-deploy manifest and stays unlisted", () 
   assert.equal(chain.native.symbol, "ETH");
   assert.equal(chain.wrapped.symbol, "WETH");
   assert.equal(chain.wrapped.address, WETH);
+  assert.equal(chain.gasReserve, 2000000000000000n);
   assert.deepEqual(chain.feeCandidates, [50, 100, 300, 500, 2500, 3000, 10000]);
   assert.deepEqual(chain.defaultSwapFee, [300, 50, 500]);
   assert.deepEqual(chain.defaultMintFee, [300, 50, 500]);
@@ -99,10 +109,10 @@ test("ethereum registry matches the pre-deploy manifest and stays unlisted", () 
   assert.deepEqual(chain.twins, { USDC, USDT });
   assert.deepEqual(chain.common, [null, WETH, USDC, USDT, JPYC]);
   assert.equal(chain.deadlineSeconds, 300);
-  assert.equal(chain.listed, false);
+  assert.equal(chain.listed, true);
   assert.match(chain.notice, /private RPC/);
 
-  assert.equal(manifest.status, "pre-deploy");
+  assert.equal(manifest.status, "live");
   assert.equal(manifest.name, "SoneVibe V3");
   assert.equal(manifest.chainId, 1);
   assert.equal(manifest.network, "Ethereum");
@@ -118,8 +128,11 @@ test("ethereum registry matches the pre-deploy manifest and stays unlisted", () 
     { fee: 10000, tickSpacing: 200 }
   ]);
   assert.equal(manifest.stats, chain.stats);
-  assert.equal(manifest.contracts.WETH9, WETH);
-  for (const key of EMPTY_CONTRACTS) assert.equal(manifest.contracts[key], "", key);
+  assert.deepEqual(manifest.contracts, CONTRACTS);
+  assert.equal(manifest.factoryOwner, "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE");
+  assert.equal(manifest.deployBlock, 26718057);
+  assert.deepEqual(manifest.deploymentTransactions, DEPLOYMENT_TRANSACTIONS);
+  assert.equal(/pre-deploy/i.test(manifest.note), false);
   const tokens = Object.fromEntries(manifest.tokens.map((token) => [token.symbol, token]));
   assert.equal(tokens.WETH.address, WETH);
   assert.equal(tokens.WETH.decimals, 18);
@@ -145,9 +158,10 @@ test("ethereum registry matches the pre-deploy manifest and stays unlisted", () 
   }
 });
 
-test("pre-deploy ethereum fails closed: no RPC, no stats, no actions", () => {
-  assert.equal(closedReason(manifest, CHAINS.ethereum), "pre-deploy");
-  assert.equal(closedReason({ ...manifest, status: undefined, contracts: { ...manifest.contracts } }, CHAINS.ethereum), "incomplete");
+test("live ethereum deployment is complete; pre-deploy still fails closed", () => {
+  assert.equal(closedReason(manifest, CHAINS.ethereum), "");
+  assert.equal(closedReason({ ...manifest, status: "pre-deploy" }, CHAINS.ethereum), "pre-deploy");
+  assert.equal(closedReason({ ...manifest, status: undefined, contracts: { ...manifest.contracts, UniswapV3Factory: "" } }, CHAINS.ethereum), "incomplete");
   assert.match(app, /if \(state\.deployment\.status === "pre-deploy"\) \{\s*closeDeployment\("pre-deploy"\);/);
   assert.match(app, /function closeDeployment\(reason\) \{\s*ADDRESS_KEYS\.forEach\(\(key\) => \{ V3_CONFIG\[key\] = ""; \}\);/);
   assert.match(app, /async function connectRpc\(\) \{\s*if \(!allAddressesConfigured\(\)\) \{\s*state\.rpc = null;\s*return;/);
@@ -158,13 +172,13 @@ test("pre-deploy ethereum fails closed: no RPC, no stats, no actions", () => {
   assert.ok(closed > 0 && start > closed, "boot must return before startData when addresses are missing");
   assert.match(boot.slice(closed, start), /return;/);
   assert.equal(fs.existsSync(path.join(docs, CHAINS.ethereum.stats)), false);
+  const landing = fs.readFileSync(path.join(docs, "landing.js"), "utf8");
+  assert.match(landing, /catalogReady && \(!source \|\| source\.status === "missing"\)/);
+  assert.match(app, /if \(!row \|\| row\.status === "missing"\) throw new Error\("First index pending\."\);/);
 });
 
-test("live pages and nav do not list the staged Ethereum app", () => {
-  for (const file of ["nav.js", "v3.html", "v3-base.html", "v3-soneium.html", "v3-astar.html", "v3-polkadot.html", "index.html"]) {
-    const text = read(file);
-    assert.equal(text.includes("v3-ethereum.html"), false, file);
-  }
+test("live pages and nav list the Ethereum app", () => {
+  assert.equal(read("nav.js").includes("v3-ethereum.html"), true);
   const html = read("v3-ethereum.html");
   assert.match(html, /<body data-chain="ethereum">/);
   assert.match(html, /data-manifest="deployments\/ethereum.json"/);

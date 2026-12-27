@@ -105,7 +105,10 @@ async function json(path) {
 async function load({key, chain}, tokenList, sources) {
   // A deployment can precede the first successful index. The catalog only hints
   // at file availability; the deployment and actual snapshot are still validated.
-  const pending = sources?.some(s => s.chainId === chain.chainId && s.status === "missing");
+  // A listed chain that is absent from a loaded catalog has no snapshot yet.
+  const catalogReady = Array.isArray(sources) && sources.length > 0;
+  const source = catalogReady ? sources.find(s => s.chainId === chain.chainId) : null;
+  const pending = catalogReady && (!source || source.status === "missing");
   const [deployment, snapshot] = await Promise.all([json(chain.manifest), pending ? null : json(chain.stats)]);
   const result = {key, chain, pools: []};
   if (!validManifest(chain, deployment)) return result;

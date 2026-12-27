@@ -1,5 +1,5 @@
 {
-  "status": "pre-deploy",
+  "status": "live",
   "name": "SoneVibe V3",
   "chainId": 1,
   "network": "Ethereum",
@@ -10,13 +10,23 @@
     "https://rpc.flashbots.net"
   ],
   "contracts": {
-    "UniswapV3Factory": "",
-    "SwapRouter": "",
-    "NonfungiblePositionManager": "",
-    "QuoterV2": "",
-    "NonfungibleTokenPositionDescriptor": "",
-    "NFTDescriptor": "",
+    "UniswapV3Factory": "0x9873067f133cA54a93D6627a09F26c5BF1702093",
+    "SwapRouter": "0x6BEaD827b076f0a5f50b70CE435ACf531dEF575A",
+    "NonfungiblePositionManager": "0x9ECD17887F99FEb1b8270B59dC46bea97A406277",
+    "QuoterV2": "0x77d509Afa243EF87226117d2f4C573014258987f",
+    "NonfungibleTokenPositionDescriptor": "0x44dF8ED3917c12DE14062Ad57f70eD48E479c9aa",
+    "NFTDescriptor": "0x3e1e46AfE5a14b1D511c08ed5Ce0dc24531fa757",
     "WETH9": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+  },
+  "factoryOwner": "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE",
+  "deployBlock": 26718057,
+  "deploymentTransactions": {
+    "UniswapV3Factory": "0xcf4b0f94148ad2d0c175a3f5b625dc16ee71f5d70ae2f7eab4b7187cef7009c5",
+    "SwapRouter": "0xba791bd23c3a4cb255b8596805750818acabdb678559169b0624d2bfe931814b",
+    "NFTDescriptor": "0x2dec8cebb1f2c37471eb005da1b65fa17a183d9b92987acc1965a3c8d99b61e1",
+    "NonfungibleTokenPositionDescriptor": "0xc83329f5ce3086de5358efd94399fa7eb4d7fe6bd7e8ec78571ea41505ee0cc1",
+    "NonfungiblePositionManager": "0xac195648efa0630b3b8ef943f3761a7fa18e4d542929889d94b481c51c2c23e7",
+    "QuoterV2": "0x6d143829a1db68c137bde0e95d60ca7a2b19ec1bef0e4751616f71523055e853"
   },
   "nativeCurrencyLabel": "ETH",
   "nativeCurrency": { "name": "Ether", "symbol": "ETH", "decimals": 18 },
@@ -71,5 +81,5 @@
     "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
     "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
   },
-  "note": "Pre-deploy staging manifest. Contract addresses stay empty until Ethereum mainnet deployment is approved and completed. The page fails closed: no RPC, no stats, and no actions. WETH9 is canonical Ether WETH."
+  "note": "Live Ethereum mainnet deployment. Read feeAmountTickSpacing and getPool on the Ethereum factory for current fee tiers and pools. Stats are omitted until the first successful index."
 }

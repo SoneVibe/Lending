@@ -34,7 +34,7 @@ export async function checkHome({open, sleep, shots, chain, repin}) {
       await shot(page, "home", size);
       await layout(page,"Home");
       assert.equal(await run(`return document.querySelectorAll('main a[href^="swap.html"],main a[href^="pools.html"]').length`),0);
-      assert.equal(await run(`return $("network").options.length`),5);
+      assert.equal(await run(`return $("network").options.length`),6);
       if (size[0] < 600) {
         await run(`$("menu").click()`);
         assert(await run(`return $("nav").getBoundingClientRect().height > 0`));
@@ -50,7 +50,7 @@ export async function checkHome({open, sleep, shots, chain, repin}) {
         await layout(page,mode);
         await shot(page, mode, size);
       }
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 6; i++) {
         assert(await run(`const n=$("network");n.selectedIndex=${i};n.dispatchEvent(new Event("change"));return $("build").innerText.includes("Factory")`));
         await layout(page,`chain ${i}`);
       }

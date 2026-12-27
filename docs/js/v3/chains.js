@@ -291,7 +291,7 @@ export const CHAINS = {
     majorSymbols: ["WETH", "ETH"],
     linkBySymbol: true,
     deadlineSeconds: 300,
-    listed: false,
+    listed: true,
     notice: "Ethereum mainnet transactions can be sandwiched in the public mempool. Prefer a private RPC. The swap deadline is 5 minutes.",
     valueText: STABLE_SIDE_VALUE,
     noPriceText: "No price available from a liquid Ethereum WETH/USDC or WETH/USDT pool."

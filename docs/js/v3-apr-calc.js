@@ -67,6 +67,13 @@
         .then(async (deploy) => {
           const spec = deploymentSpec(deploy);
           if (!spec) return { status: 'missing' };
+          const catalog = await fetch('api/v1/networks.json', { cache: 'no-cache' })
+            .then((r) => r.ok ? r.json() : null).catch(() => null);
+          const sources = catalog && catalog.sources;
+          if (Array.isArray(sources) && sources.length) {
+            const row = sources.find((entry) => entry.chainId === spec.chainId);
+            if (!row || row.status === 'missing') return { status: 'missing' };
+          }
           const res = await fetch(spec.statsUrl, { cache: 'no-cache' });
           if (!res.ok) throw new Error('HTTP ' + res.status);
           return parseStats(await res.json(), spec);
