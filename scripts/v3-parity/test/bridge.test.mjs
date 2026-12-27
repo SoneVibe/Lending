@@ -692,8 +692,8 @@ test("bridge scripts never use innerHTML, outerHTML, or insertAdjacentHTML", () 
 test("bridge badges use local PancakeSwap PNG icons and never hotlink pancakeswap.finance", () => {
   const badges = read("js/bridge/badges.js");
   const referenced = [...badges.matchAll(/icons\/bridge\/(?:chains|tokens)\/[A-Za-z0-9._-]+\.png/g)].map((match) => match[0]);
-  assert.ok(referenced.length >= 9, "badges.js should reference the local PNG icons");
-  assert.equal(badges.includes("icons/bridge/chains/1868.png"), false);
+  assert.ok(referenced.length >= 10, "badges.js should reference the local PNG icons");
+  assert.equal(badges.includes("icons/bridge/chains/1868.png"), true);
   for (const rel of new Set(referenced)) {
     const file = path.join(docs, rel);
     assert.equal(fs.existsSync(file), true, rel);

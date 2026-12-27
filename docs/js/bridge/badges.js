@@ -4,7 +4,8 @@ const CHAIN_ICON = {
   56: "icons/bridge/chains/56.png",
   1: "icons/bridge/chains/1.png",
   8453: "icons/bridge/chains/8453.png",
-  42161: "icons/bridge/chains/42161.png"
+  42161: "icons/bridge/chains/42161.png",
+  1868: "icons/bridge/chains/1868.png"
 };
 
 const TOKEN_ICON = {
