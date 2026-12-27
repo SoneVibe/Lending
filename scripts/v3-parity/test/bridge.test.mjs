@@ -686,4 +686,31 @@ test("bridge scripts never use innerHTML, outerHTML, or insertAdjacentHTML", () 
   }
   const badges = read("js/bridge/badges.js");
   assert.equal(badges.includes('document.createElementNS("http://www.w3.org/2000/svg"'), true);
+  assert.equal(badges.includes('document.createElement("img")'), true);
+});
+
+test("bridge badges use local PancakeSwap PNG icons and never hotlink pancakeswap.finance", () => {
+  const badges = read("js/bridge/badges.js");
+  const referenced = [...badges.matchAll(/icons\/bridge\/(?:chains|tokens)\/[A-Za-z0-9._-]+\.png/g)].map((match) => match[0]);
+  assert.ok(referenced.length >= 9, "badges.js should reference the local PNG icons");
+  assert.equal(badges.includes("icons/bridge/chains/1868.png"), false);
+  for (const rel of new Set(referenced)) {
+    const file = path.join(docs, rel);
+    assert.equal(fs.existsSync(file), true, rel);
+    const bytes = fs.readFileSync(file);
+    assert.ok(bytes.length > 0, rel + " is empty");
+    assert.equal(bytes[0], 0x89, rel);
+    assert.equal(bytes[1], 0x50, rel);
+    assert.equal(bytes[2], 0x4e, rel);
+    assert.equal(bytes[3], 0x47, rel);
+  }
+  const bridgeDir = path.join(docs, "js/bridge");
+  for (const name of fs.readdirSync(bridgeDir)) {
+    if (!name.endsWith(".js")) continue;
+    const source = fs.readFileSync(path.join(bridgeDir, name), "utf8");
+    assert.equal(source.includes("innerHTML"), false, name);
+    assert.equal(source.includes("outerHTML"), false, name);
+    assert.equal(source.includes("insertAdjacentHTML"), false, name);
+    assert.equal(source.toLowerCase().includes("pancakeswap.finance"), false, name);
+  }
 });
