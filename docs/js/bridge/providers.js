@@ -3,8 +3,13 @@
 
 import {
   DEFAULT_SLIPPAGE_BPS,
+  FEE_RECIPIENT,
+  LIFI_FEE_ENABLED,
+  LIFI_INTEGRATOR,
   QUOTE_SENDER,
+  appFeeBpsForRoute,
   chainById,
+  formatFeeBps,
   isNativeToken,
   providerTokenAddress
 } from "./chains.js";
@@ -55,8 +60,32 @@ export function unavailableQuote(providerId, reason, request) {
     tx: null,
     requestId: "",
     quotedAt: Date.now(),
+    interfaceFeeBps: 0,
+    interfaceFeeRecipient: "",
+    interfaceFeeText: "0% (none)",
+    extraNativeFee: "0",
     ...quoteBinding(request)
   };
+}
+
+function lifiFeeEnabled(request) {
+  return LIFI_FEE_ENABLED || !!(request && request.lifiFeeEnabled === true);
+}
+
+function extraNativeFeeFor(request, tx) {
+  if (!request || isNativeToken(request.fromToken)) return "0";
+  const value = toBigInt(tx && tx.value);
+  if (value != null && value > 0n) return String(tx.value);
+  return "0";
+}
+
+function relayInterfaceFeeText(bps, payload) {
+  const pct = formatFeeBps(bps);
+  const app = payload && payload.fees && payload.fees.app;
+  const formatted = app && app.amountFormatted;
+  const symbol = app && app.currency && app.currency.symbol;
+  if (formatted && symbol) return pct + " (" + formatted + " " + symbol + ")";
+  return pct + " (SoneVibe)";
 }
 
 export async function fetchJson(url, options = {}) {
@@ -143,6 +172,12 @@ export function normalizeLifiQuote(payload, request) {
     },
     requestId: payload.transactionId || payload.id || "",
     quotedAt: Date.now(),
+    interfaceFeeBps: lifiFeeEnabled(request) ? appFeeBpsForRoute(request && request.fromToken, request && request.toToken) : 0,
+    interfaceFeeRecipient: lifiFeeEnabled(request) ? FEE_RECIPIENT : "",
+    interfaceFeeText: lifiFeeEnabled(request)
+      ? formatFeeBps(appFeeBpsForRoute(request && request.fromToken, request && request.toToken)) + " (SoneVibe)"
+      : "0% (none)",
+    extraNativeFee: extraNativeFeeFor(request, { value: tx.value == null ? "0" : String(tx.value) }),
     ...quoteBinding(request)
   };
 }
@@ -204,6 +239,10 @@ export function normalizeRelayQuote(payload, request) {
     tx: deposit,
     requestId: payload.requestId || (steps[0] && steps[0].requestId) || "",
     quotedAt: Date.now(),
+    interfaceFeeBps: appFeeBpsForRoute(request && request.fromToken, request && request.toToken),
+    interfaceFeeRecipient: FEE_RECIPIENT,
+    interfaceFeeText: relayInterfaceFeeText(appFeeBpsForRoute(request && request.fromToken, request && request.toToken), payload),
+    extraNativeFee: extraNativeFeeFor(request, deposit),
     ...quoteBinding(request)
   };
 }
@@ -255,6 +294,10 @@ export function normalizeAcrossQuote(payload, request) {
       const decoded = decodeApprove(item && item.data);
       return decoded && decoded.amount === ((1n << 256n) - 1n);
     }),
+    interfaceFeeBps: 0,
+    interfaceFeeRecipient: "",
+    interfaceFeeText: "0% (none)",
+    extraNativeFee: extraNativeFeeFor(request, { value: swapTx.value == null ? "0" : String(swapTx.value) }),
     ...quoteBinding(request)
   };
 }
@@ -282,8 +325,13 @@ export async function quoteLifi(request) {
     toToken,
     fromAmount: String(request.fromAmount),
     fromAddress: quoteAddress(request),
-    slippage: String((request.slippageBps || DEFAULT_SLIPPAGE_BPS) / 10000)
+    slippage: String((request.slippageBps || DEFAULT_SLIPPAGE_BPS) / 10000),
+    integrator: LIFI_INTEGRATOR
   });
+  if (lifiFeeEnabled(request)) {
+    const bps = appFeeBpsForRoute(request.fromToken, request.toToken);
+    params.set("fee", (bps / 10000).toFixed(4));
+  }
   const result = await fetchJson("https://li.quest/v1/quote?" + params.toString());
   if (!result.ok) {
     const message = result.data && (result.data.message || result.data.detail);
@@ -301,7 +349,8 @@ export async function quoteRelay(request) {
     destinationCurrency: providerTokenAddress(request.toToken),
     amount: String(request.fromAmount),
     tradeType: "EXACT_INPUT",
-    slippageTolerance: String(request.slippageBps || DEFAULT_SLIPPAGE_BPS)
+    slippageTolerance: String(request.slippageBps || DEFAULT_SLIPPAGE_BPS),
+    appFees: [{ recipient: FEE_RECIPIENT, fee: String(appFeeBpsForRoute(request.fromToken, request.toToken)) }]
   };
   const result = await fetchJson("https://api.relay.link/quote", {
     method: "POST",

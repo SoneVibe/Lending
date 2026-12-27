@@ -159,6 +159,7 @@ function renderQuotes() {
         ["Minimum received", quote.toAmountMin ? formatUnits(quote.toAmountMin, toToken.decimals) + " " + toToken.symbol : "Not provided"],
         ["Estimated time", formatEta(quote.etaSeconds)],
         ["Fees", quote.feeText || "—"],
+        ["Interface fee", quote.interfaceFeeText || "0% (none)"],
         ["Estimated gas", quote.gasText || "—"]
       ];
       for (const [label, value] of rows) {
@@ -219,7 +220,8 @@ function renderReview() {
     ["From", formatUnits(amount, fromToken.decimals) + " " + fromToken.symbol + " on " + fromChain.name],
     ["To", formatUnits(quote.toAmount, toToken.decimals) + " " + toToken.symbol + " on " + currentToChain().name],
     ["Minimum received", quote.toAmountMin ? formatUnits(quote.toAmountMin, toToken.decimals) + " " + toToken.symbol : "Not provided"],
-    ["Source chainId", String(fromChain.chainId)]
+    ["Source chainId", String(fromChain.chainId)],
+    ["Interface fee", quote.interfaceFeeText || "0% (none)"]
   ];
   for (const [label, value] of lines) {
     const row = document.createElement("div");
@@ -230,6 +232,38 @@ function renderReview() {
     right.textContent = value;
     row.append(left, right);
     body.appendChild(row);
+  }
+  if (quote.interfaceFeeBps > 0) {
+    const feeRecipient = quote.interfaceFeeRecipient || "";
+    const feeRow = document.createElement("div");
+    feeRow.className = "br-row";
+    const feeLeft = document.createElement("span");
+    feeLeft.textContent = "Fee recipient";
+    const feeRight = document.createElement("span");
+    feeRight.className = "mono";
+    feeRight.textContent = (shortAddress(feeRecipient) ? shortAddress(feeRecipient) + " · " : "") + (feeRecipient || "—");
+    feeRow.append(feeLeft, feeRight);
+    body.appendChild(feeRow);
+    const feeHref = explorerAddressUrl(fromChain.chainId, feeRecipient);
+    if (feeHref) {
+      const feeLink = document.createElement("a");
+      feeLink.href = feeHref;
+      feeLink.target = "_blank";
+      feeLink.rel = "noopener noreferrer";
+      feeLink.textContent = "View fee recipient on " + (fromChain.explorerName || "explorer");
+      body.appendChild(feeLink);
+    }
+  }
+  const extraValue = toBigInt(quote.tx && quote.tx.value);
+  if (!isNativeToken(fromToken) && extraValue != null && extraValue > 0n) {
+    const extraRow = document.createElement("div");
+    extraRow.className = "br-row";
+    const extraLeft = document.createElement("span");
+    extraLeft.textContent = "Extra native fee";
+    const extraRight = document.createElement("span");
+    extraRight.textContent = formatUnits(extraValue, fromChain.native.decimals) + " " + fromChain.native.symbol;
+    extraRow.append(extraLeft, extraRight);
+    body.appendChild(extraRow);
   }
   addExplorerLink(body, fromChain.chainId, quote.tx && quote.tx.to, "Target contract");
   if (!isNativeToken(fromToken)) addExplorerLink(body, fromChain.chainId, quote.spender, "Approval spender");
@@ -432,6 +466,8 @@ async function executeSelected() {
     state.selected = refreshed;
     renderQuotes();
     renderReview();
+    setStatus("Quote refreshed. Review the updated minimum received and click Confirm and bridge again.", "wait");
+    return;
   }
   const live = state.selected;
   if (!live || !live.available) throw new Error("Select an available quote first.");
