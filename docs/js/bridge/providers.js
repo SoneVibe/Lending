@@ -10,11 +10,14 @@ import {
   appFeeBpsForRoute,
   chainById,
   formatFeeBps,
+  formatUsdDelta,
   isNativeToken,
+  parseUsdAmount,
   providerTokenAddress
 } from "./chains.js";
 import {
   decodeApprove,
+  formatUnits,
   isHexData,
   isNonZeroAddress,
   normalizeAddress,
@@ -64,6 +67,8 @@ export function unavailableQuote(providerId, reason, request) {
     interfaceFeeRecipient: "",
     interfaceFeeText: "0% (none)",
     extraNativeFee: "0",
+    fromAmountUsd: null,
+    toAmountUsd: null,
     ...quoteBinding(request)
   };
 }
@@ -178,6 +183,8 @@ export function normalizeLifiQuote(payload, request) {
       ? formatFeeBps(appFeeBpsForRoute(request && request.fromToken, request && request.toToken)) + " (SoneVibe)"
       : "0% (none)",
     extraNativeFee: extraNativeFeeFor(request, { value: tx.value == null ? "0" : String(tx.value) }),
+    fromAmountUsd: parseUsdAmount(estimate.fromAmountUSD),
+    toAmountUsd: parseUsdAmount(estimate.toAmountUSD),
     ...quoteBinding(request)
   };
 }
@@ -186,6 +193,7 @@ export function normalizeRelayQuote(payload, request) {
   if (!payload || typeof payload !== "object") return unavailableQuote("relay", "Unavailable for this route", request);
   if (payload.message && !payload.details) return unavailableQuote("relay", String(payload.message), request);
   const details = payload.details || {};
+  const inn = details.currencyIn || {};
   const out = details.currencyOut || {};
   const toAmount = toBigInt(out.amount);
   if (toAmount == null || toAmount <= 0n) return unavailableQuote("relay", "Unavailable for this route", request);
@@ -243,6 +251,8 @@ export function normalizeRelayQuote(payload, request) {
     interfaceFeeRecipient: FEE_RECIPIENT,
     interfaceFeeText: relayInterfaceFeeText(appFeeBpsForRoute(request && request.fromToken, request && request.toToken), payload),
     extraNativeFee: extraNativeFeeFor(request, deposit),
+    fromAmountUsd: parseUsdAmount(inn.amountUsd),
+    toAmountUsd: parseUsdAmount(out.amountUsd),
     ...quoteBinding(request)
   };
 }
@@ -298,6 +308,8 @@ export function normalizeAcrossQuote(payload, request) {
     interfaceFeeRecipient: "",
     interfaceFeeText: "0% (none)",
     extraNativeFee: extraNativeFeeFor(request, { value: swapTx.value == null ? "0" : String(swapTx.value) }),
+    fromAmountUsd: parseUsdAmount(payload.inputAmountUsd),
+    toAmountUsd: parseUsdAmount(payload.outputAmountUsd),
     ...quoteBinding(request)
   };
 }
@@ -309,6 +321,65 @@ export function rankQuotes(quotes) {
     if (!best || BigInt(quote.toAmount) > BigInt(best.toAmount)) best = quote;
   }
   return quotes.map((quote) => ({ ...quote, best: !!(best && quote.available && quote.provider === best.provider && quote.toAmount === best.toAmount) }));
+}
+
+function compareToAmount(a, b) {
+  const left = BigInt(a.toAmount);
+  const right = BigInt(b.toAmount);
+  if (left === right) return 0;
+  return left > right ? 1 : -1;
+}
+
+function tokenDeltaText(fromAmount, toAmount, decimals, symbol, versus) {
+  let diff;
+  try { diff = BigInt(fromAmount) - BigInt(toAmount); } catch (error) { return ""; }
+  const sign = diff > 0n ? "+" : diff < 0n ? "-" : "";
+  const abs = diff < 0n ? -diff : diff;
+  const places = Number(decimals);
+  const amount = formatUnits(abs, Number.isFinite(places) ? places : 18, 6);
+  return sign + amount + (symbol ? " " + symbol : "") + " vs " + versus;
+}
+
+function routeDeltaText(quote, other, versus, toToken) {
+  if (!quote || !other) return "";
+  const leftUsd = parseUsdAmount(quote.toAmountUsd);
+  const rightUsd = parseUsdAmount(other.toAmountUsd);
+  if (leftUsd != null && rightUsd != null) return formatUsdDelta(leftUsd - rightUsd, versus);
+  if (quote.toAmount && other.toAmount) {
+    return tokenDeltaText(quote.toAmount, other.toAmount, toToken && toToken.decimals, toToken && toToken.symbol, versus);
+  }
+  return "";
+}
+
+export function tagRouteQuotes(quotes, toToken) {
+  const list = Array.isArray(quotes) ? quotes : [];
+  const available = list.filter((quote) => quote && quote.available && quote.toAmount);
+  const ranked = available.slice().sort((a, b) => compareToAmount(b, a));
+  const best = ranked[0] || null;
+  const next = ranked[1] || null;
+  let fastest = null;
+  for (const quote of available) {
+    const eta = Number(quote.etaSeconds);
+    if (!Number.isFinite(eta) || eta <= 0) continue;
+    if (!fastest || eta < Number(fastest.etaSeconds)) fastest = quote;
+  }
+  const fastestEta = fastest ? Number(fastest.etaSeconds) : null;
+  return list.map((quote) => {
+    const bestReturn = !!(best && quote && quote.available && quote.toAmount === best.toAmount);
+    const isFastest = !!(fastestEta != null && quote && quote.available && Number(quote.etaSeconds) === fastestEta);
+    let deltaText = "";
+    if (quote && quote.available && best) {
+      if (bestReturn && next) deltaText = routeDeltaText(quote, next, "next", toToken);
+      else if (!bestReturn) deltaText = routeDeltaText(quote, best, "best", toToken);
+    }
+    return {
+      ...quote,
+      best: bestReturn,
+      bestReturn,
+      fastest: isFastest,
+      deltaText
+    };
+  });
 }
 
 function quoteAddress(request) {
@@ -390,7 +461,7 @@ export async function quoteAll(request) {
     if (item.status === "fulfilled") return item.value;
     return unavailableQuote(PROVIDERS[index].id, "Unavailable for this route", request);
   });
-  return rankQuotes(quotes);
+  return tagRouteQuotes(quotes, request && request.toToken);
 }
 
 export function normalizeStatus(providerId, payload) {
