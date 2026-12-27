@@ -158,3 +158,94 @@ export function walletAddParams(chain) {
     blockExplorerUrls: [chain.explorer]
   };
 }
+
+export const NATIVE_ETH_GAS_RESERVE = 2n * 10n ** 15n; // 0.002 ETH
+export const NATIVE_BNB_GAS_RESERVE = 5n * 10n ** 15n; // 0.005 BNB
+export const SONEIUM_CHAIN_ID = 1868;
+
+export function nativeGasReserveWei(token) {
+  if (!isNativeToken(token)) return 0n;
+  if (token.symbol === "BNB" || token.key === "BNB") return NATIVE_BNB_GAS_RESERVE;
+  return NATIVE_ETH_GAS_RESERVE;
+}
+
+export function mapTokenKeyForChain(tokenKey, destChainId) {
+  const chain = chainById(destChainId);
+  if (!chain) return tokenKey || "";
+  const key = String(tokenKey || "");
+  if (chain.tokens.some((token) => token.key === key)) return key;
+  if (key === "USDC" && Number(destChainId) === SONEIUM_CHAIN_ID && tokenByKey(SONEIUM_CHAIN_ID, "USDC.e")) {
+    return "USDC.e";
+  }
+  if (key === "USDC.e" && Number(destChainId) !== SONEIUM_CHAIN_ID && tokenByKey(destChainId, "USDC")) {
+    return "USDC";
+  }
+  if (key === "BNB") {
+    const eth = chain.tokens.find((token) => token.key === "ETH");
+    if (eth) return "ETH";
+  }
+  if (key === "ETH") {
+    const bnb = chain.tokens.find((token) => token.key === "BNB" && token.native);
+    if (bnb) return "BNB";
+  }
+  const stable = chain.tokens.find((token) => STABLE_TOKEN_KEYS.has(token.key));
+  return (stable || chain.tokens[0]).key;
+}
+
+export function defaultTokenKey(chain, prefer) {
+  if (!chain) return "";
+  if (prefer && chain.tokens.some((token) => token.key === prefer)) return prefer;
+  const mapped = prefer ? mapTokenKeyForChain(prefer, chain.chainId) : "";
+  if (mapped && chain.tokens.some((token) => token.key === mapped)) return mapped;
+  const stable = chain.tokens.find((token) => STABLE_TOKEN_KEYS.has(token.key));
+  return (stable || chain.tokens[0]).key;
+}
+
+export function flipRoute(route) {
+  const fromChainId = Number(route && route.toChainId);
+  const toChainId = Number(route && route.fromChainId);
+  return {
+    fromChainId,
+    toChainId,
+    fromTokenKey: mapTokenKeyForChain(route && route.toTokenKey, fromChainId),
+    toTokenKey: mapTokenKeyForChain(route && route.fromTokenKey, toChainId)
+  };
+}
+
+export function amountFromPercent(balance, percent, token) {
+  let bal;
+  try { bal = BigInt(balance); } catch (error) { return 0n; }
+  if (bal < 0n) bal = 0n;
+  const pct = Number(percent);
+  if (!Number.isFinite(pct) || pct <= 0) return 0n;
+  if (pct >= 100) {
+    if (isNativeToken(token)) {
+      const reserve = nativeGasReserveWei(token);
+      return bal > reserve ? bal - reserve : 0n;
+    }
+    return bal;
+  }
+  return (bal * BigInt(Math.round(pct))) / 100n;
+}
+
+export function parseUsdAmount(value) {
+  if (value == null || value === "") return null;
+  const number = typeof value === "number" ? value : Number(String(value).trim());
+  if (!Number.isFinite(number)) return null;
+  return number;
+}
+
+export function formatUsdApprox(value) {
+  const number = parseUsdAmount(value);
+  if (number == null) return "";
+  const sign = number < 0 ? "-" : "";
+  return "≈ " + sign + "$" + Math.abs(number).toFixed(2);
+}
+
+export function formatUsdDelta(delta, versus) {
+  const number = parseUsdAmount(delta);
+  if (number == null) return "";
+  const abs = Math.abs(number).toFixed(2);
+  const sign = number > 0 ? "+" : number < 0 ? "-" : "";
+  return sign + "$" + abs + " vs " + versus;
+}

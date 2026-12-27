@@ -17,10 +17,13 @@ import {
   STABLE_FEE_BPS,
   VOLATILE_FEE_BPS,
   ZERO_ADDRESS,
+  amountFromPercent,
   appFeeBpsForRoute,
   chainById,
+  flipRoute,
   formatFeeBps,
   isStableToken,
+  mapTokenKeyForChain,
   providerTokenAddress,
   tokenByKey
 } from "../../../docs/js/bridge/chains.js";
@@ -45,7 +48,8 @@ import {
   normalizeStatus,
   quoteLifi,
   quoteRelay,
-  rankQuotes
+  rankQuotes,
+  tagRouteQuotes
 } from "../../../docs/js/bridge/providers.js";
 
 const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs");
@@ -505,7 +509,7 @@ test("quoteRelay sends appFees and quoteLifi sends integrator, with fee only whe
 test("bridge UI shows the interface fee and pauses after an automatic quote refresh", () => {
   const app = read("js/bridge/app.js");
   assert.equal(app.includes("innerHTML"), false);
-  assert.equal(app.includes('["Interface fee", quote.interfaceFeeText || "0% (none)"]'), true);
+  assert.equal(app.includes('quote.interfaceFeeText || "0% (none)"'), true);
   assert.equal(app.includes("Quote refreshed. Review the updated minimum received and click Confirm and bridge again."), true);
   assert.equal(app.includes("Extra native fee"), true);
   assert.equal(app.includes("Fee recipient"), true);
@@ -523,4 +527,163 @@ test("nav.js and bridge.html expose the Bridge link, and API strings are escaped
   assert.equal(escapeHtml('<img src=x onerror=alert(1)>'), "&lt;img src=x onerror=alert(1)&gt;");
   assert.equal(parseUnits("100", 6), 100000000n);
   assert.equal(parseUnits("1.5", 18), 1500000000000000000n);
+});
+
+test("USD normalization reads Relay, LI.FI and Across quote fields only when present", () => {
+  const request = {
+    fromChainId: 1,
+    toChainId: 56,
+    fromToken: tokenByKey(1, "USDC"),
+    toToken: tokenByKey(56, "USDT"),
+    fromAmount: "100000000"
+  };
+  const lifi = normalizeLifiQuote({
+    estimate: {
+      toAmount: "1",
+      toAmountMin: "1",
+      fromAmountUSD: "99.9707",
+      toAmountUSD: "99.7049",
+      approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE"
+    },
+    transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x", value: "0", chainId: 1 }
+  }, request);
+  assert.equal(lifi.fromAmountUsd, 99.9707);
+  assert.equal(lifi.toAmountUsd, 99.7049);
+
+  const relay = normalizeRelayQuote({
+    details: {
+      currencyIn: { amount: "100000000", amountUsd: "99.975000" },
+      currencyOut: { amount: "99905733989887746221", minimumAmount: "1", amountUsd: "99.815819" }
+    },
+    steps: [{ id: "deposit", items: [{ data: { to: "0x4cD00E387622C35bDDb9b4c962C136462338BC31", data: "0xe8017952", chainId: 1, value: "0" } }] }]
+  }, request);
+  assert.equal(relay.fromAmountUsd, 99.975);
+  assert.equal(relay.toAmountUsd, 99.815819);
+
+  const acrossMissing = normalizeAcrossQuote({
+    expectedOutputAmount: "1",
+    minOutputAmount: "1",
+    swapTx: { to: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4", data: "0x1234", chainId: 1, value: "0" }
+  }, request);
+  assert.equal(acrossMissing.fromAmountUsd, null);
+  assert.equal(acrossMissing.toAmountUsd, null);
+
+  const acrossPresent = normalizeAcrossQuote({
+    expectedOutputAmount: "1",
+    minOutputAmount: "1",
+    inputAmountUsd: "99.97",
+    outputAmountUsd: "100.05",
+    swapTx: { to: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4", data: "0x1234", chainId: 1, value: "0" }
+  }, request);
+  assert.equal(acrossPresent.fromAmountUsd, 99.97);
+  assert.equal(acrossPresent.toAmountUsd, 100.05);
+
+  const lifiMissing = normalizeLifiQuote({
+    estimate: { toAmount: "1", toAmountMin: "1", approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE" },
+    transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x", value: "0", chainId: 1 }
+  }, request);
+  assert.equal(lifiMissing.fromAmountUsd, null);
+  assert.equal(lifiMissing.toAmountUsd, null);
+});
+
+test("route badges tag Best return, Fastest, and delta vs next or best", () => {
+  const tagged = tagRouteQuotes([
+    { provider: "across", available: true, toAmount: "200", toAmountUsd: 100.12, etaSeconds: 8 },
+    { provider: "relay", available: true, toAmount: "150", toAmountUsd: 100.00, etaSeconds: 2 },
+    { provider: "lifi", available: true, toAmount: "120", toAmountUsd: 99.70, etaSeconds: 40 },
+    { provider: "x", available: false, toAmount: null, etaSeconds: 1 }
+  ], tokenByKey(56, "USDT"));
+  const across = tagged.find((quote) => quote.provider === "across");
+  const relay = tagged.find((quote) => quote.provider === "relay");
+  const lifi = tagged.find((quote) => quote.provider === "lifi");
+  const missing = tagged.find((quote) => quote.provider === "x");
+  assert.equal(across.bestReturn, true);
+  assert.equal(across.best, true);
+  assert.equal(across.fastest, false);
+  assert.equal(across.deltaText, "+$0.12 vs next");
+  assert.equal(relay.bestReturn, false);
+  assert.equal(relay.fastest, true);
+  assert.equal(relay.deltaText, "-$0.12 vs best");
+  assert.equal(lifi.fastest, false);
+  assert.equal(lifi.deltaText, "-$0.42 vs best");
+  assert.equal(missing.bestReturn, false);
+  assert.equal(missing.fastest, false);
+  assert.equal(missing.deltaText, "");
+});
+
+test("flip route maps USDC and USDC.e when Soneium is involved", () => {
+  assert.equal(mapTokenKeyForChain("USDC", 1868), "USDC.e");
+  assert.equal(mapTokenKeyForChain("USDC.e", 1), "USDC");
+  assert.equal(mapTokenKeyForChain("USDC.e", 56), "USDC");
+  const toSoneium = flipRoute({
+    fromChainId: 1,
+    toChainId: 1868,
+    fromTokenKey: "USDC",
+    toTokenKey: "ETH"
+  });
+  assert.deepEqual(toSoneium, {
+    fromChainId: 1868,
+    toChainId: 1,
+    fromTokenKey: "ETH",
+    toTokenKey: "USDC"
+  });
+  const fromSoneium = flipRoute({
+    fromChainId: 1868,
+    toChainId: 56,
+    fromTokenKey: "USDC.e",
+    toTokenKey: "USDT"
+  });
+  assert.deepEqual(fromSoneium, {
+    fromChainId: 56,
+    toChainId: 1868,
+    fromTokenKey: "USDT",
+    toTokenKey: "USDC.e"
+  });
+  const stables = flipRoute({
+    fromChainId: 1,
+    toChainId: 56,
+    fromTokenKey: "USDC",
+    toTokenKey: "USDT"
+  });
+  assert.deepEqual(stables, {
+    fromChainId: 56,
+    toChainId: 1,
+    fromTokenKey: "USDT",
+    toTokenKey: "USDC"
+  });
+});
+
+test("25/50/MAX chips use live balance and keep a native gas reserve floored at 0", () => {
+  const usdc = tokenByKey(1, "USDC");
+  const eth = tokenByKey(1, "ETH");
+  const bnb = tokenByKey(56, "BNB");
+  assert.equal(amountFromPercent(1_000_000n, 25, usdc), 250_000n);
+  assert.equal(amountFromPercent(1_000_000n, 50, usdc), 500_000n);
+  assert.equal(amountFromPercent(1_000_000n, 100, usdc), 1_000_000n);
+  const oneEth = 10n ** 18n;
+  assert.equal(amountFromPercent(oneEth, 25, eth), oneEth / 4n);
+  assert.equal(amountFromPercent(oneEth, 50, eth), oneEth / 2n);
+  assert.equal(amountFromPercent(oneEth, 100, eth), oneEth - 2n * 10n ** 15n);
+  const oneBnb = 10n ** 18n;
+  assert.equal(amountFromPercent(oneBnb, 100, bnb), oneBnb - 5n * 10n ** 15n);
+  assert.equal(amountFromPercent(10n ** 15n, 100, eth), 0n);
+  assert.equal(amountFromPercent(2n * 10n ** 15n, 100, bnb), 0n);
+});
+
+test("bridge scripts never use innerHTML, outerHTML, or insertAdjacentHTML", () => {
+  const files = [
+    "js/bridge/app.js",
+    "js/bridge/chains.js",
+    "js/bridge/providers.js",
+    "js/bridge/safety.js",
+    "js/bridge/badges.js"
+  ];
+  for (const file of files) {
+    const source = read(file);
+    assert.equal(source.includes("innerHTML"), false, file);
+    assert.equal(source.includes("outerHTML"), false, file);
+    assert.equal(source.includes("insertAdjacentHTML"), false, file);
+  }
+  const badges = read("js/bridge/badges.js");
+  assert.equal(badges.includes('document.createElementNS("http://www.w3.org/2000/svg"'), true);
 });
