@@ -4643,7 +4643,7 @@ import { recheckWalletSession } from "./wallet-session.js";
       + '<a href="' + esc(tokenUrl(m1)) + '" target="_blank" rel="noopener noreferrer">' + esc(m1.symbol) + " ↗</a></div>"
       + "</details>"
       + '<div class="v3-actions">'
-      + (closed ? "" : '<button type="button" class="btn-ghost" data-act="add">Add liquidity</button>')
+      + '<button type="button" class="btn-ghost" data-act="add">Add liquidity</button>'
       + (closed ? "" : '<button type="button" class="btn-ghost" data-act="remove">Remove liquidity</button>')
       + '<button type="button" class="btn-primary" data-act="collect" data-sign>Collect fees</button>'
       + (closed && feesZero ? '<button type="button" class="btn-ghost" data-act="burn" data-sign>Burn empty NFT</button>' : "")
