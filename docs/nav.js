@@ -16,6 +16,7 @@
     ['v3.html?tab=pools', 'Pools'],
   ];
   const MENU_AFTER = [
+    ['bridge.html', 'Bridge'],
     ['portal.html', 'Portal'],
     ['analytics.html', 'Analytics'],
     ['docs.html', 'Docs'],
@@ -90,6 +91,21 @@
     } else if (group.contains(portal)) {
       group.after(portal);
     }
+
+    let bridge = sidebar.querySelector('a[href="bridge.html"]');
+    if (!bridge) {
+      bridge = document.createElement('a');
+      bridge.className = 'nav-link';
+      bridge.href = 'bridge.html';
+      bridge.textContent = 'Bridge';
+      portal.before(bridge);
+    } else if (group.contains(bridge)) {
+      portal.before(bridge);
+    }
+    const onBridge = here === 'bridge.html';
+    bridge.classList.toggle('active', onBridge);
+    if (onBridge) bridge.setAttribute('aria-current', 'page');
+    else bridge.removeAttribute('aria-current');
 
     const more = sidebar.querySelector('details.nav-more');
     if (more && more.querySelector('.nav-link.active')) more.open = true;
@@ -242,6 +258,19 @@
         else link.removeAttribute('aria-current');
         panel.appendChild(link);
       });
+    });
+    document.querySelectorAll('.lp-links, .dc-links, .pt-links, #nav').forEach((bar) => {
+      if (bar.querySelector('a[href="bridge.html"]')) return;
+      const portal = bar.querySelector(':scope > a[href="portal.html"]');
+      if (!portal) return;
+      const link = document.createElement('a');
+      link.href = 'bridge.html';
+      link.textContent = 'Bridge';
+      if (here === 'bridge.html') {
+        link.classList.add('on');
+        link.setAttribute('aria-current', 'page');
+      }
+      portal.before(link);
     });
   }
 

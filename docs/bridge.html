@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SoneVibe Bridge — Compare LI.FI, Relay and Across</title>
+  <meta name="description" content="Bridge tokens across BNB Chain, Ethereum, Base, Arbitrum and Soneium. Compare live quotes from LI.FI, Relay and Across, then sign exact-amount approvals in your wallet.">
+  <link rel="canonical" href="https://sonevibe.github.io/Lending/bridge.html">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="index, follow">
+  <meta name="theme-color" content="#07080f">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SoneVibe">
+  <meta property="og:title" content="SoneVibe Bridge — Compare LI.FI, Relay and Across">
+  <meta property="og:description" content="Compare live cross-chain quotes and bridge from the SoneVibe site. Exact-amount approvals only.">
+  <meta property="og:url" content="https://sonevibe.github.io/Lending/bridge.html">
+  <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/svg+xml" href="icons/vibe.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/bridge.css">
+</head>
+<body>
+  <div class="app-container">
+    <nav class="sidebar glass-panel">
+      <div class="logo-area">
+        <a class="brand-mark" href="index.html" aria-label="SoneVibe home"><img src="icons/vibe.svg" alt="" width="32" height="32"><span>SoneVibe</span></a>
+      </div>
+      <div class="nav-section-label">App</div>
+      <a href="index.html" class="nav-link">Home</a>
+      <a href="v3.html?tab=swap" class="nav-link">Swap</a>
+      <a href="v3.html?tab=pools" class="nav-link">Pools</a>
+      <details class="nav-v3-group">
+        <summary>DEX V3</summary>
+        <a href="v3.html" class="nav-link">BNB Chain</a>
+        <a href="v3-base.html" class="nav-link">Base</a>
+        <a href="v3-soneium.html" class="nav-link">Soneium</a>
+        <a href="v3-astar.html" class="nav-link">Astar</a>
+        <a href="v3-polkadot.html" class="nav-link">Polkadot Hub</a>
+        <a href="v3-ethereum.html" class="nav-link">Ethereum</a>
+      </details>
+      <a href="bridge.html" class="nav-link active" aria-current="page">Bridge</a>
+      <a href="portal.html" class="nav-link">Portal</a>
+      <a href="analytics.html" class="nav-link">Analytics</a>
+      <a href="docs.html" class="nav-link">Docs</a>
+      <details class="nav-more">
+        <summary>More</summary>
+        <a href="swap.html" class="nav-link">Legacy V2 swap</a>
+        <a href="pools.html" class="nav-link">Legacy V2 pools</a>
+      </details>
+    </nav>
+
+    <main class="main-content" id="main">
+      <header>
+        <div>
+          <h1 class="br-page-title">SoneVibe Bridge</h1>
+          <p class="br-page-sub">Compare live quotes from LI.FI, Relay and Across. Exact-amount approvals only.</p>
+        </div>
+        <div class="nav-group">
+          <button type="button" id="btnConnect" class="btn-primary">Connect Wallet</button>
+        </div>
+      </header>
+
+      <p class="br-note">Quotes come from third-party providers and can change before you sign. This page never invents a quote. If a provider cannot serve a route, it is marked unavailable. Bridging moves real funds.</p>
+      <p id="pageStatus" class="br-status" role="status" hidden></p>
+
+      <div class="br-layout">
+        <section class="br-card" aria-labelledby="bridgeFormTitle">
+          <h2 id="bridgeFormTitle">Route</h2>
+          <div class="br-grid">
+            <div class="br-field">
+              <label for="fromChain">From network</label>
+              <select id="fromChain"></select>
+              <label for="fromToken">From token</label>
+              <select id="fromToken"></select>
+            </div>
+            <button type="button" id="btnFlip" class="br-flip" aria-label="Swap direction">⇅</button>
+            <div class="br-field">
+              <label for="toChain">To network</label>
+              <select id="toChain"></select>
+              <label for="toToken">To token</label>
+              <select id="toToken"></select>
+            </div>
+          </div>
+          <div class="br-field" style="margin-top:12px">
+            <label for="amount">Amount</label>
+            <input id="amount" inputmode="decimal" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="br-actions">
+            <button type="button" id="btnQuote" class="btn-primary">Get live quotes</button>
+          </div>
+          <p class="br-note">Default slippage used for quotes is 0.5%. Native ETH and BNB are sent as the gas token, not as WETH or WBNB.</p>
+        </section>
+
+        <section class="br-card" aria-labelledby="quotesTitle">
+          <h2 id="quotesTitle">Provider comparison</h2>
+          <div id="quoteList" class="br-quotes"></div>
+        </section>
+      </div>
+
+      <section id="reviewBox" class="br-card br-review" hidden aria-labelledby="reviewTitle">
+        <h2 id="reviewTitle">Review</h2>
+        <div id="reviewBody"></div>
+        <div class="br-actions">
+          <button type="button" id="btnBridge" class="btn-primary">Confirm and bridge</button>
+        </div>
+      </section>
+
+      <section class="br-card" aria-labelledby="trackTitle">
+        <h2 id="trackTitle">Track transaction by hash</h2>
+        <div class="br-track">
+          <div class="br-field">
+            <label for="trackProvider">Provider</label>
+            <select id="trackProvider">
+              <option value="lifi">LI.FI</option>
+              <option value="relay">Relay</option>
+              <option value="across">Across</option>
+            </select>
+          </div>
+          <div class="br-field">
+            <label for="trackHash">Source transaction hash</label>
+            <input id="trackHash" spellcheck="false" autocomplete="off" placeholder="0x…">
+          </div>
+          <div class="br-field">
+            <label for="trackRequest">Relay request id (optional)</label>
+            <input id="trackRequest" spellcheck="false" autocomplete="off">
+          </div>
+          <div class="br-grid">
+            <div class="br-field">
+              <label for="trackFrom">From network</label>
+              <select id="trackFrom"></select>
+            </div>
+            <span></span>
+            <div class="br-field">
+              <label for="trackTo">To network</label>
+              <select id="trackTo"></select>
+            </div>
+          </div>
+          <div class="br-actions">
+            <button type="button" id="btnTrack" class="btn-primary">Track</button>
+          </div>
+        </div>
+        <h2 style="margin-top:18px">Recent bridges</h2>
+        <div id="recentList"></div>
+      </section>
+    </main>
+  </div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
+  <script type="module" src="js/bridge/app.js"></script>
+  <footer class="site-footer">
+    <span class="sf-fine">© 2026 SoneVibe · DeFi carries risk. Nothing on this site is financial advice.</span>
+    <div class="sf-links">
+      <a href="docs.html">Docs</a>
+      <a href="https://x.com/Sonevibe" target="_blank" rel="noopener">X · @Sonevibe</a>
+      <a href="https://github.com/SoneVibe/Lending" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </footer>
+  <script src="nav.js"></script>
+</body>
+</html>

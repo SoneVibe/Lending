@@ -1,0 +1,329 @@
+// Offline checks for the Bridge page registry, exact approvals, quote/status
+// normalization, transaction safety, and the shared Bridge nav link.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  CHAINS,
+  ETHEREUM_USDT,
+  NATIVE_ADDRESS,
+  QUOTE_SENDER,
+  ZERO_ADDRESS,
+  chainById,
+  providerTokenAddress,
+  tokenByKey
+} from "../../../docs/js/bridge/chains.js";
+import {
+  MAX_UINT256,
+  assertExactAmount,
+  assertQuoteMatchesExecution,
+  assertWalletChain,
+  decodeApprove,
+  encodeApprove,
+  encodeApproveReset,
+  escapeHtml,
+  isInfiniteAmount,
+  parseUnits,
+  planExactApproval,
+  validateBridgeTx
+} from "../../../docs/js/bridge/safety.js";
+import {
+  normalizeAcrossQuote,
+  normalizeLifiQuote,
+  normalizeRelayQuote,
+  normalizeStatus,
+  rankQuotes
+} from "../../../docs/js/bridge/providers.js";
+
+const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs");
+const read = (file) => fs.readFileSync(path.join(docs, file), "utf8");
+const low = (value) => String(value).toLowerCase();
+
+const EXPECTED = {
+  56: {
+    BNB: { address: NATIVE_ADDRESS, decimals: 18, native: true },
+    USDT: { address: "0x55d398326f99059fF775485246999027B3197955", decimals: 18 },
+    USDC: { address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d", decimals: 18 },
+    DAI: { address: "0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3", decimals: 18 },
+    ETH: { address: "0x2170Ed0880ac9A755fd29B2688956BD959F933F8", decimals: 18 }
+  },
+  1: {
+    ETH: { address: NATIVE_ADDRESS, decimals: 18, native: true },
+    USDC: { address: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", decimals: 6 },
+    USDT: { address: "0xdAC17F958D2ee523a2206206994597C13D831ec7", decimals: 6 },
+    DAI: { address: "0x6B175474E89094C44Da98b954EedeAC495271d0F", decimals: 18 }
+  },
+  8453: {
+    ETH: { address: NATIVE_ADDRESS, decimals: 18, native: true },
+    USDC: { address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6 },
+    USDT: { address: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", decimals: 6 },
+    DAI: { address: "0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", decimals: 18 }
+  },
+  42161: {
+    ETH: { address: NATIVE_ADDRESS, decimals: 18, native: true },
+    USDC: { address: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831", decimals: 6 },
+    USDT: { address: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", decimals: 6 },
+    DAI: { address: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", decimals: 18 }
+  },
+  1868: {
+    ETH: { address: NATIVE_ADDRESS, decimals: 18, native: true },
+    "USDC.e": { address: "0xbA9986D2381edf1DA03B0B9c1f8b00dc4AacC369", decimals: 6 },
+    USDT: { address: "0x3A337a6adA9d885b6Ad95ec48F9b75f197b5AE35", decimals: 6 }
+  }
+};
+
+test("bridge registry lists the five required networks and canonical tokens", () => {
+  assert.deepEqual(CHAINS.map((chain) => chain.chainId), [56, 1, 8453, 42161, 1868]);
+  for (const [chainId, tokens] of Object.entries(EXPECTED)) {
+    const chain = chainById(Number(chainId));
+    assert.ok(chain, chainId);
+    for (const [key, expected] of Object.entries(tokens)) {
+      const token = tokenByKey(Number(chainId), key);
+      assert.ok(token, chainId + " " + key);
+      assert.equal(token.decimals, expected.decimals, key);
+      if (expected.native) {
+        assert.equal(token.address, NATIVE_ADDRESS);
+        assert.equal(providerTokenAddress(token), ZERO_ADDRESS);
+      } else {
+        assert.equal(low(token.address), low(expected.address), key);
+      }
+    }
+  }
+});
+
+test("registry tokens that already exist in deployments or token-list keep the same address and decimals", () => {
+  const files = ["deployments/bsc.json", "deployments/ethereum.json", "deployments/base.json", "deployments/soneium.json", "token-list.json"];
+  const listed = [];
+  for (const file of files) {
+    const json = JSON.parse(read(file));
+    listed.push(...(json.tokens || []));
+    for (const pool of json.pools || []) {
+      if (pool.token0) listed.push(pool.token0);
+      if (pool.token1) listed.push(pool.token1);
+    }
+  }
+  const byAddr = new Map(listed.filter((token) => token.address).map((token) => [low(token.address), token]));
+  for (const chain of CHAINS) {
+    for (const token of chain.tokens) {
+      if (token.native) continue;
+      const known = byAddr.get(low(token.address));
+      if (!known) continue;
+      if (known.decimals != null) assert.equal(known.decimals, token.decimals, token.address);
+    }
+  }
+  const bsc = JSON.parse(read("deployments/bsc.json"));
+  assert.equal(low(bsc.pools[0].token0.address), low(tokenByKey(56, "USDT").address));
+});
+
+test("exact-amount approval rejects infinite allowances and plans a USDT zero reset", () => {
+  const usdc = tokenByKey(1, "USDC");
+  const usdt = tokenByKey(1, "USDT");
+  const spender = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
+  assert.throws(() => assertExactAmount(MAX_UINT256), /Infinite/);
+  assert.equal(isInfiniteAmount(MAX_UINT256), true);
+  assert.throws(() => encodeApprove(spender, MAX_UINT256), /Infinite/);
+  assert.throws(() => planExactApproval({
+    chainId: 1, token: usdc, spender, exactAmount: MAX_UINT256, currentAllowance: 0n
+  }), /Infinite/);
+
+  const exact = planExactApproval({
+    chainId: 1, token: usdc, spender, exactAmount: 100000000n, currentAllowance: 0n
+  });
+  assert.equal(exact.length, 1);
+  assert.equal(exact[0].amount, 100000000n);
+  const data = encodeApprove(spender, 100000000n);
+  const decoded = decodeApprove(data);
+  assert.equal(decoded.amount, 100000000n);
+  assert.equal(decoded.spender, low(spender));
+  assert.equal(isInfiniteAmount(decoded.amount), false);
+
+  const reset = planExactApproval({
+    chainId: 1, token: usdt, spender, exactAmount: 2000000n, currentAllowance: 5n
+  });
+  assert.equal(reset.length, 2);
+  assert.equal(reset[0].reset, true);
+  assert.equal(reset[0].amount, 0n);
+  assert.equal(reset[1].amount, 2000000n);
+  assert.equal(encodeApproveReset(spender).endsWith("0".repeat(64)), true);
+
+  const skip = planExactApproval({
+    chainId: 56, token: tokenByKey(56, "USDT"), spender, exactAmount: 10n, currentAllowance: 10n
+  });
+  assert.deepEqual(skip, []);
+  assert.equal(low(ETHEREUM_USDT), low(usdt.address));
+});
+
+test("transaction safety requires matching chainId and a non-zero target", () => {
+  const good = validateBridgeTx({
+    to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    data: "0xabcdef",
+    value: "0",
+    chainId: 1
+  }, 1);
+  assert.equal(good.ok, true);
+  const zero = validateBridgeTx({
+    to: ZERO_ADDRESS,
+    data: "0x",
+    value: "0",
+    chainId: 1
+  }, 1);
+  assert.equal(zero.ok, false);
+  const mismatch = validateBridgeTx({
+    to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+    data: "0x",
+    value: "0",
+    chainId: 56
+  }, 1);
+  assert.equal(mismatch.ok, false);
+  assert.throws(() => assertWalletChain(56, 1), /does not match/);
+  assert.equal(assertWalletChain("0x38", 56), 56);
+  assert.equal(validateBridgeTx({ to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0xzz", chainId: 1 }, 1).ok, false);
+});
+
+test("quote normalization covers LI.FI, Relay and Across payloads", () => {
+  const request = { fromChainId: 1, toChainId: 56 };
+  const lifi = normalizeLifiQuote({
+    tool: "near",
+    toolDetails: { name: "NearIntents" },
+    estimate: {
+      toAmount: "99777790258665339992",
+      toAmountMin: "99278901307372013292",
+      executionDuration: 48,
+      approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+      feeCosts: [{ amount: "250000", token: { decimals: 6, symbol: "USDC" } }],
+      gasCosts: [{ amount: "11528394890526", amountUSD: "0.0182", token: { decimals: 18, symbol: "ETH" } }]
+    },
+    transactionRequest: {
+      to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE",
+      data: "0xabcdef",
+      value: "0x0",
+      chainId: 1
+    }
+  }, request);
+  assert.equal(lifi.available, true);
+  assert.equal(lifi.toAmount, "99777790258665339992");
+  assert.equal(lifi.tool, "NearIntents");
+
+  const relay = normalizeRelayQuote({
+    requestId: "0xabc",
+    details: {
+      currencyOut: { amount: "99956384041939205807", minimumAmount: "97957256361100421691" },
+      timeEstimate: 1
+    },
+    fees: {
+      gas: { amount: "5110683092055", currency: { decimals: 18, symbol: "ETH" } },
+      relayer: { amount: "101721", currency: { decimals: 6, symbol: "USDC" } }
+    },
+    steps: [
+      {
+        id: "approve",
+        items: [{ data: { to: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", data: encodeApprove("0x4cD00E387622C35bDDb9b4c962C136462338BC31", 100000000n), chainId: 1, value: "0" } }]
+      },
+      {
+        id: "deposit",
+        items: [{ data: { to: "0x4cD00E387622C35bDDb9b4c962C136462338BC31", data: "0xe8017952", chainId: 1, value: "0" } }]
+      }
+    ]
+  }, request);
+  assert.equal(relay.available, true);
+  assert.equal(relay.spender, "0x4cd00e387622c35bddb9b4c962c136462338bc31");
+  assert.equal(relay.tx.to, "0x4cD00E387622C35bDDb9b4c962C136462338BC31");
+
+  const across = normalizeAcrossQuote({
+    expectedOutputAmount: "100053560607000000000",
+    minOutputAmount: "99953607000000000000",
+    expectedFillTime: 2,
+    checks: { allowance: { spender: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4" } },
+    approvalTxns: [{ data: "0x095ea7b300000000000000000000000097ccdbea4632140639ad5ea9b944aa034eb15fd4ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }],
+    fees: { total: { amount: "14385", amountUsd: "0.014", token: { decimals: 6, symbol: "USDT" } } },
+    steps: { originSwap: { swapProvider: { name: "uniswap/universal-router-02" } } },
+    swapTx: { to: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4", data: "0x1234", chainId: 1, value: "0", gas: "0" }
+  }, request);
+  assert.equal(across.available, true);
+  assert.equal(across.apiApprovalInfinite, true);
+  assert.equal(across.tool.includes("uniswap"), true);
+
+  const ranked = rankQuotes([lifi, relay, across, { provider: "x", available: false }]);
+  assert.equal(ranked.find((quote) => quote.best).provider, "across");
+  assert.equal(normalizeLifiQuote({ message: "No route" }, request).available, false);
+});
+
+test("status normalization maps provider states to the Bridge labels", () => {
+  assert.equal(normalizeStatus("lifi", { status: "PENDING", substatus: "WAIT_SOURCE_CONFIRMATIONS" }).state, "pending");
+  assert.equal(normalizeStatus("lifi", { status: "PENDING", substatus: "WAIT_DESTINATION_TRANSACTION" }).state, "in-flight");
+  assert.equal(normalizeStatus("lifi", { status: "DONE", substatus: "COMPLETED" }).state, "completed");
+  assert.equal(normalizeStatus("lifi", { status: "DONE", substatus: "REFUNDED" }).state, "failed/refunded");
+  assert.equal(normalizeStatus("relay", { status: "success" }).state, "completed");
+  assert.equal(normalizeStatus("relay", { status: "refund" }).state, "failed/refunded");
+  assert.equal(normalizeStatus("across", { status: "filled", fillTxnRef: "0x1" }).state, "completed");
+  assert.equal(normalizeStatus("across", { status: "pending" }).state, "in-flight");
+  assert.equal(normalizeStatus("across", { status: "refunded" }).state, "failed/refunded");
+});
+
+test("assertQuoteMatchesExecution binds a quote to the connected wallet and route", () => {
+  const user = "0x2222222222222222222222222222222222222222";
+  const other = "0x3333333333333333333333333333333333333333";
+  const expected = {
+    user,
+    fromChainId: 1,
+    toChainId: 56,
+    fromTokenKey: "USDC",
+    toTokenKey: "USDT",
+    fromAmount: "100000000"
+  };
+  const quote = {
+    quotedFor: user,
+    fromChainId: 1,
+    toChainId: 56,
+    fromTokenKey: "USDC",
+    toTokenKey: "USDT",
+    fromAmount: "100000000"
+  };
+  assert.equal(assertQuoteMatchesExecution(quote, expected), true);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, quotedFor: "" }, expected), /not bound/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, quotedFor: QUOTE_SENDER }, expected), /placeholder/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, quotedFor: other }, expected), /does not match the connected account/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, fromChainId: 8453 }, expected), /source chain/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, toChainId: 42161 }, expected), /destination chain/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, fromTokenKey: "USDT" }, expected), /source token/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, toTokenKey: "USDC" }, expected), /destination token/);
+  assert.throws(() => assertQuoteMatchesExecution({ ...quote, fromAmount: "1" }, expected), /amount/);
+});
+
+test("normalized quotes record the wallet and route they were built for", () => {
+  const request = {
+    fromChainId: 1,
+    toChainId: 56,
+    fromToken: { key: "USDC" },
+    toToken: { key: "USDT" },
+    fromAmount: "100000000",
+    fromAddress: "0x2222222222222222222222222222222222222222"
+  };
+  const lifi = normalizeLifiQuote({
+    estimate: { toAmount: "1", toAmountMin: "1", approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE" },
+    transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x", value: "0", chainId: 1 }
+  }, request);
+  assert.equal(lifi.quotedFor, request.fromAddress);
+  assert.equal(lifi.fromTokenKey, "USDC");
+  assert.equal(lifi.fromAmount, "100000000");
+  const unbound = normalizeLifiQuote({ message: "No route" }, { ...request, fromAddress: "" });
+  assert.equal(unbound.quotedFor, "");
+  const placeholder = normalizeLifiQuote({ message: "No route" }, { ...request, fromAddress: QUOTE_SENDER });
+  assert.equal(placeholder.quotedFor, "");
+});
+
+test("nav.js and bridge.html expose the Bridge link, and API strings are escaped", () => {
+  const nav = read("nav.js");
+  assert.equal(nav.includes("['bridge.html', 'Bridge']"), true);
+  assert.equal(nav.includes('href="bridge.html"') || nav.includes("bridge.html"), true);
+  const html = read("bridge.html");
+  assert.match(html, /js\/bridge\/app\.js/);
+  assert.match(html, /Connect Wallet/);
+  assert.equal(html.includes("SoneVibe Bridge"), true);
+  assert.equal(escapeHtml('<img src=x onerror=alert(1)>'), "&lt;img src=x onerror=alert(1)&gt;");
+  assert.equal(parseUnits("100", 6), 100000000n);
+  assert.equal(parseUnits("1.5", 18), 1500000000000000000n);
+});
