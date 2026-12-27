@@ -38,6 +38,21 @@ test("V3 snapshots are validated against the matching deployment and token list"
   assert.deepEqual(listedPools(chain,s,tokens.filter(t => t.chainId !== 56)),[]);
 });
 
+test("live Ethereum with a missing stats snapshot is omitted from Home totals", () => {
+  const ethereum = CHAINS.ethereum;
+  const deployment = json(ethereum.manifest);
+  assert.equal(ethereum.listed, true);
+  assert.equal(deployment.status, "live");
+  assert(validManifest(ethereum, deployment));
+  assert.throws(() => json(ethereum.stats), (error) => error.code === "ENOENT");
+  assert.equal(validSnapshot(ethereum, deployment, null, now), false);
+  const withMissing = totals(networks(s, null), now);
+  const bnbOnly = totals(networks(s), now);
+  assert.deepEqual(withMissing, bnbOnly);
+  assert.equal(withMissing.tvlUsd.value, s.totals.tvlUsd);
+  assert.notEqual(withMissing.tvlUsd.value, 0);
+});
+
 test("refresh replaces each chain once; no V2, missing, expired or empty contributions", () => {
   const second = structuredClone(s);
   second.chainId = 8453;

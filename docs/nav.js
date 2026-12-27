@@ -8,6 +8,7 @@
     ['v3-soneium.html', 'Soneium'],
     ['v3-astar.html', 'Astar'],
     ['v3-polkadot.html', 'Polkadot Hub'],
+    ['v3-ethereum.html', 'Ethereum'],
   ];
   const MENU_BEFORE = [
     ['index.html', 'Home'],

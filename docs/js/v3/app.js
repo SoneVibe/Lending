@@ -2682,8 +2682,10 @@ import { recheckWalletSession } from "./wallet-session.js";
       // A missing catalog must not stop us reading an existing snapshot.
       const catalog = await fetch("api/v1/networks.json", { cache: "no-cache", signal: AbortSignal.timeout(4000) })
         .then(res => res.ok ? res.json() : null).catch(() => null);
-      if (catalog?.sources?.some(row => row.chainId === CHAIN.chainId && row.status === "missing")) {
-        throw new Error("First index pending.");
+      const sources = catalog?.sources;
+      if (Array.isArray(sources) && sources.length) {
+        const row = sources.find(entry => entry.chainId === CHAIN.chainId);
+        if (!row || row.status === "missing") throw new Error("First index pending.");
       }
       const res = await fetch(STATS_URL, { cache: "no-cache" });
       if (!res.ok) throw new Error("HTTP " + res.status);
