@@ -10,6 +10,14 @@ export const DEFAULT_SLIPPAGE_BPS = 50;
 export const MAX_UINT256 = (1n << 256n) - 1n;
 export const ETHEREUM_USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
 
+export const FEE_RECIPIENT = "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE";
+export const STABLE_FEE_BPS = 5;
+export const VOLATILE_FEE_BPS = 10;
+export const STABLE_TOKEN_KEYS = new Set(["USDT", "USDC", "USDC.e", "DAI"]);
+export const LIFI_INTEGRATOR = "sonevibe";
+// LI.FI returns HTTP 400 until `sonevibe` + fee wallet `0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE` are registered on `https://portal.li.fi/`. Keeping `false` preserves live LI.FI quotes while enabling 1-line activation once registered.
+export const LIFI_FEE_ENABLED = false;
+
 export const CHAINS = [
   {
     chainId: 56,
@@ -106,6 +114,20 @@ export function tokenByKey(chainId, key) {
 
 export function isNativeToken(token) {
   return !!(token && (token.native || token.address === NATIVE_ADDRESS));
+}
+
+export function isStableToken(token) {
+  return !!(token && STABLE_TOKEN_KEYS.has(token.key));
+}
+
+export function appFeeBpsForRoute(fromToken, toToken) {
+  return isStableToken(fromToken) && isStableToken(toToken) ? STABLE_FEE_BPS : VOLATILE_FEE_BPS;
+}
+
+export function formatFeeBps(bps) {
+  const value = Number(bps);
+  if (!Number.isFinite(value) || value === 0) return "0%";
+  return (value / 100).toFixed(2) + "%";
 }
 
 // LI.FI, Relay and Across all accept the zero address for a native gas token.

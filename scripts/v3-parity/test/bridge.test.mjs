@@ -9,10 +9,18 @@ import { fileURLToPath } from "node:url";
 import {
   CHAINS,
   ETHEREUM_USDT,
+  FEE_RECIPIENT,
+  LIFI_FEE_ENABLED,
+  LIFI_INTEGRATOR,
   NATIVE_ADDRESS,
   QUOTE_SENDER,
+  STABLE_FEE_BPS,
+  VOLATILE_FEE_BPS,
   ZERO_ADDRESS,
+  appFeeBpsForRoute,
   chainById,
+  formatFeeBps,
+  isStableToken,
   providerTokenAddress,
   tokenByKey
 } from "../../../docs/js/bridge/chains.js";
@@ -35,6 +43,8 @@ import {
   normalizeLifiQuote,
   normalizeRelayQuote,
   normalizeStatus,
+  quoteLifi,
+  quoteRelay,
   rankQuotes
 } from "../../../docs/js/bridge/providers.js";
 
@@ -313,6 +323,193 @@ test("normalized quotes record the wallet and route they were built for", () => 
   assert.equal(unbound.quotedFor, "");
   const placeholder = normalizeLifiQuote({ message: "No route" }, { ...request, fromAddress: QUOTE_SENDER });
   assert.equal(placeholder.quotedFor, "");
+});
+
+test("appFeeBpsForRoute charges 5 bps on stable pairs and 10 bps when either side is volatile", () => {
+  const usdc = tokenByKey(1, "USDC");
+  const usdt = tokenByKey(56, "USDT");
+  const dai = tokenByKey(1, "DAI");
+  const usdce = tokenByKey(1868, "USDC.e");
+  const eth = tokenByKey(1, "ETH");
+  const bnb = tokenByKey(56, "BNB");
+  assert.equal(STABLE_FEE_BPS, 5);
+  assert.equal(VOLATILE_FEE_BPS, 10);
+  assert.equal(isStableToken(usdc), true);
+  assert.equal(isStableToken(usdce), true);
+  assert.equal(isStableToken(eth), false);
+  assert.equal(appFeeBpsForRoute(usdc, usdt), 5);
+  assert.equal(appFeeBpsForRoute(dai, usdce), 5);
+  assert.equal(appFeeBpsForRoute(eth, usdt), 10);
+  assert.equal(appFeeBpsForRoute(bnb, usdc), 10);
+  assert.equal(appFeeBpsForRoute(eth, eth), 10);
+  assert.equal(formatFeeBps(5), "0.05%");
+  assert.equal(formatFeeBps(10), "0.10%");
+  assert.equal(formatFeeBps(0), "0%");
+  assert.equal(FEE_RECIPIENT, "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE");
+  assert.equal(LIFI_INTEGRATOR, "sonevibe");
+  assert.equal(LIFI_FEE_ENABLED, false);
+});
+
+test("Relay normalization records the app fee and extra native value on ERC-20 routes", () => {
+  const request = {
+    fromChainId: 1,
+    toChainId: 56,
+    fromToken: tokenByKey(1, "USDC"),
+    toToken: tokenByKey(56, "USDT"),
+    fromAmount: "100000000"
+  };
+  const relay = normalizeRelayQuote({
+    requestId: "0xabc",
+    details: {
+      currencyOut: { amount: "99956384041939205807", minimumAmount: "97957256361100421691" },
+      timeEstimate: 1
+    },
+    fees: {
+      gas: { amount: "5110683092055", currency: { decimals: 18, symbol: "ETH" } },
+      relayer: { amount: "101721", currency: { decimals: 6, symbol: "USDC" } },
+      app: { amount: "50000", amountFormatted: "0.05", currency: { decimals: 6, symbol: "USDC" } }
+    },
+    steps: [
+      {
+        id: "approve",
+        items: [{ data: { to: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", data: encodeApprove("0x4cD00E387622C35bDDb9b4c962C136462338BC31", 100000000n), chainId: 1, value: "0" } }]
+      },
+      {
+        id: "deposit",
+        items: [{ data: { to: "0x4cD00E387622C35bDDb9b4c962C136462338BC31", data: "0xe8017952", chainId: 1, value: "12345" } }]
+      }
+    ]
+  }, request);
+  assert.equal(relay.available, true);
+  assert.equal(relay.interfaceFeeBps, 5);
+  assert.equal(relay.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(relay.interfaceFeeText, "0.05% (0.05 USDC)");
+  assert.equal(relay.extraNativeFee, "12345");
+
+  const fallback = normalizeRelayQuote({
+    details: { currencyOut: { amount: "1", minimumAmount: "1" } },
+    fees: { app: { amount: "1" } },
+    steps: [{ id: "deposit", items: [{ data: { to: "0x4cD00E387622C35bDDb9b4c962C136462338BC31", data: "0xe8017952", chainId: 1, value: "0" } }] }]
+  }, { ...request, fromToken: tokenByKey(1, "ETH"), toToken: tokenByKey(56, "USDT") });
+  assert.equal(fallback.interfaceFeeBps, 10);
+  assert.equal(fallback.interfaceFeeText, "0.10% (SoneVibe)");
+  assert.equal(fallback.extraNativeFee, "0");
+});
+
+test("LI.FI fee toggle, Across zero interface fee, and extraNativeFee on ERC-20 routes", () => {
+  const request = {
+    fromChainId: 1,
+    toChainId: 56,
+    fromToken: tokenByKey(1, "USDC"),
+    toToken: tokenByKey(56, "USDT"),
+    fromAmount: "100000000"
+  };
+  const payload = {
+    estimate: { toAmount: "1", toAmountMin: "1", approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE" },
+    transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x", value: "777", chainId: 1 }
+  };
+  const off = normalizeLifiQuote(payload, request);
+  assert.equal(off.interfaceFeeBps, 0);
+  assert.equal(off.interfaceFeeRecipient, "");
+  assert.equal(off.interfaceFeeText, "0% (none)");
+  assert.equal(off.extraNativeFee, "777");
+
+  const on = normalizeLifiQuote(payload, { ...request, lifiFeeEnabled: true });
+  assert.equal(on.interfaceFeeBps, 5);
+  assert.equal(on.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(on.interfaceFeeText, "0.05% (SoneVibe)");
+
+  const volatile = normalizeLifiQuote(payload, {
+    ...request,
+    fromToken: tokenByKey(1, "ETH"),
+    lifiFeeEnabled: true
+  });
+  assert.equal(volatile.interfaceFeeBps, 10);
+  assert.equal(volatile.interfaceFeeText, "0.10% (SoneVibe)");
+  assert.equal(volatile.extraNativeFee, "0");
+
+  const across = normalizeAcrossQuote({
+    expectedOutputAmount: "1",
+    minOutputAmount: "1",
+    swapTx: { to: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4", data: "0x1234", chainId: 1, value: "42" }
+  }, request);
+  assert.equal(across.interfaceFeeBps, 0);
+  assert.equal(across.interfaceFeeRecipient, "");
+  assert.equal(across.interfaceFeeText, "0% (none)");
+  assert.equal(across.extraNativeFee, "42");
+});
+
+test("quoteRelay sends appFees and quoteLifi sends integrator, with fee only when enabled", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    const href = String(url);
+    if (href.includes("relay.link")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          details: { currencyOut: { amount: "1", minimumAmount: "1" } },
+          fees: { app: { amountFormatted: "0.05", currency: { symbol: "USDC" } } },
+          steps: [{ id: "deposit", items: [{ data: { to: "0x4cD00E387622C35bDDb9b4c962C136462338BC31", data: "0xe8017952", chainId: 1, value: "0" } }] }]
+        })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        estimate: { toAmount: "1", toAmountMin: "1", approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE" },
+        transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x", value: "0", chainId: 1 }
+      })
+    };
+  };
+  try {
+    const request = {
+      fromChainId: 1,
+      toChainId: 56,
+      fromToken: tokenByKey(1, "USDC"),
+      toToken: tokenByKey(56, "USDT"),
+      fromAmount: "100000000",
+      fromAddress: "0x2222222222222222222222222222222222222222"
+    };
+    const relay = await quoteRelay(request);
+    const relayBody = JSON.parse(calls[0].options.body);
+    assert.equal(calls[0].url, "https://api.relay.link/quote");
+    assert.deepEqual(relayBody.appFees, [{ recipient: FEE_RECIPIENT, fee: "5" }]);
+    assert.equal(relay.interfaceFeeText, "0.05% (0.05 USDC)");
+
+    const lifiOff = await quoteLifi(request);
+    const offUrl = new URL(calls[1].url);
+    assert.equal(offUrl.searchParams.get("integrator"), "sonevibe");
+    assert.equal(offUrl.searchParams.get("fee"), null);
+    assert.equal(lifiOff.interfaceFeeBps, 0);
+    assert.equal(lifiOff.interfaceFeeText, "0% (none)");
+
+    const lifiOn = await quoteLifi({ ...request, lifiFeeEnabled: true, fromToken: tokenByKey(1, "ETH") });
+    const onUrl = new URL(calls[2].url);
+    assert.equal(onUrl.searchParams.get("integrator"), "sonevibe");
+    assert.equal(onUrl.searchParams.get("fee"), "0.0010");
+    assert.equal(lifiOn.interfaceFeeBps, 10);
+    assert.equal(lifiOn.interfaceFeeText, "0.10% (SoneVibe)");
+
+    const lifiStable = await quoteLifi({ ...request, lifiFeeEnabled: true });
+    assert.equal(new URL(calls[3].url).searchParams.get("fee"), "0.0005");
+    assert.equal(lifiStable.interfaceFeeBps, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("bridge UI shows the interface fee and pauses after an automatic quote refresh", () => {
+  const app = read("js/bridge/app.js");
+  assert.equal(app.includes("innerHTML"), false);
+  assert.equal(app.includes('["Interface fee", quote.interfaceFeeText || "0% (none)"]'), true);
+  assert.equal(app.includes("Quote refreshed. Review the updated minimum received and click Confirm and bridge again."), true);
+  assert.equal(app.includes("Extra native fee"), true);
+  assert.equal(app.includes("Fee recipient"), true);
+  assert.match(app, /setStatus\("Quote refreshed[\s\S]*return;/);
 });
 
 test("nav.js and bridge.html expose the Bridge link, and API strings are escaped", () => {
