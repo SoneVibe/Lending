@@ -1,0 +1,229 @@
+/* SONEVIBE token page. Page-specific; do not move into shared stylesheets. */
+
+.tk-page [hidden],
+.tk-actions [hidden] {
+  display: none !important;
+}
+
+.tk-page h1 {
+  margin: 0;
+  font-size: 1.8rem;
+  letter-spacing: -0.03em;
+}
+
+.tk-page .tk-sub {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.tk-hero {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 20px;
+  align-items: center;
+}
+
+.tk-logo {
+  width: 88px;
+  height: 88px;
+  border-radius: 24px;
+  object-fit: contain;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--card-border);
+}
+
+.tk-badge {
+  display: inline-flex;
+  align-items: center;
+  margin: 12px 0 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--warning);
+  background: rgba(249, 224, 97, 0.1);
+  border: 1px solid rgba(249, 224, 97, 0.28);
+}
+
+.tk-badge.is-live {
+  color: var(--success);
+  background: rgba(0, 224, 255, 0.1);
+  border-color: rgba(0, 224, 255, 0.28);
+}
+
+.tk-alert {
+  border-radius: 16px;
+  padding: 16px 18px;
+  line-height: 1.55;
+  border: 1px solid rgba(255, 85, 85, 0.35);
+  background: rgba(255, 85, 85, 0.08);
+  color: #ffd0d0;
+}
+
+.tk-alert strong {
+  color: #fff;
+}
+
+.tk-section h2 {
+  margin: 0 0 12px;
+  font-size: 1.15rem;
+}
+
+.tk-muted {
+  color: var(--text-muted);
+  line-height: 1.6;
+  margin: 0;
+}
+
+.tk-address {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.tk-address code {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--card-border);
+  font-size: 0.92rem;
+}
+
+.tk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.tk-actions .btn-primary,
+.tk-actions .btn-connected,
+.tk-actions a.btn-primary,
+.tk-actions a.btn-connected {
+  min-height: 44px;
+  text-decoration: none;
+}
+
+.tk-actions button:disabled,
+.tk-actions .is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+  pointer-events: none;
+}
+
+.tk-status {
+  min-height: 1.2em;
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.tk-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tk-kv {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.tk-kv span {
+  display: block;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tk-kv strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.tk-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  line-height: 1.7;
+}
+
+.tk-list li + li {
+  margin-top: 6px;
+}
+
+.tk-pending {
+  margin: 0;
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.tk-chart-frame {
+  display: block;
+  width: 100%;
+  min-height: 420px;
+  border: 0;
+  border-radius: 16px;
+  background: #0b0c15;
+}
+
+.tk-chart-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.tk-chart-links a {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.tk-risk {
+  border-color: rgba(249, 224, 97, 0.28);
+}
+
+#verifyStatus.is-ok { color: var(--success); }
+#verifyStatus.is-bad { color: var(--danger); }
+
+@media (max-width: 700px) {
+  .tk-hero {
+    grid-template-columns: 1fr;
+    justify-items: start;
+  }
+
+  .tk-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tk-chart-frame {
+    min-height: 320px;
+  }
+
+  .tk-actions .btn-primary,
+  .tk-actions .btn-connected,
+  .tk-actions a.btn-primary,
+  .tk-actions a.btn-connected,
+  .tk-actions button {
+    width: 100%;
+  }
+}
