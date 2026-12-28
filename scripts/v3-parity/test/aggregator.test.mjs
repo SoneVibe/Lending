@@ -447,7 +447,8 @@ test("new aggregator files contain no HTML injection, secrets, or unlimited appr
   assert.match(app, /QUOTE_MAX_AGE_MS/);
   assert.match(app, /bindingsEqual\(latest\.binding, trade\.binding\)/);
   assert.match(app, /decodeKyberSwap/);
-  assert.match(app, /minReturnAmount: trade\.limit/);
+  assert.match(app, /minReturnAmount: minReturnAmount != null \? minReturnAmount : trade\.limit/);
+  assert.match(app, /aggregatorBuildRequest\(latest, trade\.limit\)/);
   const others = ["v3-base.html", "v3-soneium.html", "v3-astar.html", "v3-polkadot.html", "v3-ethereum.html"];
   for (const page of others) {
     assert.equal(read(page).includes("routeSourceRow"), false, page);

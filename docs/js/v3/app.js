@@ -691,7 +691,7 @@ import {
     return parsed.execution || parsed[0] || parsed;
   }
 
-  function aggregatorBuildRequest(trade) {
+  function aggregatorBuildRequest(trade, minReturnAmount) {
     return {
       chainId: V3_CONFIG.chainId,
       sender: state.user,
@@ -702,7 +702,7 @@ import {
       slippageBps: trade.bps,
       deadline: aggregatorDeadline(),
       feeBps: trade.feeBps,
-      minReturnAmount: trade.limit,
+      minReturnAmount: minReturnAmount != null ? minReturnAmount : trade.limit,
       tokenIn: kyberTokenAddress(state.tokenIn),
       tokenOut: kyberTokenAddress(state.tokenOut),
       decodeSwap: decodeKyberSwap
@@ -3780,7 +3780,7 @@ import {
     }
     let built;
     try {
-      built = await buildRoute(aggregatorBuildRequest(latest));
+      built = await buildRoute(aggregatorBuildRequest(latest, trade.limit));
     } catch (error) {
       if (isAggregatorMinReturnError(error)) {
         const refreshed = await computeTrade();
