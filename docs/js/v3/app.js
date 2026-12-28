@@ -2308,7 +2308,9 @@ import {
     const usable = [];
     candidates.forEach((hops) => {
       const filled = hops.map((h) => Object.assign({}, h, { pool: pools[legIndex.get(poolKey(h.tokenIn, h.tokenOut, h.fee))] }));
-      if (filled.every((h) => h.pool && h.pool.sqrtPrice > 0n && h.pool.liquidity > 0n)) usable.push({ hops: filled });
+      // Initialized pools can report liquidity() === 0n when the current tick sits outside every range.
+      // QuoterV2 still prices a swap that crosses into funded ticks. Reverts and zero amounts are dropped below.
+      if (filled.every((h) => h.pool && h.pool.sqrtPrice > 0n)) usable.push({ hops: filled });
     });
     if (!usable.length) {
       if (state.feeReadFailed && feeOnly == null) throw new Error("Could not check all " + CHAIN.name + " fee tiers for this route.");
