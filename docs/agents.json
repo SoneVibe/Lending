@@ -1,6 +1,6 @@
 {
   "name": "SoneVibe",
-  "description": "SoneVibe DEX V3: concentrated liquidity on BNB Chain, Base, Soneium, Astar and Polkadot Hub. Fee APR is variable, not guaranteed.",
+  "description": "SoneVibe DEX V3: concentrated liquidity on BNB Chain, Ethereum, Base, Soneium, Astar and Polkadot Hub. Fee APR is variable, not guaranteed.",
   "v3Api": {
     "schemaVersion": 1,
     "readOnly": true,
@@ -14,10 +14,13 @@
     "sdk": "https://sonevibe.github.io/Lending/api/v1/sdk.js",
     "quote": "quoteExactInputSingle via QuoterV2 eth_call; raw integer string amounts, no signing.",
     "examples": "https://sonevibe.github.io/Lending/examples/v3-agents.md",
-    "mcp": { "transport": "stdio", "localCommand": "node scripts/agent-api/mcp.mjs" }
+    "mcp": { "transport": "stdio", "localCommand": "node scripts/agent-api/mcp.mjs" },
+    "openapi": "https://sonevibe.github.io/Lending/openapi.json",
+    "agentCard": "https://sonevibe.github.io/Lending/.well-known/agent.json"
   },
   "v3Deployments": [
     { "chainId": 56, "network": "BNB Chain", "app": "https://sonevibe.github.io/Lending/v3.html", "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats.json" },
+    { "chainId": 1, "network": "Ethereum", "app": "https://sonevibe.github.io/Lending/v3-ethereum.html", "manifest": "https://sonevibe.github.io/Lending/deployments/ethereum.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-ethereum.json" },
     { "chainId": 8453, "network": "Base", "app": "https://sonevibe.github.io/Lending/v3-base.html", "manifest": "https://sonevibe.github.io/Lending/deployments/base.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-base.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-base" },
     { "chainId": 1868, "network": "Soneium", "app": "https://sonevibe.github.io/Lending/v3-soneium.html", "manifest": "https://sonevibe.github.io/Lending/deployments/soneium.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-soneium.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-soneium" },
     { "chainId": 592, "network": "Astar", "app": "https://sonevibe.github.io/Lending/v3-astar.html", "manifest": "https://sonevibe.github.io/Lending/deployments/astar.json", "stats": "https://sonevibe.github.io/Lending/data/v3-stats-astar.json", "analytics": "https://sonevibe.github.io/Lending/analytics.html#v3-astar" },
