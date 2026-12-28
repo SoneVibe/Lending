@@ -1,0 +1,84 @@
+/* SONEVIBE token documentation. Page-specific; do not move into shared stylesheets. */
+
+.td-page a:not(.btn-primary):not(.btn-connected) {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.td-toc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.td-toc a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.td-toc a:hover {
+  color: #fff;
+  border-color: rgba(0, 224, 255, 0.35);
+}
+
+.td-page h2 {
+  scroll-margin-top: 88px;
+}
+
+.td-steps,
+.td-list,
+.td-api {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-muted);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.td-steps li + li,
+.td-list li + li,
+.td-api li + li {
+  margin-top: 8px;
+}
+
+.td-steps strong,
+.td-list strong,
+.td-api strong {
+  color: #fff;
+}
+
+.td-kv-wide {
+  grid-template-columns: 1fr;
+}
+
+.td-hash {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86rem;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.td-note {
+  margin: 14px 0 0;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+
+.td-page .tk-address code {
+  font-size: 0.86rem;
+}
+
+@media (min-width: 701px) {
+  .td-kv-wide {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
