@@ -3,22 +3,21 @@
 <head>
   <meta charset="UTF-8">
   <title>SONEVIBE Token | SoneVibe on BNB Chain</title>
-  <meta name="description" content="Official SONEVIBE token page on BNB Chain. Fixed supply of 100,000,000. The contract address is published here after mainnet deployment. Nothing on this page is financial advice.">
+  <meta name="description" content="Official SONEVIBE token on BNB Chain. Fixed supply of 100,000,000. Fair-launch ERC-20 listed on SoneVibe DEX V3 against USDT. Nothing on this page is financial advice.">
   <link rel="canonical" href="https://sonevibe.github.io/Lending/token.html">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow">
   <meta name="theme-color" content="#07080f">
   <meta name="color-scheme" content="dark">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="SoneVibe">
   <meta property="og:title" content="SONEVIBE Token | SoneVibe on BNB Chain">
-  <meta property="og:description" content="Official SONEVIBE token page. Fair-launch ERC-20 on BNB Chain. Contract address is published here after mainnet deployment.">
+  <meta property="og:description" content="Official SONEVIBE token on BNB Chain. Fair-launch ERC-20 with a fixed supply of 100,000,000, listed on SoneVibe DEX V3 against USDT.">
   <meta property="og:url" content="https://sonevibe.github.io/Lending/token.html">
   <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:site" content="@Sonevibe">
   <meta name="twitter:title" content="SONEVIBE Token | SoneVibe on BNB Chain">
-  <meta name="twitter:description" content="Official SONEVIBE token page on BNB Chain. Nothing on this page is financial advice.">
+  <meta name="twitter:description" content="Official SONEVIBE token on BNB Chain. Fixed supply of 100,000,000. Nothing on this page is financial advice.">
   <meta name="twitter:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
   <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
   <link rel="icon" type="image/svg+xml" href="icons/vibe.svg">
@@ -42,6 +41,7 @@
       <a href="v3.html" class="nav-link" title="SoneVibe DEX V3" aria-label="SoneVibe DEX V3">DEX V3</a>
       <a href="analytics.html" class="nav-link">Analytics</a>
       <a href="docs.html" class="nav-link">Docs</a>
+      <a href="token.html" class="nav-link active" aria-current="page">SONEVIBE</a>
       <details class="nav-more">
         <summary>More</summary>
         <a href="swap.html" class="nav-link">Legacy V2 swap</a>
@@ -57,7 +57,7 @@
           <div>
             <h1>SONEVIBE</h1>
             <p class="tk-sub">Official Sonevibe token on BNB Chain. Fixed supply. Fair launch.</p>
-            <p class="tk-badge" id="launchBadge">Pre-launch · Pending mainnet deployment on BNB Chain</p>
+            <p class="tk-badge is-live" id="launchBadge">Live on BNB Chain</p>
           </div>
         </div>
       </header>
@@ -69,34 +69,34 @@
 
       <section class="glass-panel tk-section" aria-labelledby="contractTitle">
         <h2 id="contractTitle">Contract</h2>
-        <p class="tk-muted" id="pendingAddress">Contract address will be published here immediately after mainnet deployment.</p>
-        <div id="liveAddress" hidden>
+        <p class="tk-muted" id="pendingAddress" hidden>Contract address will be published here immediately after mainnet deployment.</p>
+        <div id="liveAddress">
           <p class="tk-muted">Official checksummed contract address on BNB Chain:</p>
           <div class="tk-address">
-            <code id="contractAddress"></code>
+            <code id="contractAddress">0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</code>
           </div>
         </div>
         <div class="tk-actions">
-          <a class="btn-primary" id="buyLive" href="v3.html?tab=swap" hidden>Buy SONEVIBE on SoneVibe DEX V3</a>
-          <button type="button" class="btn-primary" id="buyPending" disabled>Buy SONEVIBE on SoneVibe DEX V3</button>
-          <button type="button" class="btn-connected" id="btnCopy" disabled>Copy</button>
-          <a class="btn-connected" id="scanLive" href="https://bscscan.com" target="_blank" rel="noopener noreferrer" hidden>BscScan</a>
-          <button type="button" class="btn-connected" id="scanPending" disabled>BscScan</button>
-          <button type="button" class="btn-connected" id="btnWallet" disabled>Add SONEVIBE to Wallet</button>
+          <a class="btn-primary" id="buyLive" href="v3.html?tab=swap&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99">Buy SONEVIBE on SoneVibe DEX V3</a>
+          <button type="button" class="btn-primary" id="buyPending" disabled hidden>Buy SONEVIBE on SoneVibe DEX V3</button>
+          <button type="button" class="btn-connected" id="btnCopy">Copy</button>
+          <a class="btn-connected" id="scanLive" href="https://bscscan.com/token/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99" target="_blank" rel="noopener noreferrer">BscScan</a>
+          <button type="button" class="btn-connected" id="scanPending" disabled hidden>BscScan</button>
+          <button type="button" class="btn-connected" id="btnWallet">Add SONEVIBE to Wallet</button>
         </div>
         <p class="tk-status" id="copyStatus" role="status"></p>
         <p class="tk-status" id="walletStatus" role="status"></p>
-        <p class="tk-muted" id="buyNote">SoneVibe DEX V3 deep links accept listed tokens by address. Until SONEVIBE is added to the official token list, open Swap and paste the official contract address in the token selector.</p>
+        <p class="tk-muted" id="buyNote">SONEVIBE is listed on SoneVibe DEX V3. The Buy button opens V3 Swap pre-selected for USDT to SONEVIBE.</p>
       </section>
 
-      <section class="glass-panel tk-section" id="verifyCard" hidden aria-labelledby="verifyTitle">
+      <section class="glass-panel tk-section" id="verifyCard" aria-labelledby="verifyTitle">
         <h2 id="verifyTitle">Live on-chain verification</h2>
         <p class="tk-muted">Read-only values from the deployed contract on BNB Chain. Expected fixed supply: 100,000,000 SONEVIBE.</p>
         <div class="tk-grid" style="margin-top:16px">
-          <div class="tk-kv"><span>Name</span><strong id="verifyName">—</strong></div>
-          <div class="tk-kv"><span>Symbol</span><strong id="verifySymbol">—</strong></div>
-          <div class="tk-kv"><span>Decimals</span><strong id="verifyDecimals">—</strong></div>
-          <div class="tk-kv"><span>Total supply</span><strong id="verifySupply">—</strong></div>
+          <div class="tk-kv"><span>Name</span><strong id="verifyName">Pending read</strong></div>
+          <div class="tk-kv"><span>Symbol</span><strong id="verifySymbol">Pending read</strong></div>
+          <div class="tk-kv"><span>Decimals</span><strong id="verifyDecimals">Pending read</strong></div>
+          <div class="tk-kv"><span>Total supply</span><strong id="verifySupply">Pending read</strong></div>
         </div>
         <p class="tk-status" id="verifyStatus" role="status"></p>
       </section>
@@ -104,7 +104,7 @@
       <section class="glass-panel tk-section" aria-labelledby="chartTitle">
         <h2 id="chartTitle">Market chart</h2>
         <div id="chartBody">
-          <p class="tk-pending" id="chartPending">The live chart will appear here after mainnet deployment and pool creation on BNB Chain.</p>
+          <p class="tk-pending" id="chartPending">Loading the SONEVIBE / USDT chart.</p>
         </div>
         <div class="tk-chart-links" id="chartLinks" hidden></div>
       </section>
@@ -117,7 +117,8 @@
           <li>Fixed supply: 100,000,000 SONEVIBE with 18 decimals.</li>
           <li>Distribution: 100% fair-launch to market. 0% founder/team allocation.</li>
           <li>Contract: immutable OpenZeppelin ERC-20. 0 owner, no mint, no pause, no blacklist, 0% buy/sell tax.</li>
-          <li>Quote asset for the planned SoneVibe DEX V3 pool: USDT.</li>
+          <li>SoneVibe DEX V3 pool: SONEVIBE / USDT (1% fee tier, 0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8), initial launch price $0.001 (range $0.0010081 to $9.973; live market price is variable, not guaranteed).</li>
+          <li>Liquidity lock: LP NFT #19 permanently burned to 0x000000000000000000000000000000000000dEaD (deployer balance 0).</li>
         </ul>
       </section>
 

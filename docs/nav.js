@@ -20,6 +20,7 @@
     ['portal.html', 'Portal'],
     ['analytics.html', 'Analytics'],
     ['docs.html', 'Docs'],
+    ['token.html', 'SONEVIBE'],
     ['swap.html', 'Legacy V2 swap'],
     ['pools.html', 'Legacy V2 pools'],
   ];
@@ -106,6 +107,27 @@
     bridge.classList.toggle('active', onBridge);
     if (onBridge) bridge.setAttribute('aria-current', 'page');
     else bridge.removeAttribute('aria-current');
+
+    let docsLink = sidebar.querySelector('a[href="docs.html"]');
+    let tokenLink = sidebar.querySelector('a[href="token.html"]');
+    if (!tokenLink) {
+      tokenLink = document.createElement('a');
+      tokenLink.className = 'nav-link';
+      tokenLink.href = 'token.html';
+      tokenLink.textContent = 'SONEVIBE';
+      if (docsLink) docsLink.after(tokenLink);
+      else {
+        const moreNav = sidebar.querySelector('details.nav-more');
+        if (moreNav) moreNav.before(tokenLink);
+        else sidebar.appendChild(tokenLink);
+      }
+    } else if (docsLink) {
+      docsLink.after(tokenLink);
+    }
+    const onToken = here === 'token.html';
+    tokenLink.classList.toggle('active', onToken);
+    if (onToken) tokenLink.setAttribute('aria-current', 'page');
+    else tokenLink.removeAttribute('aria-current');
 
     const more = sidebar.querySelector('details.nav-more');
     if (more && more.querySelector('.nav-link.active')) more.open = true;
@@ -271,6 +293,19 @@
         link.setAttribute('aria-current', 'page');
       }
       portal.before(link);
+    });
+    document.querySelectorAll('.lp-links, .dc-links, .pt-links, #nav').forEach((bar) => {
+      if (bar.querySelector('a[href="token.html"]')) return;
+      const docs = bar.querySelector(':scope > a[href="docs.html"]');
+      const link = document.createElement('a');
+      link.href = 'token.html';
+      link.textContent = 'SONEVIBE';
+      if (here === 'token.html') {
+        link.classList.add('on');
+        link.setAttribute('aria-current', 'page');
+      }
+      if (docs) docs.after(link);
+      else bar.appendChild(link);
     });
   }
 

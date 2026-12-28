@@ -1,4 +1,4 @@
-// SONEVIBE token page config. Addresses stay empty until Dennis deploys on BNB Chain.
+// SONEVIBE token page config for the verified BNB Chain deployment.
 // Never put a fake, sample, or zero address here.
 
 export const SONEVIBE_TOKEN_CONFIG = {
@@ -8,8 +8,8 @@ export const SONEVIBE_TOKEN_CONFIG = {
   fixedSupply: "100000000",
   chainId: 56,
   chainName: "BNB Chain",
-  tokenAddress: "",
-  poolAddress: "",
+  tokenAddress: "0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99",
+  poolAddress: "0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8",
   quoteSymbol: "USDT",
   quoteAddress: "0x55d398326f99059fF775485246999027B3197955",
   logoPath: "icons/sonevibe.png",

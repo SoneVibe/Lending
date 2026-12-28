@@ -221,7 +221,7 @@ async function readWithFallback(address) {
 
 async function verifyOnChain() {
   if (!isTokenLive(cfg)) return;
-  setText("verifyStatus", "Reading name, symbol, decimals, and total supply from BNB Chain…");
+  setText("verifyStatus", "Reading name, symbol, decimals, and total supply from BNB Chain.");
   try {
     const address = checksumAddress(cfg.tokenAddress);
     const result = await readWithFallback(address);
