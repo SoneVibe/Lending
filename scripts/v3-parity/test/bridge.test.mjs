@@ -46,6 +46,7 @@ import {
   normalizeLifiQuote,
   normalizeRelayQuote,
   normalizeStatus,
+  quoteAcross,
   quoteLifi,
   quoteRelay,
   rankQuotes,
@@ -400,7 +401,7 @@ test("Relay normalization records the app fee and extra native value on ERC-20 r
   assert.equal(fallback.extraNativeFee, "0");
 });
 
-test("LI.FI fee toggle, Across zero interface fee, and extraNativeFee on ERC-20 routes", () => {
+test("LI.FI fee toggle, Across interface fee, and extraNativeFee on ERC-20 routes", () => {
   const request = {
     fromChainId: 1,
     toChainId: 56,
@@ -437,10 +438,72 @@ test("LI.FI fee toggle, Across zero interface fee, and extraNativeFee on ERC-20 
     minOutputAmount: "1",
     swapTx: { to: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4", data: "0x1234", chainId: 1, value: "42" }
   }, request);
-  assert.equal(across.interfaceFeeBps, 0);
-  assert.equal(across.interfaceFeeRecipient, "");
-  assert.equal(across.interfaceFeeText, "0% (none)");
+  assert.equal(across.interfaceFeeBps, 5);
+  assert.equal(across.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(across.interfaceFeeText, "0.05% (SoneVibe)");
   assert.equal(across.extraNativeFee, "42");
+});
+
+test("Across normalization records the app fee for stable and volatile routes", () => {
+  const request = {
+    fromChainId: 1,
+    toChainId: 56,
+    fromToken: tokenByKey(1, "USDC"),
+    toToken: tokenByKey(56, "USDT"),
+    fromAmount: "100000000"
+  };
+  const swapTx = { to: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4", data: "0x1234", chainId: 1, value: "0" };
+  const withApp = normalizeAcrossQuote({
+    expectedOutputAmount: "1",
+    minOutputAmount: "1",
+    fees: {
+      total: {
+        details: {
+          app: { amount: "49970", amountUsd: "0.04997", token: { decimals: 6, symbol: "USDT", address: "0x55d398326f99059fF775485246999027B3197955", chainId: 56 }, pct: "0.0005" }
+        }
+      }
+    },
+    swapTx
+  }, request);
+  assert.equal(withApp.interfaceFeeBps, 5);
+  assert.equal(withApp.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(withApp.interfaceFeeText, "0.05% (0.04997 USDT)");
+
+  const withoutApp = normalizeAcrossQuote({
+    expectedOutputAmount: "1",
+    minOutputAmount: "1",
+    swapTx
+  }, request);
+  assert.equal(withoutApp.interfaceFeeBps, 5);
+  assert.equal(withoutApp.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(withoutApp.interfaceFeeText, "0.05% (SoneVibe)");
+
+  const volatileRequest = { ...request, fromToken: tokenByKey(1, "ETH"), toToken: tokenByKey(56, "USDT") };
+  const volatileWithApp = normalizeAcrossQuote({
+    expectedOutputAmount: "1",
+    minOutputAmount: "1",
+    fees: {
+      total: {
+        details: {
+          app: { amount: "99940", amountUsd: "0.09994", token: { decimals: 6, symbol: "USDT" }, pct: "0.001" }
+        }
+      }
+    },
+    swapTx
+  }, volatileRequest);
+  assert.equal(volatileWithApp.interfaceFeeBps, 10);
+  assert.equal(volatileWithApp.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(volatileWithApp.interfaceFeeText, "0.10% (0.09994 USDT)");
+
+  const volatileWithoutApp = normalizeAcrossQuote({
+    expectedOutputAmount: "1",
+    minOutputAmount: "1",
+    fees: { total: { details: { app: { amount: "0", token: { decimals: 6, symbol: "USDT" } } } } },
+    swapTx
+  }, volatileRequest);
+  assert.equal(volatileWithoutApp.interfaceFeeBps, 10);
+  assert.equal(volatileWithoutApp.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(volatileWithoutApp.interfaceFeeText, "0.10% (SoneVibe)");
 });
 
 test("quoteRelay sends appFees and quoteLifi sends integrator and fee", async () => {
@@ -503,6 +566,58 @@ test("quoteRelay sends appFees and quoteLifi sends integrator and fee", async ()
     const lifiOverride = await quoteLifi({ ...request, lifiFeeEnabled: true });
     assert.equal(new URL(calls[3].url).searchParams.get("fee"), "0.0005");
     assert.equal(lifiOverride.interfaceFeeBps, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("quoteAcross sends appFee and appFeeRecipient for stable and volatile routes", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        expectedOutputAmount: "1",
+        minOutputAmount: "1",
+        fees: {
+          total: {
+            details: {
+              app: { amount: "49970", token: { decimals: 6, symbol: "USDT" } }
+            }
+          }
+        },
+        swapTx: { to: "0x97CCDBea4632140639aD5eA9b944aa034eb15fD4", data: "0x1234", chainId: 1, value: "0" }
+      })
+    };
+  };
+  try {
+    const request = {
+      fromChainId: 1,
+      toChainId: 56,
+      fromToken: tokenByKey(1, "USDC"),
+      toToken: tokenByKey(56, "USDT"),
+      fromAmount: "100000000",
+      fromAddress: "0x2222222222222222222222222222222222222222"
+    };
+    const stable = await quoteAcross(request);
+    const stableUrl = new URL(calls[0].url);
+    assert.equal(stableUrl.origin + stableUrl.pathname, "https://app.across.to/api/swap/approval");
+    assert.equal(stableUrl.searchParams.get("appFee"), "0.0005");
+    assert.equal(stableUrl.searchParams.get("appFeeRecipient"), FEE_RECIPIENT);
+    assert.equal(stable.interfaceFeeBps, 5);
+    assert.equal(stable.interfaceFeeRecipient, FEE_RECIPIENT);
+    assert.equal(stable.interfaceFeeText, "0.05% (0.04997 USDT)");
+
+    const volatile = await quoteAcross({ ...request, fromToken: tokenByKey(1, "ETH") });
+    const volatileUrl = new URL(calls[1].url);
+    assert.equal(volatileUrl.searchParams.get("appFee"), "0.0010");
+    assert.equal(volatileUrl.searchParams.get("appFeeRecipient"), FEE_RECIPIENT);
+    assert.equal(volatile.interfaceFeeBps, 10);
+    assert.equal(volatile.interfaceFeeRecipient, FEE_RECIPIENT);
+    assert.equal(volatile.interfaceFeeText, "0.10% (0.04997 USDT)");
   } finally {
     globalThis.fetch = originalFetch;
   }

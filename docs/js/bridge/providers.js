@@ -93,6 +93,16 @@ function relayInterfaceFeeText(bps, payload) {
   return pct + " (SoneVibe)";
 }
 
+function acrossInterfaceFeeText(bps, payload) {
+  const pct = formatFeeBps(bps);
+  const app = payload && payload.fees && payload.fees.total && payload.fees.total.details && payload.fees.total.details.app;
+  const token = (app && app.token) || {};
+  const amount = app && app.amount;
+  const formatted = amount != null && String(amount) !== "0" ? tokenAmountText(amount, token.decimals, token.symbol) : "";
+  if (formatted && token.symbol) return pct + " (" + formatted + ")";
+  return pct + " (SoneVibe)";
+}
+
 export async function fetchJson(url, options = {}) {
   const timeoutMs = options.timeoutMs || QUOTE_TIMEOUT_MS;
   const controller = new AbortController();
@@ -304,9 +314,9 @@ export function normalizeAcrossQuote(payload, request) {
       const decoded = decodeApprove(item && item.data);
       return decoded && decoded.amount === ((1n << 256n) - 1n);
     }),
-    interfaceFeeBps: 0,
-    interfaceFeeRecipient: "",
-    interfaceFeeText: "0% (none)",
+    interfaceFeeBps: appFeeBpsForRoute(request && request.fromToken, request && request.toToken),
+    interfaceFeeRecipient: FEE_RECIPIENT,
+    interfaceFeeText: acrossInterfaceFeeText(appFeeBpsForRoute(request && request.fromToken, request && request.toToken), payload),
     extraNativeFee: extraNativeFeeFor(request, { value: swapTx.value == null ? "0" : String(swapTx.value) }),
     fromAmountUsd: parseUsdAmount(payload.inputAmountUsd),
     toAmountUsd: parseUsdAmount(payload.outputAmountUsd),
@@ -446,6 +456,11 @@ export async function quoteAcross(request) {
     depositor: quoteAddress(request),
     recipient: quoteAddress(request)
   });
+  const bps = appFeeBpsForRoute(request.fromToken, request.toToken);
+  if (bps > 0) {
+    params.set("appFee", (bps / 10000).toFixed(4));
+    params.set("appFeeRecipient", FEE_RECIPIENT);
+  }
   const result = await fetchJson("https://app.across.to/api/swap/approval?" + params.toString());
   if (!result.ok) {
     const message = result.data && result.data.message;
