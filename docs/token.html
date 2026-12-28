@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SONEVIBE Token | SoneVibe on BNB Chain</title>
+  <meta name="description" content="Official SONEVIBE token on BNB Chain. Fixed supply of 100,000,000. Fair-launch ERC-20 listed on SoneVibe DEX V3 against USDT. Nothing on this page is financial advice.">
+  <link rel="canonical" href="https://sonevibe.github.io/Lending/token.html">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07080f">
+  <meta name="color-scheme" content="dark">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="SoneVibe">
+  <meta property="og:title" content="SONEVIBE Token | SoneVibe on BNB Chain">
+  <meta property="og:description" content="Official SONEVIBE token on BNB Chain. Fair-launch ERC-20 with a fixed supply of 100,000,000, listed on SoneVibe DEX V3 against USDT.">
+  <meta property="og:url" content="https://sonevibe.github.io/Lending/token.html">
+  <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:site" content="@Sonevibe">
+  <meta name="twitter:title" content="SONEVIBE Token | SoneVibe on BNB Chain">
+  <meta name="twitter:description" content="Official SONEVIBE token on BNB Chain. Fixed supply of 100,000,000. Nothing on this page is financial advice.">
+  <meta name="twitter:image" content="https://sonevibe.github.io/Lending/icons/sonevibe.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="icon" type="image/svg+xml" href="icons/vibe.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/token.css">
+</head>
+<body>
+  <div class="app-container">
+    <nav class="sidebar glass-panel">
+      <div class="logo-area">
+        <a class="brand-mark" href="index.html" aria-label="SoneVibe home"><img src="icons/vibe.svg" alt="" width="32" height="32"><span>SoneVibe</span></a>
+      </div>
+      <div class="nav-section-label">App</div>
+      <a href="index.html" class="nav-link">Home</a>
+      <a href="v3.html?tab=swap" class="nav-link">Swap</a>
+      <a href="v3.html?tab=pools" class="nav-link">Pools</a>
+      <a href="v3.html" class="nav-link" title="SoneVibe DEX V3" aria-label="SoneVibe DEX V3">DEX V3</a>
+      <a href="analytics.html" class="nav-link">Analytics</a>
+      <a href="docs.html" class="nav-link">Docs</a>
+      <a href="token.html" class="nav-link active" aria-current="page">SONEVIBE</a>
+      <details class="nav-more">
+        <summary>More</summary>
+        <a href="swap.html" class="nav-link">Legacy V2 swap</a>
+        <a href="pools.html" class="nav-link">Legacy V2 pools</a>
+        <a href="https://sonevibe-ai.onrender.com/" class="nav-link" target="_blank" rel="noopener noreferrer">AI Control Center<span class="nav-ext" aria-hidden="true">↗</span><span class="sr-only"> (opens in a new tab)</span></a>
+      </details>
+    </nav>
+
+    <main class="main-content tk-page" id="main">
+      <header>
+        <div class="tk-hero">
+          <img class="tk-logo" src="icons/sonevibe.png" width="88" height="88" alt="Sonevibe logo">
+          <div>
+            <h1>SONEVIBE</h1>
+            <p class="tk-sub">Official Sonevibe token on BNB Chain. Fixed supply. Fair launch.</p>
+            <p class="tk-badge is-live" id="launchBadge">Live on BNB Chain</p>
+          </div>
+        </div>
+      </header>
+
+      <section class="glass-panel tk-alert" aria-labelledby="scamTitle">
+        <h2 id="scamTitle">Anti-scam notice</h2>
+        <p>Only trust the SONEVIBE contract address published on this page and on official SoneVibe channels. Ignore unsolicited messages, fake airdrops, and look-alike tokens. SoneVibe will never ask for a seed phrase or private key.</p>
+      </section>
+
+      <section class="glass-panel tk-section" aria-labelledby="contractTitle">
+        <h2 id="contractTitle">Contract</h2>
+        <p class="tk-muted" id="pendingAddress" hidden>Contract address will be published here immediately after mainnet deployment.</p>
+        <div id="liveAddress">
+          <p class="tk-muted">Official checksummed contract address on BNB Chain:</p>
+          <div class="tk-address">
+            <code id="contractAddress">0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</code>
+          </div>
+        </div>
+        <div class="tk-actions">
+          <a class="btn-primary" id="buyLive" href="v3.html?tab=swap&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99">Buy SONEVIBE on SoneVibe DEX V3</a>
+          <button type="button" class="btn-primary" id="buyPending" disabled hidden>Buy SONEVIBE on SoneVibe DEX V3</button>
+          <button type="button" class="btn-connected" id="btnCopy">Copy</button>
+          <a class="btn-connected" id="scanLive" href="https://bscscan.com/token/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99" target="_blank" rel="noopener noreferrer">BscScan</a>
+          <button type="button" class="btn-connected" id="scanPending" disabled hidden>BscScan</button>
+          <button type="button" class="btn-connected" id="btnWallet">Add SONEVIBE to Wallet</button>
+        </div>
+        <p class="tk-status" id="copyStatus" role="status"></p>
+        <p class="tk-status" id="walletStatus" role="status"></p>
+        <p class="tk-muted" id="buyNote">SONEVIBE is listed on SoneVibe DEX V3. The Buy button opens V3 Swap pre-selected for USDT to SONEVIBE.</p>
+      </section>
+
+      <section class="glass-panel tk-section" id="verifyCard" aria-labelledby="verifyTitle">
+        <h2 id="verifyTitle">Live on-chain verification</h2>
+        <p class="tk-muted">Read-only values from the deployed contract on BNB Chain. Expected fixed supply: 100,000,000 SONEVIBE.</p>
+        <div class="tk-grid" style="margin-top:16px">
+          <div class="tk-kv"><span>Name</span><strong id="verifyName">Pending read</strong></div>
+          <div class="tk-kv"><span>Symbol</span><strong id="verifySymbol">Pending read</strong></div>
+          <div class="tk-kv"><span>Decimals</span><strong id="verifyDecimals">Pending read</strong></div>
+          <div class="tk-kv"><span>Total supply</span><strong id="verifySupply">Pending read</strong></div>
+        </div>
+        <p class="tk-status" id="verifyStatus" role="status"></p>
+      </section>
+
+      <section class="glass-panel tk-section" aria-labelledby="chartTitle">
+        <h2 id="chartTitle">Market chart</h2>
+        <div id="chartBody">
+          <p class="tk-pending" id="chartPending">Loading the SONEVIBE / USDT chart.</p>
+        </div>
+        <div class="tk-chart-links" id="chartLinks" hidden></div>
+      </section>
+
+      <section class="glass-panel tk-section" aria-labelledby="tokenomicsTitle">
+        <h2 id="tokenomicsTitle">Tokenomics</h2>
+        <ul class="tk-list">
+          <li>Name: Sonevibe. Symbol: SONEVIBE.</li>
+          <li>Network: BNB Chain (chainId 56).</li>
+          <li>Fixed supply: 100,000,000 SONEVIBE with 18 decimals.</li>
+          <li>Distribution: 100% fair-launch to market. 0% founder/team allocation.</li>
+          <li>Contract: immutable OpenZeppelin ERC-20. 0 owner, no mint, no pause, no blacklist, 0% buy/sell tax.</li>
+          <li>SoneVibe DEX V3 pool: SONEVIBE / USDT (1% fee tier, 0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8), initial launch price $0.001 (range $0.0010081 to $9.973; live market price is variable, not guaranteed).</li>
+          <li>Liquidity lock: LP NFT #19 permanently burned to 0x000000000000000000000000000000000000dEaD (deployer balance 0).</li>
+        </ul>
+      </section>
+
+      <section class="glass-panel tk-section tk-risk" aria-labelledby="riskTitle">
+        <h2 id="riskTitle">Risk disclosure</h2>
+        <p class="tk-muted">DeFi and token trading carry significant risk, including potential loss of principal. Nothing on this page is financial advice. Any liquidity or protocol yield is variable, not guaranteed. Past or displayed market data is not a promise of future results. Verify the contract address on this page before interacting with any token that uses the SONEVIBE name.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span class="sf-fine">© 2026 SoneVibe · DeFi carries risk. Nothing on this site is financial advice.</span>
+    <div class="sf-links">
+      <a href="docs.html">Docs</a>
+      <a href="https://x.com/Sonevibe" target="_blank" rel="noopener noreferrer">X · @Sonevibe</a>
+      <a href="https://x.com/Real_Dennis_S_F" target="_blank" rel="noopener noreferrer">X · @Real_Dennis_S_F</a>
+      <a href="https://t.me/SoneVibe" target="_blank" rel="noopener noreferrer">Telegram</a>
+      <a href="https://github.com/SoneVibe/Lending" target="_blank" rel="noopener noreferrer">GitHub</a>
+    </div>
+  </footer>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/ethers@6.10.0/dist/ethers.umd.min.js" integrity="sha384-tVisdJ1MRZqej8bqmBNU9m3Gd3FN6xhhCMSWW3eJWnpsaR2XvOQWMBY08U6BIKMw" crossorigin="anonymous"></script>
+  <script src="nav.js"></script>
+  <script type="module" src="js/token-page.js"></script>
+</body>
+</html>
