@@ -28,7 +28,7 @@ Only trust these addresses. Copy them from https://sonevibe.github.io/Lending/to
 - After launch the deployer wallet holds 0 SONEVIBE.
 
 ### Verify it yourself
-- Source code: Sourcify exact match (creation and runtime), https://sourcify.dev/server/repository/contracts/full_match/56/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99/metadata.json
+- Source code: Sourcify exact match (creation and runtime), https://sourcify.dev/server/v2/contract/56/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99?fields=metadata
 - BscScan: https://bscscan.com/token/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99
 - Compiler: solc 0.8.28, optimizer 200 runs, EVM version `paris`.
 - On-chain checks anyone can run: `totalSupply()` returns `100000000000000000000000000`, and NPM `0x15E861a0b6f6AD1646a3002cfA924D59b114663C` `ownerOf(19)` returns the dEaD address.
