@@ -15,8 +15,8 @@ export const STABLE_FEE_BPS = 5;
 export const VOLATILE_FEE_BPS = 10;
 export const STABLE_TOKEN_KEYS = new Set(["USDT", "USDC", "USDC.e", "DAI"]);
 export const LIFI_INTEGRATOR = "sonevibe";
-// LI.FI returns HTTP 400 until `sonevibe` + fee wallet `0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE` are registered on `https://portal.li.fi/`. Keeping `false` preserves live LI.FI quotes while enabling 1-line activation once registered.
-export const LIFI_FEE_ENABLED = false;
+// LI.FI integrator `sonevibe` and fee wallet `0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE` are registered on `https://portal.li.fi/`.
+export const LIFI_FEE_ENABLED = true;
 
 export const CHAINS = [
   {

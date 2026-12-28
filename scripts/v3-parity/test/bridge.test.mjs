@@ -351,7 +351,7 @@ test("appFeeBpsForRoute charges 5 bps on stable pairs and 10 bps when either sid
   assert.equal(formatFeeBps(0), "0%");
   assert.equal(FEE_RECIPIENT, "0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE");
   assert.equal(LIFI_INTEGRATOR, "sonevibe");
-  assert.equal(LIFI_FEE_ENABLED, false);
+  assert.equal(LIFI_FEE_ENABLED, true);
 });
 
 test("Relay normalization records the app fee and extra native value on ERC-20 routes", () => {
@@ -412,16 +412,16 @@ test("LI.FI fee toggle, Across zero interface fee, and extraNativeFee on ERC-20 
     estimate: { toAmount: "1", toAmountMin: "1", approvalAddress: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE" },
     transactionRequest: { to: "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE", data: "0x", value: "777", chainId: 1 }
   };
-  const off = normalizeLifiQuote(payload, request);
-  assert.equal(off.interfaceFeeBps, 0);
-  assert.equal(off.interfaceFeeRecipient, "");
-  assert.equal(off.interfaceFeeText, "0% (none)");
-  assert.equal(off.extraNativeFee, "777");
-
-  const on = normalizeLifiQuote(payload, { ...request, lifiFeeEnabled: true });
+  const on = normalizeLifiQuote(payload, request);
   assert.equal(on.interfaceFeeBps, 5);
   assert.equal(on.interfaceFeeRecipient, FEE_RECIPIENT);
   assert.equal(on.interfaceFeeText, "0.05% (SoneVibe)");
+  assert.equal(on.extraNativeFee, "777");
+
+  const override = normalizeLifiQuote(payload, { ...request, lifiFeeEnabled: true });
+  assert.equal(override.interfaceFeeBps, 5);
+  assert.equal(override.interfaceFeeRecipient, FEE_RECIPIENT);
+  assert.equal(override.interfaceFeeText, "0.05% (SoneVibe)");
 
   const volatile = normalizeLifiQuote(payload, {
     ...request,
@@ -443,7 +443,7 @@ test("LI.FI fee toggle, Across zero interface fee, and extraNativeFee on ERC-20 
   assert.equal(across.extraNativeFee, "42");
 });
 
-test("quoteRelay sends appFees and quoteLifi sends integrator, with fee only when enabled", async () => {
+test("quoteRelay sends appFees and quoteLifi sends integrator and fee", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, options = {}) => {
@@ -484,23 +484,25 @@ test("quoteRelay sends appFees and quoteLifi sends integrator, with fee only whe
     assert.deepEqual(relayBody.appFees, [{ recipient: FEE_RECIPIENT, fee: "5" }]);
     assert.equal(relay.interfaceFeeText, "0.05% (0.05 USDC)");
 
-    const lifiOff = await quoteLifi(request);
-    const offUrl = new URL(calls[1].url);
-    assert.equal(offUrl.searchParams.get("integrator"), "sonevibe");
-    assert.equal(offUrl.searchParams.get("fee"), null);
-    assert.equal(lifiOff.interfaceFeeBps, 0);
-    assert.equal(lifiOff.interfaceFeeText, "0% (none)");
-
-    const lifiOn = await quoteLifi({ ...request, lifiFeeEnabled: true, fromToken: tokenByKey(1, "ETH") });
-    const onUrl = new URL(calls[2].url);
-    assert.equal(onUrl.searchParams.get("integrator"), "sonevibe");
-    assert.equal(onUrl.searchParams.get("fee"), "0.0010");
-    assert.equal(lifiOn.interfaceFeeBps, 10);
-    assert.equal(lifiOn.interfaceFeeText, "0.10% (SoneVibe)");
-
-    const lifiStable = await quoteLifi({ ...request, lifiFeeEnabled: true });
-    assert.equal(new URL(calls[3].url).searchParams.get("fee"), "0.0005");
+    const lifiStable = await quoteLifi(request);
+    const stableUrl = new URL(calls[1].url);
+    assert.equal(stableUrl.searchParams.get("integrator"), "sonevibe");
+    assert.equal(stableUrl.searchParams.get("fee"), "0.0005");
     assert.equal(lifiStable.interfaceFeeBps, 5);
+    assert.equal(lifiStable.interfaceFeeRecipient, FEE_RECIPIENT);
+    assert.equal(lifiStable.interfaceFeeText, "0.05% (SoneVibe)");
+
+    const lifiVolatile = await quoteLifi({ ...request, fromToken: tokenByKey(1, "ETH") });
+    const volatileUrl = new URL(calls[2].url);
+    assert.equal(volatileUrl.searchParams.get("integrator"), "sonevibe");
+    assert.equal(volatileUrl.searchParams.get("fee"), "0.0010");
+    assert.equal(lifiVolatile.interfaceFeeBps, 10);
+    assert.equal(lifiVolatile.interfaceFeeRecipient, FEE_RECIPIENT);
+    assert.equal(lifiVolatile.interfaceFeeText, "0.10% (SoneVibe)");
+
+    const lifiOverride = await quoteLifi({ ...request, lifiFeeEnabled: true });
+    assert.equal(new URL(calls[3].url).searchParams.get("fee"), "0.0005");
+    assert.equal(lifiOverride.interfaceFeeBps, 5);
   } finally {
     globalThis.fetch = originalFetch;
   }
