@@ -30,7 +30,7 @@ import { CHAIN_ID, FACTORY, DEPLOY as FACTORY_DEPLOY_BLOCK, OVERLAP, emptyState,
 import { STABLE_ANCHOR, NETWORK_STABLES, WRAPPED_NATIVE, NETWORKS, NETWORK_ID, DEPLOYED, FILE_SUFFIX, DEFAULT_RPCS, DEFAULT_LOG_RANGE, DEFAULT_STEP, VERIFY_CHAIN_ID } from "./network.mjs";
 import { POLKADOT_HUB_FEES, ZERO_ADDRESS, REVIVE_DISCOVERY_NOTE, WDOT_MINT_BURN_NOTE, TOPIC_TRANSFER, TOPIC_DEPOSIT, TOPIC_WITHDRAWAL, discoveryCalls, accountWdotMintBurnLogs, discardWdotMintBurn, loadPolkadotHubManifest } from "./polkadot-hub.mjs";
 export { FACTORY, FACTORY_DEPLOY_BLOCK };
-import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken } from "./volume.mjs";
+import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken, poolTvlUsd } from "./volume.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_VERSION = 1;
@@ -592,7 +592,15 @@ async function recipientActivity(swaps) {
 // ---------------------------------------------------------------------------
 const lc = (a) => String(a).toLowerCase();
 const round = (v, d) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
-const toFloat = (amount, decimals) => Number(formatUnits(amount, decimals));
+// Stables, WBNB, ETH, and the network wrapped native stay countable in the pool
+// that quoted them. Other tokens do not: that quote is the pool's own spot.
+function isKnownTvlPrice(address) {
+  const a = lc(address);
+  if (STABLES.includes(a)) return true;
+  if (!STABLE_ANCHOR && (a === lc(WBNB) || a === lc(ETH))) return true;
+  if (STABLE_ANCHOR && WRAPPED_NATIVE && a === lc(WRAPPED_NATIVE)) return true;
+  return false;
+}
 
 function readPrevious() {
   try {
@@ -1048,8 +1056,17 @@ async function main() {
     const p0 = priceOf(s, 0);
     const p1 = priceOf(s, 1);
     const priced = p0 != null && p1 != null;
-    const usd = (a0, a1) => (priced ? toFloat(a0, s.t0.decimals) * p0 + toFloat(a1, s.t1.decimals) * p1 : null);
-    const tvlUsd = usd(s.b0, s.b1);
+    const tvl = poolTvlUsd({
+      poolAddress: s.address,
+      amount0: s.b0, amount1: s.b1,
+      decimals0: s.t0.decimals, decimals1: s.t1.decimals,
+      price0: p0, price1: p1,
+      source0: prices.get(lc(s.token0))?.source ?? null,
+      source1: prices.get(lc(s.token1))?.source ?? null,
+      known0: isKnownTvlPrice(s.token0),
+      known1: isKnownTvlPrice(s.token1)
+    });
+    const tvlUsd = tvl.tvlUsd;
     const volume24hUsd = volumeFigure(day);
     const fees24hUsd = feeFigure(day, day.feeBase);
     const lpFees24hUsd = feeFigure(day, day.lpBase);
