@@ -1,0 +1,142 @@
+{
+  "schemaVersion": "1.0.0",
+  "protocol": "A2A",
+  "name": "SoneVibe DEX V3",
+  "description": "Static discovery card (not a live A2A server) for the concentrated-liquidity DEX V3 designed for autonomous agents, arbitrage bots, aggregators, and superintelligence systems. Primary deployment on BNB Chain (chainId 56). Public read-only discovery and on-chain QuoterV2 quoting with zero custody and zero API keys. Fee APR is variable, not guaranteed.",
+  "url": "https://sonevibe.github.io/Lending/",
+  "documentationUrl": "https://sonevibe.github.io/Lending/examples/v3-agents.md",
+  "provider": {
+    "organization": "SoneVibe DeFi",
+    "url": "https://sonevibe.github.io/Lending/"
+  },
+  "version": "1.0.0",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": false,
+    "readOnly": true,
+    "custodial": false
+  },
+  "authentication": {
+    "schemes": [
+      "none"
+    ],
+    "note": "All public v1 feeds, OpenAPI spec, SDK, and on-chain QuoterV2 eth_call endpoints require no API key or authentication."
+  },
+  "defaultInputModes": [
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "discovery": {
+    "agentsIndex": "https://sonevibe.github.io/Lending/agents.json",
+    "llmsTxt": "https://sonevibe.github.io/Lending/llms.txt",
+    "openApi": "https://sonevibe.github.io/Lending/openapi.json",
+    "sdk": "https://sonevibe.github.io/Lending/api/v1/sdk.js",
+    "mcp": {
+      "transport": "stdio",
+      "localCommand": "node scripts/agent-api/mcp.mjs",
+      "repository": "https://github.com/SoneVibe/Lending"
+    },
+    "feeds": {
+      "networks": "https://sonevibe.github.io/Lending/api/v1/networks.json",
+      "pools": "https://sonevibe.github.io/Lending/api/v1/pools.json",
+      "liquidity": "https://sonevibe.github.io/Lending/api/v1/liquidity.json",
+      "fees": "https://sonevibe.github.io/Lending/api/v1/fees.json",
+      "contracts": "https://sonevibe.github.io/Lending/api/v1/contracts.json",
+      "opportunities": "https://sonevibe.github.io/Lending/api/v1/opportunities.json",
+      "bnbV3Stats": "https://sonevibe.github.io/Lending/data/v3-stats.json"
+    }
+  },
+  "primaryNetwork": {
+    "chainId": 56,
+    "network": "BNB Chain",
+    "manifest": "https://sonevibe.github.io/Lending/deployments/bsc.json",
+    "contracts": {
+      "UniswapV3Factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+      "SwapRouter": "0xfb1c199B8C6F906F86961E9b6943edE918Bf454c",
+      "QuoterV2": "0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94",
+      "NonfungiblePositionManager": "0x15E861a0b6f6AD1646a3002cfA924D59b114663C",
+      "WBNB": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c"
+    },
+    "enabledFeeTiers": [
+      10,
+      50,
+      500,
+      3000,
+      10000
+    ],
+    "abi": {
+      "UniswapV3Factory": "https://sonevibe.github.io/Lending/abi/v3/factory.json",
+      "UniswapV3Pool": "https://sonevibe.github.io/Lending/abi/v3/pool.json",
+      "SwapRouter": "https://sonevibe.github.io/Lending/abi/v3/swapRouter.json",
+      "NonfungiblePositionManager": "https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json",
+      "QuoterV2": "https://sonevibe.github.io/Lending/abi/v3/quoterV2.json",
+      "WETH9": "https://sonevibe.github.io/Lending/abi/v3/wbnb.json"
+    }
+  },
+  "skills": [
+    {
+      "id": "discover_v3_pools",
+      "name": "Discover V3 Pools and Active Liquidity",
+      "description": "Read indexed SoneVibe V3 pools, token pairs, fee tiers, tick spacing, active liquidity, and 24h/7d volume across supported chains. Use metrics only when sources[].updatedAt <= current Unix seconds < sources[].expiresAt (the SDK adds a computed fresh flag).",
+      "tags": [
+        "defi",
+        "dex",
+        "v3",
+        "bnb-chain",
+        "pools",
+        "read-only"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "quote_exact_input_single",
+      "name": "Quote Exact-Input Single-Hop Swap via QuoterV2",
+      "description": "Simulate an exact-input swap on-chain via QuoterV2 (0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94 on BNB Chain) using eth_call with raw integer token amounts. No signing or gas spent.",
+      "tags": [
+        "quoting",
+        "quoter-v2",
+        "eth-call",
+        "bnb-chain",
+        "arbitrage"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "inspect_canonical_contracts",
+      "name": "Verify Canonical V3 Contracts and ABIs",
+      "description": "Fetch canonical Factory, SwapRouter, QuoterV2, NonfungiblePositionManager addresses, poolInitCodeHash, and ABI URLs before constructing unsigned calldata locally.",
+      "tags": [
+        "security",
+        "contracts",
+        "abis",
+        "verification"
+      ],
+      "inputModes": [
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    }
+  ],
+  "securityBoundaries": {
+    "readOnly": true,
+    "neverHandlesPrivateKeys": true,
+    "neverSignsTransactions": true,
+    "freshnessRule": "Reject current-metric decisions when now >= expiresAt or status !== indexed. Missing or null is not zero.",
+    "yieldDisclaimer": "Fee APR is variable, not guaranteed. Never sum APRs across pools or chains."
+  }
+}

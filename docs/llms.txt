@@ -1,7 +1,9 @@
 # SoneVibe DEX V3
 
-Concentrated liquidity on BNB Chain, Base, Soneium, Astar and Polkadot Hub.
+Concentrated liquidity on BNB Chain, Ethereum, Base, Soneium, Astar and Polkadot Hub.
 Start with https://sonevibe.github.io/Lending/agents.json (v3Api and v3Deployments).
+OpenAPI 3.1 spec: https://sonevibe.github.io/Lending/openapi.json
+A2A Agent Card: https://sonevibe.github.io/Lending/.well-known/agent.json
 Public read-only v1 feeds (no key):
 - Networks and fee tiers: https://sonevibe.github.io/Lending/api/v1/networks.json
 - Indexed pools and activity: https://sonevibe.github.io/Lending/api/v1/pools.json
@@ -25,7 +27,14 @@ App: https://sonevibe.github.io/Lending/v3.html
 - QuoterV2: 0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94
 - WETH9 (WBNB): 0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c
 Enabled fee tiers: 10 (0.001%), 50 (0.005%), 500 (0.05%), 3000 (0.3%), 10000 (1%).
-- USDT/WBNB 0.05% pool: 0x4d6d27e419181d384bb56d884e917eda1e5acd6e
+- USDT/WBNB 0.05% pool: 0x4d6D27e419181d384BB56D884E917eda1E5aCD6E
+- NVDAB/USDT 0.05% pool: 0x15D80A4B0c808C9B96cB157cb85372Ac8aE953cC
+- ETH/USDT 0.05% pool: 0x60fD05b76425779c134EF7e2A9A8695D957a102e
+- ETH/USDT 1% pool: 0xBBc82c788dDBC74D8283BBa0b1b21C1D0f215b85
+- DAI/USDT 0.005% pool: 0xAD50044196b6c412Cf73070bD987b71dd2a88b16
+- DAI/USDT 0.001% pool: 0x0009fcd87f7534f19b7352E0422c7273B2b50b55
+- USDT/SPCXB 0.005% pool: 0xB84c12089AD2010Aad23C0eE8F4c51b53cBdd285
+- DAI/SPCXB 0.001% pool: 0x2FB3E328293fa50b943CEB61Bd15Fb4BB67FBd13
 Pool stats (TVL, 24h volume, fees, fee APR) built from on-chain events, refreshed by GitHub Actions:
 https://sonevibe.github.io/Lending/data/v3-stats.json
 Fee APR is variable, not guaranteed.
@@ -37,6 +46,15 @@ https://sonevibe.github.io/Lending/abi/v3/pool.json
 https://sonevibe.github.io/Lending/abi/v3/swapRouter.json
 https://sonevibe.github.io/Lending/abi/v3/quoterV2.json
 https://sonevibe.github.io/Lending/abi/v3/nonfungiblePositionManager.json
+
+SoneVibe V3 on Ethereum (chain ID 1; V3 only):
+- App: https://sonevibe.github.io/Lending/v3-ethereum.html
+- UniswapV3Factory: 0x9873067f133cA54a93D6627a09F26c5BF1702093
+- NonfungiblePositionManager: 0x9ECD17887F99FEb1b8270B59dC46bea97A406277
+- SwapRouter: 0x6BEaD827b076f0a5f50b70CE435ACf531dEF575A
+- QuoterV2: 0x77d509Afa243EF87226117d2f4C573014258987f
+- Contracts and token addresses: https://sonevibe.github.io/Lending/deployments/ethereum.json
+- Indexed pools, active fee tiers, block and time: https://sonevibe.github.io/Lending/data/v3-stats-ethereum.json
 
 SoneVibe V3 on Base (8453; V3 only):
 - App: https://sonevibe.github.io/Lending/v3-base.html

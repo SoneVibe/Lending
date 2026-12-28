@@ -1,0 +1,997 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SoneVibe DEX V3 Read-Only Agent API",
+    "version": "1.0.0",
+    "summary": "Public, keyless, read-only JSON feeds for autonomous agents, arbitrage bots, aggregators, and superintelligence systems on SoneVibe DEX V3.",
+    "description": "Static read-only feeds published on GitHub Pages from on-chain events. Primary live deployment is BNB Chain (chainId 56). Always validate sources[].chainId and sources[].factory against the canonical deployment manifest, and require updatedAt <= current Unix seconds < expiresAt before acting on current metrics. Missing or null values mean unpriced or unavailable, never zero. Fee APR is variable, not guaranteed; never sum APRs. Live swap quotes must be fetched on-chain via QuoterV2 quoteExactInputSingle (eth_call), never from static snapshots.",
+    "license": {
+      "name": "GPL-3.0-or-later",
+      "identifier": "GPL-3.0-or-later"
+    }
+  },
+  "externalDocs": {
+    "description": "SoneVibe V3 Agent Integration Guide (SDK, QuoterV2, MCP stdio)",
+    "url": "https://sonevibe.github.io/Lending/examples/v3-agents.md"
+  },
+  "servers": [
+    {
+      "url": "https://sonevibe.github.io/Lending",
+      "description": "Production GitHub Pages static read-only host (no API key required)"
+    }
+  ],
+  "x-sonevibe-primary-deployment": {
+    "chainId": 56,
+    "network": "BNB Chain",
+    "factory": "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+    "swapRouter": "0xfb1c199B8C6F906F86961E9b6943edE918Bf454c",
+    "quoterV2": "0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94",
+    "nonfungiblePositionManager": "0x15E861a0b6f6AD1646a3002cfA924D59b114663C",
+    "wrappedNative": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
+    "poolInitCodeHash": "0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54",
+    "enabledFeeTiers": [
+      10,
+      50,
+      500,
+      3000,
+      10000
+    ],
+    "feeUnit": "millionths of input (10 = 0.001%, 50 = 0.005%, 500 = 0.05%, 3000 = 0.30%, 10000 = 1.00%)",
+    "readOnly": true,
+    "custodial": false,
+    "yieldDisclaimer": "Fee APR is variable, not guaranteed."
+  },
+  "paths": {
+    "/agents.json": {
+      "get": {
+        "operationId": "getAgentIndex",
+        "summary": "Protocol entry point for agents",
+        "description": "Returns the top-level discovery index linking v3Api feeds, v3Deployments manifests, SDK, MCP stdio command, OpenAPI spec, and A2A Agent Card.",
+        "responses": {
+          "200": {
+            "description": "Agent discovery index",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/agent.json": {
+      "get": {
+        "operationId": "getAgentCard",
+        "summary": "A2A Agent Card for SoneVibe DEX V3",
+        "description": "Returns the read-only Agent-to-Agent (A2A) capability card, canonical BNB Chain V3 contracts, quoting rules, and security boundaries.",
+        "responses": {
+          "200": {
+            "description": "A2A Agent Card",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/networks.json": {
+      "get": {
+        "operationId": "getNetworks",
+        "summary": "List supported V3 networks and fee tiers",
+        "description": "Returns chain IDs, canonical factories, RPC URLs, block explorers, wrapped native tokens, discovered fee tiers, and indexed pool counts.",
+        "responses": {
+          "200": {
+            "description": "Networks feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworksFeed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pools.json": {
+      "get": {
+        "operationId": "getPools",
+        "summary": "List indexed V3 pools and 24h/7d activity",
+        "description": "Returns indexed pools with token metadata, fee tier, tickSpacing, active flag, TVL, and 24h/7d swap volume and counts.",
+        "responses": {
+          "200": {
+            "description": "Pools feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PoolsFeed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/liquidity.json": {
+      "get": {
+        "operationId": "getLiquidity",
+        "summary": "Get current-tick active liquidity and pool balances",
+        "description": "Returns sqrtPriceX96, current tick, active liquidity, token balances, and TVL per indexed pool. Inactive pools (liquidity = 0) are retained.",
+        "responses": {
+          "200": {
+            "description": "Liquidity feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiquidityFeed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/fees.json": {
+      "get": {
+        "operationId": "getFees",
+        "summary": "Get historical 24h/7d fees and variable fee APR",
+        "description": "Returns feeProtocol, 24h/7d total and LP fees, and historical fee APR. Fee APR is variable, not guaranteed; null means unpriced, not zero.",
+        "responses": {
+          "200": {
+            "description": "Fees feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeesFeed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/contracts.json": {
+      "get": {
+        "operationId": "getContracts",
+        "summary": "Get canonical V3 contract addresses and ABI URLs",
+        "description": "Returns canonical Factory, SwapRouter, QuoterV2, NonfungiblePositionManager, wrapped native address, poolInitCodeHash, ABI URLs, and RPC endpoints per chain.",
+        "responses": {
+          "200": {
+            "description": "Contracts feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractsFeed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/opportunities.json": {
+      "get": {
+        "operationId": "getOpportunities",
+        "summary": "Get historical active LP candidates",
+        "description": "Returns pools that were active, priced, and had positive LP fees at snapshot time. Historical observations only; not financial advice or guaranteed yield.",
+        "responses": {
+          "200": {
+            "description": "Opportunities feed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpportunitiesFeed"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/data/v3-stats.json": {
+      "get": {
+        "operationId": "getBnbV3Stats",
+        "summary": "Get full BNB Chain V3 on-chain stats snapshot",
+        "description": "Returns the latest GitHub Actions on-chain snapshot for BNB Chain (chainId 56), including totals, 24h/7d windows, history, and per-pool metrics.",
+        "responses": {
+          "200": {
+            "description": "BNB Chain V3 stats snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/V3StatsSnapshot"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/deployments/bsc.json": {
+      "get": {
+        "operationId": "getBnbDeploymentManifest",
+        "summary": "Get canonical BNB Chain V3 deployment manifest",
+        "description": "Returns the deployment manifest for BNB Chain (chainId 56) including verified contract addresses, fee tiers, and initial pools.",
+        "responses": {
+          "200": {
+            "description": "BNB Chain V3 deployment manifest",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "EvmAddress": {
+        "type": "string",
+        "pattern": "^0x[a-fA-F0-9]{40}$"
+      },
+      "SourceSnapshot": {
+        "type": "object",
+        "required": [
+          "chainId",
+          "factory",
+          "manifest",
+          "stats",
+          "status"
+        ],
+        "properties": {
+          "chainId": {
+            "type": "integer"
+          },
+          "factory": {
+            "$ref": "#/components/schemas/EvmAddress"
+          },
+          "manifest": {
+            "type": "string",
+            "format": "uri"
+          },
+          "stats": {
+            "type": "string",
+            "format": "uri"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "indexed",
+              "empty",
+              "missing"
+            ]
+          },
+          "block": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Unix timestamp in seconds"
+          },
+          "expiresAt": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Unix timestamp in seconds (updatedAt + 7200)"
+          }
+        }
+      },
+      "TokenRef": {
+        "type": "object",
+        "required": [
+          "address",
+          "symbol",
+          "decimals"
+        ],
+        "properties": {
+          "address": {
+            "$ref": "#/components/schemas/EvmAddress"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "decimals": {
+            "type": "integer"
+          },
+          "usd": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "USD price at snapshot; null means unpriced, not zero"
+          }
+        }
+      },
+      "FeedEnvelope": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "protocol",
+          "sources"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "const": 1
+          },
+          "protocol": {
+            "type": "string",
+            "const": "SoneVibe DEX V3"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceSnapshot"
+            }
+          }
+        }
+      },
+      "NetworksFeed": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "networks"
+            ],
+            "properties": {
+              "networks": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "chainId",
+                    "factory",
+                    "network",
+                    "rpcUrls",
+                    "feeTiers"
+                  ],
+                  "properties": {
+                    "chainId": {
+                      "type": "integer"
+                    },
+                    "factory": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "network": {
+                      "type": "string"
+                    },
+                    "rpcUrls": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      }
+                    },
+                    "explorer": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "nativeCurrency": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "wrappedNative": {
+                      "type": [
+                        "object",
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "feeTiers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "fee",
+                          "tickSpacing"
+                        ],
+                        "properties": {
+                          "fee": {
+                            "type": "integer",
+                            "description": "Fee in millionths of input"
+                          },
+                          "tickSpacing": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "poolCount": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "PoolsFeed": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "pools"
+            ],
+            "properties": {
+              "pools": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "chainId",
+                    "factory",
+                    "address",
+                    "fee",
+                    "token0",
+                    "token1",
+                    "active"
+                  ],
+                  "properties": {
+                    "chainId": {
+                      "type": "integer"
+                    },
+                    "factory": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "address": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "fee": {
+                      "type": "integer",
+                      "description": "Fee in millionths of input (e.g. 500 = 0.05%)"
+                    },
+                    "token0": {
+                      "$ref": "#/components/schemas/TokenRef"
+                    },
+                    "token1": {
+                      "$ref": "#/components/schemas/TokenRef"
+                    },
+                    "tickSpacing": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "createdBlock": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "tvlUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "volume24hUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "swaps24h": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "volume7dUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "swaps7d": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "LiquidityFeed": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "liquidity"
+            ],
+            "properties": {
+              "liquidity": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "chainId",
+                    "factory",
+                    "address",
+                    "fee",
+                    "active"
+                  ],
+                  "properties": {
+                    "chainId": {
+                      "type": "integer"
+                    },
+                    "factory": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "address": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "fee": {
+                      "type": "integer"
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "tick": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "sqrtPriceX96": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "liquidity": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "balances": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "tvlUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "FeesFeed": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "fees"
+            ],
+            "properties": {
+              "disclaimer": {
+                "type": "string"
+              },
+              "fees": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "chainId",
+                    "factory",
+                    "address",
+                    "fee"
+                  ],
+                  "properties": {
+                    "chainId": {
+                      "type": "integer"
+                    },
+                    "factory": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "address": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "fee": {
+                      "type": "integer"
+                    },
+                    "feeProtocol": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "fees24hUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lpFees24hUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "fees7dUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lpFees7dUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "feeApr": {
+                      "type": [
+                        "number",
+                        "null"
+                      ],
+                      "description": "Historical variable fee APR, not guaranteed."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ContractsFeed": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "contracts"
+            ],
+            "properties": {
+              "contracts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "chainId",
+                    "factory",
+                    "addresses"
+                  ],
+                  "properties": {
+                    "chainId": {
+                      "type": "integer"
+                    },
+                    "factory": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "addresses": {
+                      "type": "object",
+                      "additionalProperties": true
+                    },
+                    "factoryOwner": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "poolInitCodeHash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "abi": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string",
+                        "format": "uri"
+                      }
+                    },
+                    "rpcUrls": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uri"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "OpportunitiesFeed": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FeedEnvelope"
+          },
+          {
+            "type": "object",
+            "required": [
+              "opportunities"
+            ],
+            "properties": {
+              "disclaimer": {
+                "type": "string"
+              },
+              "opportunities": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "chainId",
+                    "factory",
+                    "address",
+                    "fee",
+                    "token0",
+                    "token1"
+                  ],
+                  "properties": {
+                    "chainId": {
+                      "type": "integer"
+                    },
+                    "factory": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "address": {
+                      "$ref": "#/components/schemas/EvmAddress"
+                    },
+                    "fee": {
+                      "type": "integer"
+                    },
+                    "token0": {
+                      "$ref": "#/components/schemas/TokenRef"
+                    },
+                    "token1": {
+                      "$ref": "#/components/schemas/TokenRef"
+                    },
+                    "tvlUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "volume24hUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "swaps24h": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "volume7dUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "swaps7d": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "fees24hUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lpFees24hUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "fees7dUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "lpFees7dUsd": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "feeApr": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "expiresAt": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "V3StatsSnapshot": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "chainId",
+          "factory",
+          "updatedAt",
+          "pools"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "type": "integer"
+          },
+          "chainId": {
+            "type": "integer"
+          },
+          "factory": {
+            "$ref": "#/components/schemas/EvmAddress"
+          },
+          "updatedAt": {
+            "type": "integer"
+          },
+          "updatedAtIso": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "window": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "window7d": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "discovery": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "prices": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "notes": {
+            "type": [
+              "array",
+              "object",
+              "string",
+              "null"
+            ]
+          },
+          "history": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "fromBlock": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "toBlock": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "volumeUsd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "feesUsd": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "swaps": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "unpricedSwaps": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "unpricedFeesByToken": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          },
+          "activity24h": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": true,
+            "description": "null when 24h coverage is incomplete"
+          },
+          "totals": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "pools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        }
+      }
+    }
+  }
+}
