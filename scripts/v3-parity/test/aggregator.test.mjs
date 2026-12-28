@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
   CHAIN_SLUGS,
@@ -16,8 +16,10 @@ import {
   QUOTE_MAX_AGE_MS,
   ROUTER_ALLOWLIST,
   STABLE_FEE_BPS,
+  SWAP_ABI,
   SWAP_SELECTOR,
   VOLATILE_FEE_BPS,
+  ZERO_ADDRESS,
   aggregatorSupported,
   allowlistedRouter,
   applySlippage,
@@ -40,9 +42,34 @@ import {
   validateRoutePayload
 } from "../../../docs/js/v3/aggregator.js";
 
-const docs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../docs");
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const docs = path.join(root, "docs");
 const read = (file) => fs.readFileSync(path.join(docs, file), "utf8");
 const low = (value) => String(value).toLowerCase();
+
+async function loadEthers() {
+  const candidates = [
+    "ethers",
+    pathToFileURL(path.join(root, "scripts/v3-stats/node_modules/ethers/lib.esm/index.js")).href,
+    pathToFileURL("/tmp/ethers-check/node_modules/ethers/lib.esm/index.js").href
+  ];
+  for (const spec of candidates) {
+    try {
+      return await import(spec);
+    } catch (error) {
+      // Try the next location.
+    }
+  }
+  return null;
+}
+
+const ethers = await loadEthers();
+if (!ethers) throw new Error("ethers is required to ABI-encode KyberSwap swap calldata");
+const swapIface = new ethers.Interface([SWAP_ABI]);
+function decodeKyberSwap(data) {
+  const parsed = swapIface.decodeFunctionData("swap", data);
+  return parsed.execution || parsed[0] || parsed;
+}
 
 const USDT = { symbol: "USDT", address: "0x55d398326f99059fF775485246999027B3197955" };
 const USDC = { symbol: "USDC", address: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d" };
@@ -81,7 +108,44 @@ function routePayload({ tokenIn, tokenOut, amountIn, amountOut, feeBps, router }
   };
 }
 
-function buildPayload({ amountIn, amountOut, value, router, data, to }) {
+function encodeSwap(overrides = {}) {
+  const desc = {
+    srcToken: overrides.srcToken || USDT.address,
+    dstToken: overrides.dstToken || WBNB.address,
+    srcReceivers: overrides.srcReceivers || [],
+    srcAmounts: overrides.srcAmounts || [],
+    feeReceivers: overrides.feeReceivers || [FEE_RECIPIENT],
+    feeAmounts: overrides.feeAmounts || [10],
+    dstReceiver: overrides.dstReceiver || SENDER,
+    amount: overrides.amount == null ? 1000 : overrides.amount,
+    minReturnAmount: overrides.minReturnAmount == null ? 1990 : overrides.minReturnAmount,
+    flags: overrides.flags == null ? 0x280 : overrides.flags,
+    permit: overrides.permit || "0x"
+  };
+  return swapIface.encodeFunctionData("swap", [{
+    callTarget: "0x8F10B468b06c6FD214B65F87778827F7D113f996",
+    approveTarget: ZERO_ADDRESS,
+    targetData: "0x1234",
+    desc,
+    clientData: "0x"
+  }]);
+}
+
+function buildExpected(overrides = {}) {
+  return {
+    chainId: 56,
+    amountIn: 1000,
+    nativeIn: false,
+    feeBps: 10,
+    minReturnAmount: 1990,
+    tokenIn: USDT.address,
+    tokenOut: WBNB.address,
+    recipient: SENDER,
+    ...overrides
+  };
+}
+
+function buildPayload({ amountIn, amountOut, value, router, data, to, swap }) {
   return {
     code: 0,
     data: {
@@ -90,7 +154,7 @@ function buildPayload({ amountIn, amountOut, value, router, data, to }) {
       routerAddress: router || ROUTER,
       to: to,
       transactionValue: String(value),
-      data: data || (SWAP_SELECTOR + "00".repeat(32))
+      data: data || encodeSwap(swap || { amount: amountIn, minReturnAmount: Math.min(Number(amountOut), 1990) })
     }
   };
 }
@@ -180,36 +244,72 @@ test("fee recipient and bps are re-checked", () => {
   assert.throws(() => assertExpectedFee({ ...extraFee(5), chargeFeeBy: "currency_out" }, 5), /input token/);
 });
 
-test("build payload enforces router, selector, and tx.value safety", () => {
+test("build payload enforces router, selector, decoded swap, and tx.value safety", () => {
   const erc20 = validateBuildPayload(buildPayload({
     amountIn: 1000, amountOut: 2000, value: 0
-  }), { chainId: 56, amountIn: 1000, nativeIn: false, feeBps: 10 });
+  }), buildExpected(), decodeKyberSwap);
   assert.equal(erc20.value, 0n);
+  assert.equal(low(erc20.desc.dstReceiver), low(SENDER));
+  assert.equal(erc20.desc.feeAmounts[0], 10n);
 
   const native = validateBuildPayload(buildPayload({
-    amountIn: 1000, amountOut: 2000, value: 1000
-  }), { chainId: 56, amountIn: 1000, nativeIn: true, feeBps: 10 });
+    amountIn: 1000, amountOut: 2000, value: 1000,
+    swap: { srcToken: KYBER_NATIVE, dstToken: USDT.address, amount: 1000, minReturnAmount: 1990 }
+  }), buildExpected({ nativeIn: true, tokenIn: KYBER_NATIVE, tokenOut: USDT.address }), decodeKyberSwap);
   assert.equal(native.value, 1000n);
+  assert.equal(low(native.desc.srcToken), low(KYBER_NATIVE));
 
   assert.throws(() => validateBuildPayload(buildPayload({
     amountIn: 1000, amountOut: 2000, value: 1
-  }), { chainId: 56, amountIn: 1000, nativeIn: false, feeBps: 10 }), /unexpected native value/);
+  }), buildExpected(), decodeKyberSwap), /unexpected native value/);
 
   assert.throws(() => validateBuildPayload(buildPayload({
-    amountIn: 1000, amountOut: 2000, value: 999
-  }), { chainId: 56, amountIn: 1000, nativeIn: true, feeBps: 10 }), /does not equal/);
+    amountIn: 1000, amountOut: 2000, value: 999,
+    swap: { srcToken: KYBER_NATIVE, dstToken: USDT.address, amount: 1000 }
+  }), buildExpected({ nativeIn: true, tokenIn: KYBER_NATIVE, tokenOut: USDT.address }), decodeKyberSwap), /does not equal/);
 
   assert.throws(() => validateBuildPayload(buildPayload({
     amountIn: 1000, amountOut: 2000, value: 0, router: "0x1111111111111111111111111111111111111111"
-  }), { chainId: 56, amountIn: 1000, nativeIn: false, feeBps: 10 }), /allowlisted/);
+  }), buildExpected(), decodeKyberSwap), /allowlisted/);
 
   assert.throws(() => validateBuildPayload(buildPayload({
     amountIn: 1000, amountOut: 2000, value: 0, to: "0x1111111111111111111111111111111111111111"
-  }), { chainId: 56, amountIn: 1000, nativeIn: false, feeBps: 10 }), /allowlisted/);
+  }), buildExpected(), decodeKyberSwap), /allowlisted/);
 
   assert.throws(() => validateBuildPayload(buildPayload({
     amountIn: 1000, amountOut: 2000, value: 0, data: "0xdeadbeef" + "00".repeat(32)
-  }), { chainId: 56, amountIn: 1000, nativeIn: false, feeBps: 10 }), /expected router function/);
+  }), buildExpected(), decodeKyberSwap), /expected router function/);
+
+  assert.throws(() => validateBuildPayload(buildPayload({
+    amountIn: 1000, amountOut: 2000, value: 0
+  }), buildExpected()), /decoder is missing/);
+
+  assert.throws(() => validateBuildPayload(buildPayload({
+    amountIn: 1000, amountOut: 2000, value: 0, data: SWAP_SELECTOR + "00".repeat(32)
+  }), buildExpected(), decodeKyberSwap), /could not be decoded/);
+});
+
+test("decoded swap rejects tampered receiver, tokens, amount, fees, and minimums", () => {
+  const attacker = "0x1111111111111111111111111111111111111111";
+  const payload = (swap, extra = {}) => buildPayload({ amountIn: 1000, amountOut: 2000, value: 0, swap, ...extra });
+
+  assert.throws(() => validateBuildPayload(payload({ dstReceiver: attacker }), buildExpected(), decodeKyberSwap), /recipient/);
+  assert.throws(() => validateBuildPayload(payload({ dstReceiver: ZERO_ADDRESS }), buildExpected(), decodeKyberSwap), /recipient/);
+  assert.throws(() => validateBuildPayload(payload({ minReturnAmount: 0 }), buildExpected(), decodeKyberSwap), /greater than zero/);
+  assert.throws(() => validateBuildPayload(payload({ minReturnAmount: 1 }), buildExpected(), decodeKyberSwap), /below the quoted minimum/);
+  assert.throws(() => validateBuildPayload(payload({ minReturnAmount: 1989 }), buildExpected(), decodeKyberSwap), /below the quoted minimum/);
+  assert.throws(() => validateBuildPayload(payload({ srcToken: USDC.address }), buildExpected(), decodeKyberSwap), /input token/);
+  assert.throws(() => validateBuildPayload(payload({ dstToken: USDC.address }), buildExpected(), decodeKyberSwap), /output token/);
+  assert.throws(() => validateBuildPayload(payload({ amount: 999 }), buildExpected(), decodeKyberSwap), /input amount/);
+  assert.throws(() => validateBuildPayload(payload({ feeReceivers: [attacker] }), buildExpected(), decodeKyberSwap), /fee receiver/);
+  assert.throws(() => validateBuildPayload(payload({ feeReceivers: [] , feeAmounts: [] }), buildExpected(), decodeKyberSwap), /fee receiver/);
+  assert.throws(() => validateBuildPayload(payload({ feeReceivers: [FEE_RECIPIENT, attacker], feeAmounts: [10, 10] }), buildExpected(), decodeKyberSwap), /fee receiver/);
+  assert.throws(() => validateBuildPayload(payload({ feeAmounts: [5] }), buildExpected(), decodeKyberSwap), /fee amount/);
+  assert.throws(() => validateBuildPayload(payload({ feeAmounts: [20] }), buildExpected(), decodeKyberSwap), /fee amount/);
+  assert.throws(() => validateBuildPayload(payload({ feeAmounts: [1000] , flags: 0x200 }), buildExpected(), decodeKyberSwap), /fee amount/);
+  assert.throws(() => validateBuildPayload(buildPayload({
+    amountIn: 1000, amountOut: 1989, value: 0, swap: { minReturnAmount: 1990 }
+  }), buildExpected(), decodeKyberSwap), /below the minimum received/);
 });
 
 test("exact approvals reject unlimited amounts", () => {
@@ -276,7 +376,8 @@ test("fetchRoute and buildRoute validate live-shaped responses", async () => {
       ok: true,
       status: 200,
       text: async () => JSON.stringify(buildPayload({
-        amountIn: 1000, amountOut: 5000, value: 1000
+        amountIn: 1000, amountOut: 5000, value: 1000,
+        swap: { srcToken: KYBER_NATIVE, dstToken: USDT.address, amount: 1000, minReturnAmount: 4975, feeAmounts: [10] }
       }))
     };
   };
@@ -299,14 +400,19 @@ test("fetchRoute and buildRoute validate live-shaped responses", async () => {
   const built = await buildRoute({
     chainId: 56,
     sender: SENDER,
+    recipient: SENDER,
     routeSummary: quote.routeSummary,
     amountIn: 1000n,
     nativeIn: true,
     slippageBps: 50,
     deadline: 1900000000,
-    feeBps: 10
-  }, { fetchImpl });
+    feeBps: 10,
+    minReturnAmount: 4975n,
+    tokenIn: KYBER_NATIVE,
+    tokenOut: USDT.address
+  }, { fetchImpl, decodeSwap: decodeKyberSwap });
   assert.equal(built.value, 1000n);
+  assert.equal(built.minReturnAmount, 4975n);
   const body = JSON.parse(calls[1].options.body);
   assert.equal(body.sender, SENDER);
   assert.equal(body.slippageTolerance, 50);
@@ -339,6 +445,9 @@ test("new aggregator files contain no HTML injection, secrets, or unlimited appr
   assert.match(app, /from "\.\/aggregator\.js"/);
   assert.match(app, /ensureAllowance\(state\.tokenIn, tradeSpend\(trade\), spender/);
   assert.match(app, /QUOTE_MAX_AGE_MS/);
+  assert.match(app, /bindingsEqual\(latest\.binding, trade\.binding\)/);
+  assert.match(app, /decodeKyberSwap/);
+  assert.match(app, /minReturnAmount: trade\.limit/);
   const others = ["v3-base.html", "v3-soneium.html", "v3-astar.html", "v3-polkadot.html", "v3-ethereum.html"];
   for (const page of others) {
     assert.equal(read(page).includes("routeSourceRow"), false, page);

@@ -12,6 +12,9 @@ export const VOLATILE_FEE_BPS = 10;
 export const QUOTE_MAX_AGE_MS = 45000;
 export const QUOTE_TIMEOUT_MS = 15000;
 export const SWAP_SELECTOR = "0xe21fd0e9";
+export const SWAP_ABI = "function swap((address callTarget,address approveTarget,bytes targetData,(address srcToken,address dstToken,address[] srcReceivers,uint256[] srcAmounts,address[] feeReceivers,uint256[] feeAmounts,address dstReceiver,uint256 amount,uint256 minReturnAmount,uint256 flags,bytes permit) desc,bytes clientData) execution) payable returns (uint256 returnAmount, uint256 gasUsed)";
+export const FEE_IN_BPS_FLAG = 0x80n;
+export const FEE_ON_DST_FLAG = 0x40n;
 export const MAX_UINT256 = (1n << 256n) - 1n;
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -54,6 +57,17 @@ export function checksumlessEqual(a, b) {
 
 export function isNativeKyberAddress(value) {
   return checksumlessEqual(value, KYBER_NATIVE);
+}
+
+export function isNativeSwapToken(value) {
+  return isNativeKyberAddress(value) || checksumlessEqual(value, ZERO_ADDRESS);
+}
+
+export function sameSwapToken(actual, expected) {
+  if (isNativeSwapToken(actual) || isNativeSwapToken(expected)) {
+    return isNativeSwapToken(actual) && isNativeSwapToken(expected);
+  }
+  return checksumlessEqual(actual, expected);
 }
 
 export function aggregatorSupported(chainId) {
@@ -264,10 +278,91 @@ export function validateRoutePayload(payload, expected) {
   };
 }
 
-export function validateBuildPayload(payload, expected) {
+function asAddressList(value) {
+  if (!value) return [];
+  return Array.from(value);
+}
+
+function asAmountList(value) {
+  if (!value) return [];
+  return Array.from(value).map((item) => toBigInt(item));
+}
+
+export function readSwapDescription(decoded) {
+  if (!decoded || typeof decoded !== "object") return null;
+  const execution = decoded.execution
+    || (decoded[0] && typeof decoded[0] === "object" ? decoded[0] : null)
+    || decoded;
+  const desc = execution.desc || (execution.srcToken ? execution : null);
+  if (!desc || typeof desc !== "object") return null;
+  return {
+    srcToken: desc.srcToken,
+    dstToken: desc.dstToken,
+    dstReceiver: desc.dstReceiver,
+    amount: toBigInt(desc.amount),
+    minReturnAmount: toBigInt(desc.minReturnAmount),
+    feeReceivers: asAddressList(desc.feeReceivers),
+    feeAmounts: asAmountList(desc.feeAmounts),
+    flags: toBigInt(desc.flags)
+  };
+}
+
+export function assertDecodedSwap(desc, expected) {
+  if (!desc) throw new Error("Aggregator swap calldata could not be decoded.");
+  const recipient = normalizeAddress(expected.recipient);
+  if (!recipient || recipient === ZERO_ADDRESS) {
+    throw new Error("Aggregator swap recipient is missing or invalid.");
+  }
+  if (!sameSwapToken(desc.srcToken, expected.tokenIn)) {
+    throw new Error("Decoded swap input token does not match the quote.");
+  }
+  if (!sameSwapToken(desc.dstToken, expected.tokenOut)) {
+    throw new Error("Decoded swap output token does not match the quote.");
+  }
+  if (!checksumlessEqual(desc.dstReceiver, recipient)) {
+    throw new Error("Decoded swap recipient does not match the connected wallet.");
+  }
+  if (desc.amount == null || String(desc.amount) !== String(expected.amountIn)) {
+    throw new Error("Decoded swap input amount does not match the quote.");
+  }
+  const minReturn = toBigInt(expected.minReturnAmount);
+  if (minReturn == null || minReturn <= 0n) {
+    throw new Error("Aggregator minimum received is missing or invalid.");
+  }
+  if (desc.minReturnAmount == null || desc.minReturnAmount <= 0n) {
+    throw new Error("Decoded swap minimum received must be greater than zero.");
+  }
+  if (desc.minReturnAmount < minReturn) {
+    throw new Error("Decoded swap minimum received is below the quoted minimum.");
+  }
+  if (desc.feeReceivers.length !== 1 || !checksumlessEqual(desc.feeReceivers[0], FEE_RECIPIENT)) {
+    throw new Error("Decoded swap fee receiver is not the SoneVibe fee wallet.");
+  }
+  if (desc.feeAmounts.length !== 1 || desc.feeAmounts[0] == null) {
+    throw new Error("Decoded swap fee amount is missing.");
+  }
+  if (desc.flags == null) throw new Error("Decoded swap flags are missing.");
+  if ((desc.flags & FEE_ON_DST_FLAG) !== 0n) {
+    throw new Error("Decoded swap charges the partner fee on the output token.");
+  }
+  const feeInBps = (desc.flags & FEE_IN_BPS_FLAG) !== 0n;
+  const expectedFee = feeInBps
+    ? BigInt(expected.feeBps)
+    : feeAmountFromInput(expected.amountIn, expected.feeBps);
+  if (desc.feeAmounts[0] !== expectedFee) {
+    throw new Error("Decoded swap fee amount does not match the expected SoneVibe partner fee.");
+  }
+  return desc;
+}
+
+export function validateBuildPayload(payload, expected, decodeSwap) {
   if (!payload || typeof payload !== "object") throw new Error("Aggregator build response is missing.");
   if (payload.code != null && Number(payload.code) !== 0) {
     throw new Error(payload.message || "KyberSwap Aggregator could not build the swap.");
+  }
+  const decoder = decodeSwap || (expected && expected.decodeSwap);
+  if (typeof decoder !== "function") {
+    throw new Error("Aggregator swap decoder is missing.");
   }
   const data = payload.data && typeof payload.data === "object" ? payload.data : payload;
   const router = assertAllowlistedRouter(expected.chainId, data.routerAddress || data.to, "Build router");
@@ -281,12 +376,26 @@ export function validateBuildPayload(payload, expected) {
   if (data.data.slice(0, 10).toLowerCase() !== SWAP_SELECTOR) {
     throw new Error("Aggregator swap calldata does not target the expected router function.");
   }
+  let desc;
+  try {
+    desc = readSwapDescription(decoder(data.data));
+  } catch (error) {
+    throw new Error("Aggregator swap calldata could not be decoded.");
+  }
+  assertDecodedSwap(desc, expected);
   const amountIn = toBigInt(data.amountIn);
   const amountOut = toBigInt(data.amountOut);
   if (amountIn == null || String(amountIn) !== String(expected.amountIn)) {
     throw new Error("Built swap input amount does not match the quote.");
   }
   if (amountOut == null || amountOut <= 0n) throw new Error("Built swap output amount is invalid.");
+  const minReturn = toBigInt(expected.minReturnAmount);
+  if (minReturn == null || minReturn <= 0n) {
+    throw new Error("Aggregator minimum received is missing or invalid.");
+  }
+  if (amountOut < minReturn) {
+    throw new Error("Built swap output is below the minimum received.");
+  }
   const value = data.transactionValue == null || data.transactionValue === "" ? 0n : toBigInt(data.transactionValue);
   if (value == null || value < 0n) throw new Error("Built swap native value is invalid.");
   if (expected.nativeIn) {
@@ -301,6 +410,8 @@ export function validateBuildPayload(payload, expected) {
     value,
     amountIn,
     amountOut,
+    minReturnAmount: desc.minReturnAmount,
+    desc,
     gas: toBigInt(data.gas)
   };
 }
@@ -384,12 +495,18 @@ export async function buildRoute(request, options = {}) {
   if (!aggregatorSupported(request.chainId)) throw new Error("KyberSwap Aggregator is not enabled on this network.");
   if (!request.routeSummary) throw new Error("Aggregator route summary is missing.");
   if (!normalizeAddress(request.sender)) throw new Error("Connect a wallet before building the aggregator swap.");
+  const recipient = request.recipient || request.sender;
+  if (!normalizeAddress(recipient) || checksumlessEqual(recipient, ZERO_ADDRESS)) {
+    throw new Error("Aggregator swap recipient is missing or invalid.");
+  }
+  const decodeSwap = options.decodeSwap || request.decodeSwap;
+  if (typeof decodeSwap !== "function") throw new Error("Aggregator swap decoder is missing.");
   const feeBps = Number(request.feeBps);
   assertExpectedFee(extraFeeOf(request.routeSummary), feeBps);
   const body = {
     routeSummary: request.routeSummary,
     sender: request.sender,
-    recipient: request.recipient || request.sender,
+    recipient,
     origin: request.sender,
     slippageTolerance: Number(request.slippageBps),
     deadline: Number(request.deadline),
@@ -409,8 +526,12 @@ export async function buildRoute(request, options = {}) {
     chainId: request.chainId,
     amountIn: request.amountIn,
     nativeIn: !!request.nativeIn,
-    feeBps
-  });
+    feeBps,
+    minReturnAmount: request.minReturnAmount,
+    tokenIn: request.tokenIn,
+    tokenOut: request.tokenOut,
+    recipient
+  }, decodeSwap);
 }
 
 export function routeHopSymbols(summary, symbolFor) {

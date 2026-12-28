@@ -22,11 +22,13 @@ import {
   FEE_RECIPIENT,
   META_AGGREGATION_ROUTER_V2,
   QUOTE_MAX_AGE_MS,
+  SWAP_ABI,
   aggregatorSupported,
   applySlippage as aggregatorApplySlippage,
   assertAllowlistedRouter,
   assertExactApprovalAmount,
   assertQuoteBinding,
+  bindingsEqual,
   buildRoute,
   feeAmountFromInput,
   feeBpsForPair,
@@ -684,6 +686,33 @@ import {
     return aggregatorSupported(V3_CONFIG.chainId);
   }
 
+  function decodeKyberSwap(data) {
+    const parsed = new ethers.Interface([SWAP_ABI]).decodeFunctionData("swap", data);
+    return parsed.execution || parsed[0] || parsed;
+  }
+
+  function aggregatorBuildRequest(trade) {
+    return {
+      chainId: V3_CONFIG.chainId,
+      sender: state.user,
+      recipient: state.user,
+      routeSummary: trade.routeSummary,
+      amountIn: trade.amountIn,
+      nativeIn: !!state.tokenIn.native,
+      slippageBps: trade.bps,
+      deadline: aggregatorDeadline(),
+      feeBps: trade.feeBps,
+      minReturnAmount: trade.limit,
+      tokenIn: kyberTokenAddress(state.tokenIn),
+      tokenOut: kyberTokenAddress(state.tokenOut),
+      decodeSwap: decodeKyberSwap
+    };
+  }
+
+  function isAggregatorMinReturnError(error) {
+    return /below the minimum received|minimum received/i.test(String(error && error.message || error || ""));
+  }
+
   function allowedSpender(spender) {
     const ok = [V3_CONFIG.SwapRouter, V3_CONFIG.NonfungiblePositionManager]
       .filter(isSet)
@@ -954,6 +983,7 @@ import {
     const id = typeof hex === "number" ? hex : parseInt(hex, 16);
     if (!state.eth || !Number.isFinite(id)) return;
     state.chainId = id;
+    state.routeSource = "auto";
     // ethers BrowserProvider is bound to one network, so rebuild it after a switch.
     state.provider = new ethers.BrowserProvider(state.eth);
     try {
@@ -1941,6 +1971,7 @@ import {
     const chosen = $("routeSourceChosen");
     if (!row || !label) return;
     const on = aggregatorOn();
+    if (!on) state.routeSource = "auto";
     label.hidden = !on;
     row.hidden = !on;
     if (hint) hint.hidden = !on;
@@ -3707,17 +3738,7 @@ import {
       trade: fresh,
       needsApproval,
       estimate: (t) => estimateNetworkFee(async () => {
-        const built = await buildRoute({
-          chainId: V3_CONFIG.chainId,
-          sender: state.user,
-          recipient: state.user,
-          routeSummary: t.routeSummary,
-          amountIn: t.amountIn,
-          nativeIn: !!state.tokenIn.native,
-          slippageBps: t.bps,
-          deadline: aggregatorDeadline(),
-          feeBps: t.feeBps
-        });
+        const built = await buildRoute(aggregatorBuildRequest(t));
         return state.rpc.estimateGas({ from: state.user, to: built.routerAddress, data: built.data, value: built.value });
       })
     });
@@ -3742,9 +3763,9 @@ import {
     }
     await ensureChain();
     const latest = await computeTrade();
-    if (!latest.aggregator) {
+    if (!latest.aggregator || !bindingsEqual(latest.binding, trade.binding)) {
       applyTradeView(latest);
-      setStatus("swapStatus", "The route changed. Review the new quote, then submit again.");
+      setStatus("swapStatus", "The quote changed. Review the new quote, then submit again.");
       return;
     }
     if (latest.amountOut < trade.limit) {
@@ -3757,17 +3778,18 @@ import {
       setStatus("swapStatus", "The aggregator quote expired after 45 seconds and was refreshed. Review the new quote, then submit again.");
       return;
     }
-    const built = await buildRoute({
-      chainId: V3_CONFIG.chainId,
-      sender: state.user,
-      recipient: state.user,
-      routeSummary: latest.routeSummary,
-      amountIn: latest.amountIn,
-      nativeIn: !!state.tokenIn.native,
-      slippageBps: latest.bps,
-      deadline: aggregatorDeadline(),
-      feeBps: latest.feeBps
-    });
+    let built;
+    try {
+      built = await buildRoute(aggregatorBuildRequest(latest));
+    } catch (error) {
+      if (isAggregatorMinReturnError(error)) {
+        const refreshed = await computeTrade();
+        applyTradeView(refreshed);
+        setStatus("swapStatus", "The aggregator output fell below your minimum received. Review the new quote, then submit again.");
+        return;
+      }
+      throw error;
+    }
     assertAllowlistedRouter(V3_CONFIG.chainId, built.routerAddress, "Transaction target");
     if (!state.signer) throw new Error("Wallet disconnected. Reconnect and submit again.");
     state.txTitle = tradeTitle(trade);
