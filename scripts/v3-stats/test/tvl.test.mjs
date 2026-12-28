@@ -21,6 +21,7 @@ test("a single-sided self-priced pool counts only the anchor side", () => {
   });
   assert.equal(valued.excluded, true);
   assert.ok(Math.abs(valued.tvlUsd - 1.405544696106822944) < 1e-12);
+  assert.ok(valued.tvlUsd > 1, "the USDT anchor side still counts");
   assert.ok(valued.tvlUsd < 2);
   // Displayed SONEVIBE price is unused here; TVL must not multiply it by the launch balance.
   assert.notEqual(valued.tvlUsd, 1.405544696106822944 + 99998619.75550176 * 0.00100816);
@@ -42,6 +43,17 @@ test("a normal two-sided pool with externally priced tokens is unchanged", () =>
   const previous = 5.702952531780386914 + 0.007080303959250248 * wbnbUsd;
   assert.equal(valued.excluded, false);
   assert.ok(Math.abs(valued.tvlUsd - previous) < 1e-12);
+});
+
+test("WBNB priced by the WBNB/USDT pool is unchanged when that pool is valued", () => {
+  const side = tvlPriceUsd({
+    price: 462.89442422,
+    source: "SoneVibe V3 pool " + WBNB_POOL,
+    poolAddress: WBNB_POOL,
+    knownPrice: true
+  });
+  assert.equal(side.usd, 462.89442422);
+  assert.equal(side.excluded, false);
 });
 
 test("a token priced by a different pool still counts in TVL", () => {
