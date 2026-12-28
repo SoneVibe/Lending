@@ -263,10 +263,18 @@
           <div class="v3-fees" id="feeRow" role="group" aria-label="Fee tier"></div>
           <p class="v3-note" id="feeHint">Auto compares every enabled fee tier and two-hop routes through WBNB or USDT, and picks the best on-chain quote.</p>
 
+          <div class="v3-section-label" id="routeSourceLabel"><span>Route</span><span class="v3-note v3-m0" id="routeSourceChosen"></span></div>
+          <div class="v3-fees" id="routeSourceRow" role="group" aria-label="Swap route"></div>
+          <p class="v3-note" id="routeSourceHint">SoneVibe DEX V3 is used whenever it has a quote. KyberSwap Aggregator is the fallback, or you can select it directly.</p>
+
           <div class="swap-details" id="swapDetails">
             <div class="detail-row"><span>Price impact</span><span id="impactDisplay">—</span></div>
             <div class="detail-row"><span id="limitLabel">Minimum received</span><span id="minReceivedDisplay">—</span></div>
             <div class="detail-row"><span>Route</span><span id="routeDisplay" class="v3-route">—</span></div>
+            <div class="detail-row" id="aggSourceRow" hidden><span>Route source</span><span id="aggSourceDisplay">—</span></div>
+            <div class="detail-row" id="aggFeeRow" hidden><span>Interface fee</span><span id="aggFeeDisplay">—</span></div>
+            <div class="detail-row" id="aggRecipientRow" hidden><span>Fee recipient</span><span id="aggRecipientDisplay" class="v3-small mono">—</span></div>
+            <div class="detail-row" id="aggRouterRow" hidden><span>Router contract</span><span id="aggRouterDisplay" class="v3-route">—</span></div>
             <div class="detail-row" id="tvlRow" hidden><span>Pool TVL</span><span id="tvlDisplay" class="v3-tvl-val"></span></div>
             <div class="detail-row" id="pairStatsRow" hidden><span>Pool 24h</span><span id="pairStatsDisplay" class="v3-tvl-val"></span></div>
             <div class="detail-row"><span>Max slippage</span><span id="slipDetail">0.5%</span></div>
@@ -550,6 +558,10 @@
         <div class="detail-row"><span id="revMinLabel">Minimum received</span><span id="revMin">—</span></div>
         <div class="detail-row"><span>Fee tier</span><span id="revFee">—</span></div>
         <div class="detail-row"><span>Route</span><span id="revRoute" class="v3-route">—</span></div>
+        <div class="detail-row" id="revAggSourceRow" hidden><span>Route source</span><span id="revAggSource">—</span></div>
+        <div class="detail-row" id="revAggFeeRow" hidden><span>Interface fee</span><span id="revAggFee">—</span></div>
+        <div class="detail-row" id="revAggRecipientRow" hidden><span>Fee recipient</span><span id="revAggRecipient" class="v3-small mono">—</span></div>
+        <div class="detail-row" id="revAggRouterRow" hidden><span>Router contract</span><span id="revAggRouter" class="v3-route">—</span></div>
         <div class="detail-row"><span>Network fee</span><span id="revGas">—</span></div>
         <div class="detail-row"><span>Max slippage · Deadline</span><span id="revSlip">—</span></div>
       </div>

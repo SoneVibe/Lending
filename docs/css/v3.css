@@ -29,6 +29,7 @@
 .v3-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .v3-actions .btn-ghost, .v3-actions .btn-primary { min-height: 44px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+#aggRecipientDisplay, #revAggRecipient { max-width: 100%; word-break: break-all; }
 .tag-ok { color: var(--success); font-weight: 700; }
 .tag-bad { color: var(--danger); font-weight: 700; }
 .v3-subform { margin-top: 12px; display: none; }

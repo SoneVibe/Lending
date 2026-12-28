@@ -18,6 +18,26 @@ import {
   isTransientQuoteError, isQuoteRevert, isInsufficientLiquidityError, noQuoteError
 } from "./quote-errors.js";
 import { recheckWalletSession } from "./wallet-session.js";
+import {
+  FEE_RECIPIENT,
+  META_AGGREGATION_ROUTER_V2,
+  QUOTE_MAX_AGE_MS,
+  SWAP_ABI,
+  aggregatorSupported,
+  applySlippage as aggregatorApplySlippage,
+  assertAllowlistedRouter,
+  assertExactApprovalAmount,
+  assertQuoteBinding,
+  bindingsEqual,
+  buildRoute,
+  feeAmountFromInput,
+  feeBpsForPair,
+  feePercentLabel,
+  fetchRoute,
+  kyberTokenAddress,
+  quoteBinding,
+  quoteIsStale
+} from "./aggregator.js";
 
 (function () {
   "use strict";
@@ -195,6 +215,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     spacing: {},
     fee: null,
     feeAuto: true,
+    routeSource: "auto",
     mintFee: null,
     quotedOut: null,
     quotedIn: null,
@@ -661,10 +682,42 @@ import { recheckWalletSession } from "./wallet-session.js";
     return seconds + "-second";
   }
 
+  function aggregatorOn() {
+    return aggregatorSupported(V3_CONFIG.chainId);
+  }
+
+  function decodeKyberSwap(data) {
+    const parsed = new ethers.Interface([SWAP_ABI]).decodeFunctionData("swap", data);
+    return parsed.execution || parsed[0] || parsed;
+  }
+
+  function aggregatorBuildRequest(trade, minReturnAmount) {
+    return {
+      chainId: V3_CONFIG.chainId,
+      sender: state.user,
+      recipient: state.user,
+      routeSummary: trade.routeSummary,
+      amountIn: trade.amountIn,
+      nativeIn: !!state.tokenIn.native,
+      slippageBps: trade.bps,
+      deadline: aggregatorDeadline(),
+      feeBps: trade.feeBps,
+      minReturnAmount: minReturnAmount != null ? minReturnAmount : trade.limit,
+      tokenIn: kyberTokenAddress(state.tokenIn),
+      tokenOut: kyberTokenAddress(state.tokenOut),
+      decodeSwap: decodeKyberSwap
+    };
+  }
+
+  function isAggregatorMinReturnError(error) {
+    return /below the minimum received|minimum received/i.test(String(error && error.message || error || ""));
+  }
+
   function allowedSpender(spender) {
     const ok = [V3_CONFIG.SwapRouter, V3_CONFIG.NonfungiblePositionManager]
       .filter(isSet)
       .map((addr) => ethers.getAddress(addr).toLowerCase());
+    if (aggregatorOn()) ok.push(META_AGGREGATION_ROUTER_V2.toLowerCase());
     return ok.includes(ethers.getAddress(spender).toLowerCase());
   }
 
@@ -930,6 +983,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     const id = typeof hex === "number" ? hex : parseInt(hex, 16);
     if (!state.eth || !Number.isFinite(id)) return;
     state.chainId = id;
+    state.routeSource = "auto";
     // ethers BrowserProvider is bound to one network, so rebuild it after a switch.
     state.provider = new ethers.BrowserProvider(state.eth);
     try {
@@ -1231,7 +1285,11 @@ import { recheckWalletSession } from "./wallet-session.js";
       $(id).textContent = contractsReady() ? name + " · " + shortAddr(address) : "—";
       $(id).title = contractsReady() ? address : "";
     };
-    named("spenderDisplay", "SoneVibe DEX V3 Router", V3_CONFIG.SwapRouter);
+    if (state.trade && state.trade.aggregator) {
+      named("spenderDisplay", "KyberSwap Aggregator Router", META_AGGREGATION_ROUTER_V2);
+    } else {
+      named("spenderDisplay", "SoneVibe DEX V3 Router", V3_CONFIG.SwapRouter);
+    }
     named("mintSpender", "SoneVibe DEX V3 Positions", V3_CONFIG.NonfungiblePositionManager);
   }
 
@@ -1882,6 +1940,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     const row = $("feeRow");
     row.textContent = "";
     $("feeChosen").textContent = "";
+    paintRouteSource();
     if (!state.fees.length) return;
     row.appendChild(feeButton("Auto", state.feeAuto, () => {
       state.feeAuto = true;
@@ -1902,6 +1961,99 @@ import { recheckWalletSession } from "./wallet-session.js";
     if (state.fee != null && !isWrap()) {
       $("feeChosen").textContent = (state.feeAuto ? "Auto · " : "Manual · ") + feeLabel(state.fee);
     }
+    paintRouteSource();
+  }
+
+  function paintRouteSource() {
+    const row = $("routeSourceRow");
+    const label = $("routeSourceLabel");
+    const hint = $("routeSourceHint");
+    const chosen = $("routeSourceChosen");
+    if (!row || !label) return;
+    const on = aggregatorOn();
+    if (!on) state.routeSource = "auto";
+    label.hidden = !on;
+    row.hidden = !on;
+    if (hint) hint.hidden = !on;
+    if (chosen) chosen.textContent = "";
+    row.textContent = "";
+    if (!on) return;
+    row.appendChild(feeButton("SoneVibe DEX V3", state.routeSource !== "kyber", () => {
+      if (state.routeSource === "auto") return;
+      state.routeSource = "auto";
+      paintRouteSource();
+      scheduleQuote();
+    }));
+    row.appendChild(feeButton("External Aggregator (KyberSwap)", state.routeSource === "kyber", () => {
+      if (state.routeSource === "kyber") return;
+      state.routeSource = "kyber";
+      paintRouteSource();
+      scheduleQuote();
+    }));
+    if (chosen) {
+      chosen.textContent = state.trade && state.trade.aggregator
+        ? (state.trade.fallback ? "Fallback · KyberSwap Aggregator" : "KyberSwap Aggregator")
+        : "SoneVibe DEX V3 first";
+    }
+  }
+
+  function setHidden(id, hidden) {
+    const el = $(id);
+    if (el) el.hidden = hidden;
+  }
+
+  function setText(id, value) {
+    const el = $(id);
+    if (el) el.textContent = value == null ? "" : String(value);
+  }
+
+  function fillRouterLink(el, address) {
+    if (!el) return;
+    el.textContent = "";
+    if (!address) {
+      el.textContent = "—";
+      return;
+    }
+    const link = document.createElement("a");
+    link.href = V3_CONFIG.explorer + "/address/" + address;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = shortAddr(address) + " ↗";
+    link.title = address + " on " + CHAIN.explorerName;
+    el.appendChild(link);
+  }
+
+  function aggregatorFeeText(trade) {
+    const pct = feePercentLabel(trade.feeBps) + " (SoneVibe)";
+    if (trade.feeAmount == null || !state.tokenIn) return pct;
+    return pct + " · " + fmtAmount(trade.feeAmount, state.tokenIn.decimals, 8) + " " + displaySymbol(state.tokenIn);
+  }
+
+  function renderAggregatorDetails(trade) {
+    const active = !!(trade && trade.aggregator);
+    ["aggSourceRow", "aggFeeRow", "aggRecipientRow", "aggRouterRow"].forEach((id) => setHidden(id, !active));
+    if (!active) {
+      setText("aggSourceDisplay", "—");
+      setText("aggFeeDisplay", "—");
+      setText("aggRecipientDisplay", "—");
+      fillRouterLink($("aggRouterDisplay"), "");
+      return;
+    }
+    setText("aggSourceDisplay", "KyberSwap Aggregator");
+    setText("aggFeeDisplay", aggregatorFeeText(trade));
+    setText("aggRecipientDisplay", FEE_RECIPIENT);
+    fillRouterLink($("aggRouterDisplay"), trade.routerAddress || META_AGGREGATION_ROUTER_V2);
+  }
+
+  function renderAggregatorRoute(trade) {
+    const el = $("routeDisplay");
+    if (!el) return;
+    el.textContent = "";
+    if (!trade || !state.tokenIn || !state.tokenOut) {
+      el.textContent = "—";
+      return;
+    }
+    el.appendChild(document.createTextNode(state.tokenIn.symbol + " → " + state.tokenOut.symbol + " · KyberSwap Aggregator"));
   }
 
   function paintMintFees() {
@@ -2921,6 +3073,7 @@ import { recheckWalletSession } from "./wallet-session.js";
     renderRate();
     renderImpact();
     renderRoute(null);
+    renderAggregatorDetails(null);
   }
 
   function setAmountField(id, token, amount) {
@@ -2946,6 +3099,54 @@ import { recheckWalletSession } from "./wallet-session.js";
     return (amountIn * (10000n + bps) + 9999n) / 10000n;
   }
 
+  function currentAggregatorBinding(amountIn, bps) {
+    return quoteBinding({
+      chainId: V3_CONFIG.chainId,
+      sender: state.user || "",
+      tokenIn: kyberTokenAddress(state.tokenIn),
+      tokenOut: kyberTokenAddress(state.tokenOut),
+      amountIn: amountIn,
+      slippageBps: bps
+    });
+  }
+
+  async function computeAggregatorTrade(amountIn, bps, fallback) {
+    if (!aggregatorOn()) throw new Error("KyberSwap Aggregator is not enabled on this network.");
+    if (exactOutMode()) throw new Error("External Aggregator (KyberSwap) supports exact input only.");
+    const quote = await fetchRoute({
+      chainId: V3_CONFIG.chainId,
+      sender: state.user || "",
+      tokenIn: kyberTokenAddress(state.tokenIn),
+      tokenOut: kyberTokenAddress(state.tokenOut),
+      tokenInMeta: state.tokenIn,
+      tokenOutMeta: state.tokenOut,
+      amountIn: amountIn,
+      slippageBps: bps,
+      feeBps: feeBpsForPair(V3_CONFIG.chainId, state.tokenIn, state.tokenOut)
+    });
+    const limit = aggregatorApplySlippage(quote.amountOut, bps);
+    if (limit == null || limit <= 0n) throw new Error("Aggregator minimum received is invalid.");
+    return {
+      wrap: false,
+      aggregator: true,
+      fallback: !!fallback,
+      exactOut: false,
+      amountIn: quote.amountIn,
+      amountOut: quote.amountOut,
+      limit,
+      impactPpm: null,
+      route: null,
+      bps,
+      feeBps: quote.feeBps,
+      feeAmount: quote.feeAmount != null ? quote.feeAmount : feeAmountFromInput(quote.amountIn, quote.feeBps),
+      feeRecipient: FEE_RECIPIENT,
+      routerAddress: quote.routerAddress,
+      routeSummary: quote.routeSummary,
+      quotedAt: quote.quotedAt,
+      binding: quote.binding
+    };
+  }
+
   // Quotes the current form. Returns a trade with the slippage limit, or throws.
   async function computeTrade() {
     const exactOut = exactOutMode();
@@ -2955,19 +3156,32 @@ import { recheckWalletSession } from "./wallet-session.js";
     if (isWrap()) {
       return { wrap: true, exactOut, amountIn: amount, amountOut: amount, limit: amount, impactPpm: 0n, route: null, bps };
     }
+    if (aggregatorOn() && state.routeSource === "kyber") {
+      return computeAggregatorTrade(amount, bps, false);
+    }
     const inAddr = routeAddress(state.tokenIn);
     const outAddr = routeAddress(state.tokenOut);
-    const route = await findRoute(inAddr, outAddr, amount, exactOut, state.feeAuto ? null : state.fee);
-    return {
-      wrap: false,
-      exactOut,
-      amountIn: route.amountIn,
-      amountOut: route.amountOut,
-      limit: exactOut ? maxInWithSlippage(route.amountIn, bps) : applySlippage(route.amountOut, bps),
-      impactPpm: routeImpactPpm(route),
-      route,
-      bps
-    };
+    try {
+      const route = await findRoute(inAddr, outAddr, amount, exactOut, state.feeAuto ? null : state.fee);
+      return {
+        wrap: false,
+        exactOut,
+        amountIn: route.amountIn,
+        amountOut: route.amountOut,
+        limit: exactOut ? maxInWithSlippage(route.amountIn, bps) : applySlippage(route.amountOut, bps),
+        impactPpm: routeImpactPpm(route),
+        route,
+        bps
+      };
+    } catch (error) {
+      const canFallback = aggregatorOn() && !exactOut && state.feeAuto && state.routeSource !== "kyber";
+      if (!canFallback) throw error;
+      try {
+        return await computeAggregatorTrade(amount, bps, true);
+      } catch (fallbackError) {
+        throw error;
+      }
+    }
   }
 
   // Amount the wallet must hold / approve for this trade.
@@ -2998,20 +3212,35 @@ import { recheckWalletSession } from "./wallet-session.js";
     $("minReceivedDisplay").textContent = limitText(trade);
     renderRate();
     renderImpact();
-    renderRoute(trade.wrap ? {} : trade.route);
-    refreshSwapTvl(state.swapPool);
+    if (trade.aggregator) {
+      state.swapPool = null;
+      renderAggregatorRoute(trade);
+      renderAggregatorDetails(trade);
+      fillTvl($("tvlDisplay"), $("tvlRow"), null);
+      state.swapStatsPool = null;
+      renderPairStats();
+    } else {
+      renderRoute(trade.wrap ? {} : trade.route);
+      renderAggregatorDetails(null);
+      refreshSwapTvl(state.swapPool);
+    }
     renderFees();
     if (trade.route && trade.route.hops.length > 1) {
       $("feeChosen").textContent = "Auto · " + routeFees(trade.route).map(feeLabel).join(" + ");
     }
+    if (trade.aggregator) $("feeChosen").textContent = "External aggregator";
+    paintRouteSource();
+    renderBanners();
   }
+
+
 
   async function runQuote(opts) {
     const silent = !!(opts && opts.silent);
     const seq = ++state.quoteSeq;
     if (!silent) resetQuoteView();
     state.quoting = false;
-    if (!contractsReady() || !state.rpc || !state.tokenIn || !state.tokenOut || state.fee == null) {
+    if (!contractsReady() || !state.rpc || !state.tokenIn || !state.tokenOut || (state.fee == null && !(aggregatorOn() && state.routeSource === "kyber"))) {
       renderFees();
       syncButtons();
       return;
@@ -3052,7 +3281,8 @@ import { recheckWalletSession } from "./wallet-session.js";
       if (state.user && !trade.wrap && !state.tokenIn.native && trade.amountOut > 0n) {
         try {
           const erc20 = new ethers.Contract(state.tokenIn.address, ERC20_ABI, state.rpc);
-          const current = await erc20.allowance(state.user, V3_CONFIG.SwapRouter);
+          const spender = trade.aggregator ? META_AGGREGATION_ROUTER_V2 : V3_CONFIG.SwapRouter;
+          const current = await erc20.allowance(state.user, spender);
           if (seq !== state.quoteSeq) return;
           state.needsApproval = current < spend;
         } catch (error) {
@@ -3158,7 +3388,9 @@ import { recheckWalletSession } from "./wallet-session.js";
     } else if (state.balances.in != null && spendNow != null && spendNow > state.balances.in) {
       return { label: "Insufficient " + state.tokenIn.symbol + " balance", enabled: false };
     }
-    if (state.fee == null && !isWrap()) return { label: "No enabled fee tier", enabled: false };
+    if (state.fee == null && !isWrap() && !(aggregatorOn() && state.routeSource === "kyber")) {
+      return { label: "No enabled fee tier", enabled: false };
+    }
     if (state.quoting) return { label: "Fetching best price…", enabled: false };
     if (state.quoteError) {
       return {
@@ -3241,9 +3473,26 @@ import { recheckWalletSession } from "./wallet-session.js";
     const limitToken = trade.exactOut ? tIn : tOut;
     $("revMinLabel").textContent = trade.exactOut ? "Maximum sent" : "Minimum received";
     $("revMin").textContent = limitText(trade) + usdSuffix(valueUsd(limitToken, trade.limit));
-    $("revFee").textContent = routeFees(trade.route).map(feeLabel).join(" + ") + " pool fee" + (trade.route.hops.length > 1 ? "s" : "") + " (included in the quote)";
-    $("revRoute").textContent = "";
-    $("revRoute").appendChild(routeNodes(trade.route));
+    if (trade.aggregator) {
+      $("revFee").textContent = "Included in the KyberSwap Aggregator quote";
+      $("revRoute").textContent = tIn.symbol + " → " + tOut.symbol + " · KyberSwap Aggregator";
+      setHidden("revAggSourceRow", false);
+      setHidden("revAggFeeRow", false);
+      setHidden("revAggRecipientRow", false);
+      setHidden("revAggRouterRow", false);
+      setText("revAggSource", "KyberSwap Aggregator");
+      setText("revAggFee", aggregatorFeeText(trade));
+      setText("revAggRecipient", FEE_RECIPIENT);
+      fillRouterLink($("revAggRouter"), trade.routerAddress || META_AGGREGATION_ROUTER_V2);
+    } else {
+      $("revFee").textContent = routeFees(trade.route).map(feeLabel).join(" + ") + " pool fee" + (trade.route.hops.length > 1 ? "s" : "") + " (included in the quote)";
+      $("revRoute").textContent = "";
+      $("revRoute").appendChild(routeNodes(trade.route));
+      setHidden("revAggSourceRow", true);
+      setHidden("revAggFeeRow", true);
+      setHidden("revAggRecipientRow", true);
+      setHidden("revAggRouterRow", true);
+    }
     $("revSlip").textContent = slippageLabel() + " · " + deadlineLabel();
     const warn = $("revWarn");
     warn.hidden = !danger;
@@ -3254,7 +3503,9 @@ import { recheckWalletSession } from "./wallet-session.js";
     const note = $("revApproveNote");
     note.hidden = !needsApproval;
     note.textContent = needsApproval
-      ? "Step 1: approve exactly " + trimUnits(tradeSpend(trade), tIn.decimals) + " " + tIn.symbol + " for the SoneVibe DEX V3 router (not unlimited). Step 2: swap."
+      ? (trade.aggregator
+        ? "Step 1: approve exactly " + trimUnits(tradeSpend(trade), tIn.decimals) + " " + tIn.symbol + " for the KyberSwap Aggregator router (not unlimited). Step 2: swap."
+        : "Step 1: approve exactly " + trimUnits(tradeSpend(trade), tIn.decimals) + " " + tIn.symbol + " for the SoneVibe DEX V3 router (not unlimited). Step 2: swap.")
       : "";
     return danger;
   }
@@ -3306,7 +3557,10 @@ import { recheckWalletSession } from "./wallet-session.js";
       try {
         const next = await computeTrade();
         const base = state.reviewPending || state.reviewTrade;
-        const changed = next.amountIn !== base.amountIn || next.amountOut !== base.amountOut || routeFees(next.route).join() !== routeFees(base.route).join() || next.route.hops.length !== base.route.hops.length;
+        const routeChanged = !!(next.aggregator || base.aggregator)
+          ? (!!next.aggregator !== !!base.aggregator || String(next.routerAddress || "") !== String(base.routerAddress || ""))
+          : (routeFees(next.route).join() !== routeFees(base.route).join() || next.route.hops.length !== base.route.hops.length);
+        const changed = next.amountIn !== base.amountIn || next.amountOut !== base.amountOut || routeChanged;
         if (state.reviewWait && changed) {
           state.reviewPending = next;
           const token = next.exactOut ? state.tokenIn : state.tokenOut;
@@ -3430,6 +3684,7 @@ import { recheckWalletSession } from "./wallet-session.js";
   // Router calls for a trade. Native output goes to the router, then unwrapWETH9 to the user.
   // Native input is sent as msg.value (plus the network's buffer); refundETH returns what the swap does not spend.
   function buildSwapCalls(trade, user, dl) {
+    if (trade && trade.aggregator) throw new Error("Aggregator swaps are built by KyberSwap, not the V3 router.");
     const iface = new ethers.Interface(ROUTER_ABI);
     const nativeIn = !!state.tokenIn.native;
     const nativeOut = !!state.tokenOut.native;
@@ -3460,6 +3715,98 @@ import { recheckWalletSession } from "./wallet-session.js";
     return (trade.wrap ? (state.tokenIn.native ? "Wrap " : "Unwrap ") : "Swap ")
       + shortUnits(trade.amountIn, state.tokenIn.decimals) + " " + state.tokenIn.symbol
       + " → " + shortUnits(trade.amountOut, state.tokenOut.decimals) + " " + state.tokenOut.symbol;
+  }
+
+  function aggregatorDeadline() {
+    return Math.floor(Date.now() / 1000) + V3_CONFIG.deadlineSeconds;
+  }
+
+  async function executeAggregatorSwap(fresh) {
+    if (!fresh || !fresh.aggregator) throw new Error("Aggregator quote is missing.");
+    await ensureChain();
+    if (Number(state.chainId) !== Number(V3_CONFIG.chainId)) {
+      throw new Error("Wallet network does not match this page. Switch networks and try again.");
+    }
+    const spender = assertAllowlistedRouter(V3_CONFIG.chainId, fresh.routerAddress || META_AGGREGATION_ROUTER_V2, "Approval spender");
+    let needsApproval = false;
+    if (!state.tokenIn.native) {
+      const reader = new ethers.Contract(state.tokenIn.address, ERC20_ABI, state.rpc);
+      const current = await withTimeout(reader.allowance(state.user, spender), RPC_TIMEOUT_MS, "Allowance check timed out.");
+      needsApproval = current < tradeSpend(fresh);
+    }
+    const trade = await askReview({
+      trade: fresh,
+      needsApproval,
+      estimate: (t) => estimateNetworkFee(async () => {
+        const built = await buildRoute(aggregatorBuildRequest(t));
+        return state.rpc.estimateGas({ from: state.user, to: built.routerAddress, data: built.data, value: built.value });
+      })
+    });
+    if (!trade) {
+      setStatus("swapStatus", "Swap cancelled.");
+      return;
+    }
+    if (quoteIsStale(trade.quotedAt)) {
+      const refreshed = await computeTrade();
+      applyTradeView(refreshed);
+      setStatus("swapStatus", "The aggregator quote expired after 45 seconds and was refreshed. Review the new quote, then submit again.");
+      return;
+    }
+    assertQuoteBinding(trade, currentAggregatorBinding(trade.amountIn, trade.bps));
+    if (!state.tokenIn.native) {
+      assertExactApprovalAmount(tradeSpend(trade));
+      const allowed = await ensureAllowance(state.tokenIn, tradeSpend(trade), spender, "swapStatus");
+      if (!allowed) {
+        setStatus("swapStatus", "Approval cancelled.");
+        return;
+      }
+    }
+    await ensureChain();
+    const latest = await computeTrade();
+    if (!latest.aggregator || !bindingsEqual(latest.binding, trade.binding)) {
+      applyTradeView(latest);
+      setStatus("swapStatus", "The quote changed. Review the new quote, then submit again.");
+      return;
+    }
+    if (latest.amountOut < trade.limit) {
+      applyTradeView(latest);
+      setStatus("swapStatus", "The price moved beyond your slippage. Review the new quote, then submit again.");
+      return;
+    }
+    if (quoteIsStale(latest.quotedAt)) {
+      applyTradeView(latest);
+      setStatus("swapStatus", "The aggregator quote expired after 45 seconds and was refreshed. Review the new quote, then submit again.");
+      return;
+    }
+    let built;
+    try {
+      built = await buildRoute(aggregatorBuildRequest(latest, trade.limit));
+    } catch (error) {
+      if (isAggregatorMinReturnError(error)) {
+        const refreshed = await computeTrade();
+        applyTradeView(refreshed);
+        setStatus("swapStatus", "The aggregator output fell below your minimum received. Review the new quote, then submit again.");
+        return;
+      }
+      throw error;
+    }
+    assertAllowlistedRouter(V3_CONFIG.chainId, built.routerAddress, "Transaction target");
+    if (!state.signer) throw new Error("Wallet disconnected. Reconnect and submit again.");
+    state.txTitle = tradeTitle(trade);
+    setStatus("swapStatus", "Waiting for signature…");
+    const tx = await state.signer.sendTransaction({
+      to: built.routerAddress,
+      data: built.data,
+      value: built.value
+    });
+    setStatus("swapStatus", "Pending…", tx.hash);
+    const receipt = await withTimeout(tx.wait(), TX_WAIT_TIMEOUT_MS, "Swap confirmation timed out. Check " + CHAIN.explorerName + ".");
+    if (receipt && receipt.status === 0) throw new Error("The swap reverted on-chain.");
+    setStatus("swapStatus", "Confirmed.", tx.hash);
+    $("amountIn").value = "";
+    $("amountOut").value = "";
+    await refreshBalances();
+    scheduleQuote();
   }
 
   async function onSwapClick() {
@@ -3500,6 +3847,10 @@ import { recheckWalletSession } from "./wallet-session.js";
         throw new Error("Your " + CHAIN.native.symbol + " balance does not cover "
           + (NATIVE_VALUE_BUFFER > 0n ? "this amount, the 1 gwei refund buffer, and gas." : "the maximum input with slippage.")
           + " Lower the amount or the slippage.");
+      }
+      if (fresh.aggregator) {
+        await executeAggregatorSwap(fresh);
+        return;
       }
       const router = new ethers.Contract(V3_CONFIG.SwapRouter, ROUTER_ABI, state.signer);
       let needsApproval = false;
