@@ -116,7 +116,7 @@ test("token page copy is English and includes the required disclosures", () => {
     "100,000,000 SONEVIBE",
     "100% fair-launch to market",
     "0% founder and team allocation at launch",
-    "Machines are already trading here.",
+    "Machines are already trading on SoneVibe V3.",
     "Your agent. Our liquidity.",
     "The Economic Infrastructure of the Autonomous Internet.",
     "0% token tax",
@@ -176,6 +176,13 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(html.includes('role="tablist"'), true);
   assert.equal(html.includes('id="pathBots"'), true);
   assert.equal(pageSource.includes("Range start"), true);
+  assert.equal(pageSource.includes("Cumulative USDT, incl. fees"), true);
+  assert.equal(pageSource.includes("Cumulative USDT paid since launch"), false);
+  assert.equal(pageSource.includes("Price is variable, not guaranteed."), true);
+  assert.equal(html.includes('id="priceNote">Price is variable, not guaranteed.'), true);
+  assert.equal(pageSource.includes('curveStatus", "Block " + curveBlock + ". Price is variable'), false);
+  assert.equal(html.indexOf('id="curveSellNote"') < html.indexOf('id="curveCta"'), true);
+  assert.equal(html.includes("LPs earn a share of the 1% swap fee on in-range liquidity.</p>"), true);
   assert.equal(pageSource.includes("positions(uint256 tokenId)"), true);
   assert.equal(html.includes("Immediately after launch, the deployer held 0 SONEVIBE."), false);
   assert.equal(html.includes("deployer balance 0"), false);

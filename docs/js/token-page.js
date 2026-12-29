@@ -2027,13 +2027,15 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
     svg.appendChild(svgNode("text", { x: String(x), y: "316", fill: "#9aabc0", "font-size": xSize, "text-anchor": tick === xMax ? "end" : "middle" }, formatAmount(Math.round(tick), 0)));
   });
   const axisLabel = full
-    ? (mobile ? "Cumulative USDT, incl. fees" : "Cumulative USDT paid since launch, incl. fees")
+    ? "Cumulative USDT, incl. fees"
     : (curveSide === "sell" ? "SONEVIBE sold" : "USDT paid");
-  svg.appendChild(svgNode("text", { x: String((left + right) / 2), y: "352", fill: "#9aabc0", "font-size": mobile ? "18" : "15", "text-anchor": "middle" }, axisLabel));
   svg.appendChild(svgNode("text", { x: "8", y: "18", fill: "#9aabc0", "font-size": mobile ? "18" : "15" }, "USDT per SONEVIBE"));
   if (full) {
-    svg.appendChild(svgNode("text", { x: String(left), y: "336", fill: "#d5deea", "font-size": mobile ? "16" : "13", "text-anchor": "start" }, "Range start"));
-    svg.appendChild(svgNode("text", { x: String(right), y: "336", fill: "#d5deea", "font-size": mobile ? "16" : "13", "text-anchor": "end" }, "Range end"));
+    svg.appendChild(svgNode("text", { x: String(left), y: "338", fill: "#d5deea", "font-size": mobile ? "16" : "13", "text-anchor": "start" }, "Range start"));
+    svg.appendChild(svgNode("text", { x: String(right), y: "338", fill: "#d5deea", "font-size": mobile ? "16" : "13", "text-anchor": "end" }, "Range end"));
+    svg.appendChild(svgNode("text", { x: String((left + right) / 2), y: "382", fill: "#9aabc0", "font-size": mobile ? "18" : "15", "text-anchor": "middle" }, axisLabel));
+  } else {
+    svg.appendChild(svgNode("text", { x: String((left + right) / 2), y: "352", fill: "#9aabc0", "font-size": mobile ? "18" : "15", "text-anchor": "middle" }, axisLabel));
   }
   if (points.length) {
     const d = points.map((point, index) => (index ? "L" : "M") + xOf(full ? Math.max(point.spend, 0) : Math.max(point.spend, xMin)).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ");
@@ -2162,7 +2164,7 @@ function renderCurveLocal() {
       if (amount > outside) hint += " Hypothetical sale: this amount is above the SONEVIBE currently outside the launch pool.";
     }
     setCurveHint(hint);
-    setText("curveStatus", "Block " + curveBlock + ". Price is variable, not guaranteed.");
+    setText("curveStatus", "Block " + curveBlock + ".");
     drawCurve(current, after, amount);
     lastCurve = { amount, received, after, sellBack, block: curveBlock, side: curveSide };
     setShareCardEnabled(true);
@@ -2207,7 +2209,7 @@ async function confirmCurveQuote() {
       return;
     }
     setText("curveReceive", local.side === "sell" ? formatSmall(confirmed, 4) + " USDT" : formatAmount(confirmed, 2) + " SONEVIBE");
-    setText("curveStatus", "Block " + quoteBlock + ". QuoterV2 confirmed. Price is variable, not guaranteed.");
+    setText("curveStatus", "Block " + quoteBlock + ". QuoterV2 confirmed.");
   } catch (error) {
     if (id !== curveQuoteId || lastCurve !== local) return;
     setText("curveStatus", "Local curve result. QuoterV2 confirmation unavailable.");
@@ -2280,12 +2282,12 @@ async function downloadShareCard() {
       const label = formatAmount(Math.round(tick), 0);
       ctx.fillText(label, tick === xMax ? plotRight - ctx.measureText(label).width : x - 8, plotBottom + 24);
     });
-    ctx.fillStyle = "#9aabc0";
-    ctx.font = '500 14px "JetBrains Mono", monospace';
-    ctx.fillText("Cumulative USDT, incl. fees", plotLeft, plotBottom + 68);
     ctx.fillStyle = "#d5deea";
     ctx.font = '500 16px "JetBrains Mono", monospace';
     ctx.fillText("Range start", plotLeft, plotBottom + 46);
+    ctx.fillStyle = "#9aabc0";
+    ctx.font = '500 14px "JetBrains Mono", monospace';
+    ctx.fillText("Cumulative USDT, incl. fees", plotLeft, plotBottom + 78);
     ctx.textAlign = "right";
     ctx.fillText("Range end", plotRight, plotTop - 10);
     ctx.textAlign = "left";
