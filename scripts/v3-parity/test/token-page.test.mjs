@@ -100,14 +100,14 @@ test("live URL helpers use the verified token and pool addresses", () => {
 test("token page copy is English and includes the required disclosures", () => {
   const required = [
     "Live on BNB Chain",
-    "SONEVIBE: built for people and agents",
+    "SONEVIBE: the native token of the agent economy",
     LIVE_TOKEN,
     LIVE_POOL,
     "Only trust the SONEVIBE contract address published on this page and on official SoneVibe channels.",
     "Only trust this address. Ignore look-alike tokens using the SONEVIBE name.",
     "We never ask for your seed phrase or private key.",
     "There is no airdrop, migration, or claim. Ignore DMs offering them or asking for signatures.",
-    "Buy SONEVIBE on SoneVibe DEX V3",
+    "Buy SONEVIBE",
     "Add SONEVIBE to Wallet",
     "SONEVIBE is listed on SoneVibe DEX V3",
     "USDT to SONEVIBE",
@@ -118,12 +118,12 @@ test("token page copy is English and includes the required disclosures", () => {
     "$9.973",
     "LP NFT #19",
     DEAD,
-    "Never withdrawable",
-    "Launch LP position #19",
-    "Nobody can remove the liquidity position, and anyone can buy from or sell into it.",
+    "0% token tax",
+    "Permanent launch LP position",
+    "token-docs.html#launch-liquidity",
     "Outside the pool",
     "No yield for holders",
-    "Immediately after launch, the deployer held 0 SONEVIBE.",
+    "At launch, everyone had access to SONEVIBE on the same terms through the public pool.",
     "variable, not guaranteed",
     "Nothing on this page is financial advice",
     "potential loss of principal",
@@ -145,6 +145,9 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(html.toLowerCase().includes("grok"), false);
   assert.equal(html.toLowerCase().includes("burned"), false);
   assert.equal(html.toLowerCase().includes("locked"), false);
+  assert.equal(html.toLowerCase().includes("never withdrawable"), false);
+  assert.equal(html.toLowerCase().includes("tax-free"), false);
+  assert.equal(html.includes("Immediately after launch, the deployer held 0 SONEVIBE."), false);
   assert.equal(html.includes("deployer balance 0"), false);
   assert.equal(html.includes("sdk.js"), false);
   assert.equal(/\bguaranteed\b/.test(html.replaceAll("variable, not guaranteed", "")), false);
@@ -158,7 +161,8 @@ test("token scripts never use innerHTML, secrets, ellipsis, or forbidden mention
       assert.equal(source.includes("outerHTML"), false, file);
       assert.equal(source.includes("insertAdjacentHTML"), false, file);
     }
-    assert.equal(source.includes("…"), false, file);
+    const withoutDead = source.replaceAll("0x…dEaD", "");
+    assert.equal(withoutDead.includes("…"), false, file);
     assert.equal(source.includes("..."), false, file);
     assert.equal(low.includes("mnemonic"), false, file);
     assert.equal(low.includes("cuba"), false, file);

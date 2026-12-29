@@ -14,7 +14,7 @@
   <meta property="og:description" content="Official SONEVIBE documentation: buy, wallet, and sell steps, contract and pool addresses, verification, and agent API field usage on BNB Chain.">
   <meta property="og:url" content="https://sonevibe.github.io/Lending/token-docs.html">
   <meta property="og:image" content="https://sonevibe.github.io/Lending/icons/og-sonevibe.png">
-  <meta property="og:image:alt" content="SONEVIBE, built for people and agents on BNB Chain">
+  <meta property="og:image:alt" content="SONEVIBE, the native token of the agent economy on BNB Chain, with 100,000,000 fixed supply, a 100% fair launch, and a permanent launch LP position.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@Sonevibe">
   <meta name="twitter:title" content="SONEVIBE Token Docs | SoneVibe on BNB Chain">
@@ -73,7 +73,7 @@
       </div>
 
       <div class="td-layout">
-        <details class="td-toc-wrap glass-panel" open>
+        <details class="td-toc-wrap glass-panel" open id="docsToc">
           <summary>On this page</summary>
           <nav class="td-toc" aria-label="On this page">
             <a href="#buy">How to Buy</a>
@@ -81,6 +81,7 @@
             <a href="#sell">How to Sell</a>
             <a href="#contract">Contract and Pool</a>
             <a href="#tokenomics">Tokenomics</a>
+            <a href="#launch-liquidity">Launch liquidity</a>
             <a href="#verify">Verification</a>
             <a href="#api">Agent API</a>
             <a href="#agent-guide">Integration guide</a>
@@ -88,17 +89,17 @@
         </details>
 
         <div class="td-content">
-          <section class="glass-panel tk-trust" aria-labelledby="scamTitle">
+          <section class="glass-panel tk-trust" id="safety" aria-labelledby="scamTitle">
             <h2 id="scamTitle">Official address and safety</h2>
-            <p>Only trust the full 42-character SONEVIBE contract address on this page, on <a href="token.html">token.html</a>, and in the official SoneVibe channels. Ignore unsolicited messages, fake airdrops, and look-alike tokens. SoneVibe will never ask for a seed phrase or private key.</p>
-            <p class="tk-trust-line">Only trust this address. Ignore look-alike tokens using the SONEVIBE name.</p>
-            <div class="tk-calm">
-              <p>We never ask for your seed phrase or private key.</p>
-              <p>There is no airdrop, migration, or claim. Ignore DMs offering them or asking for signatures.</p>
-            </div>
+            <p class="tk-muted">BNB Chain, chain ID 56. The same address is published on <a href="token.html">token.html</a>.</p>
             <div class="tk-address td-copy-row">
               <code>0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</code>
               <button type="button" class="btn-connected" data-copy-key="tokenAddress" aria-label="Copy SONEVIBE token address">Copy</button>
+            </div>
+            <div class="tk-calm">
+              <p>Only trust this address. Ignore look-alike tokens using the SONEVIBE name.</p>
+              <p>We never ask for your seed phrase or private key.</p>
+              <p>There is no airdrop, migration, or claim. Ignore DMs offering them or asking for signatures.</p>
             </div>
           </section>
 
@@ -106,11 +107,11 @@
             <h2 id="buyTitle">How to Buy SONEVIBE</h2>
             <p class="tk-muted">Swap USDT for SONEVIBE on SoneVibe DEX V3 on BNB Chain (chain ID 56). Confirm the full contract address before you sign.</p>
             <ol class="td-steps">
-              <li>Prepare a self-custody wallet on <strong>BNB Chain</strong> with <strong>USDT on BNB Chain (BEP-20)</strong> and a little <strong>BNB</strong> for network fees. Open a wallet on <strong>BNB Chain (chain ID 56)</strong>. Keep a little BNB for gas.</li>
-              <li>Open <a data-buy-link href="v3.html?tab=swap&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99">SoneVibe DEX V3 Swap with USDT in and SONEVIBE out</a> and tap <strong>Connect Wallet</strong>. On a regular phone browser, choose <strong>Open in app</strong> for MetaMask or Trust Wallet, then connect inside the wallet app. If needed, tap <strong>Switch to BNB Chain</strong>. If the wallet is on another network, switch it to BNB Chain before you continue.</li>
-              <li>Check that <strong>You pay</strong> shows USDT and <strong>You receive</strong> shows SONEVIBE with the full contract address <code>0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</code>. Compare all 42 characters. Do not rely on the name, symbol, or logo.</li>
+              <li>Use a self-custody wallet on <strong>BNB Chain (chain ID 56)</strong> with <strong>USDT on BNB Chain (BEP-20)</strong> and a little <strong>BNB</strong> for network fees.</li>
+              <li>Open <a data-buy-link href="v3.html?tab=swap&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99">SoneVibe DEX V3 Swap with USDT in and SONEVIBE out</a> and tap <strong>Connect Wallet</strong>. On a regular phone browser, choose <strong>Open in app</strong> for MetaMask or Trust Wallet, then connect inside the wallet app. If the wallet is on another network, tap <strong>Switch to BNB Chain</strong>.</li>
+              <li>Check that <strong>You pay</strong> shows USDT and <strong>You receive</strong> shows SONEVIBE with the full contract address <code>0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</code>. Compare all 42 characters.</li>
               <li>Enter the USDT amount. Keep the default <strong>0.5% slippage</strong> and review <strong>Price impact</strong>, <strong>Minimum received</strong>, and the fee.</li>
-              <li>Tap <strong>Approve USDT (exact) &amp; swap</strong>, or <strong>Review swap</strong> if USDT is already approved. Confirm the exact-amount approval in your wallet if prompted, then confirm the swap. Wait for <strong>Confirmed</strong>.</li>
+              <li>Tap <strong>Approve USDT (exact) &amp; swap</strong>, or <strong>Review swap</strong> if USDT is already approved. Confirm the exact-amount approval if prompted, then confirm the swap. Wait for <strong>Confirmed</strong>.</li>
             </ol>
             <div class="tk-actions">
               <a class="btn-primary" data-buy-link href="v3.html?tab=swap&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99">Buy SONEVIBE on SoneVibe DEX V3</a>
@@ -147,7 +148,7 @@
 
           <section class="glass-panel tk-section" id="contract" aria-labelledby="contractTitle">
             <h2 id="contractTitle">Official Contract &amp; Pool (BNB Chain, chainId 56)</h2>
-            <p class="tk-muted">Official contract address on BNB Chain:</p>
+            <p class="tk-muted">Token address, repeated here for the technical reference:</p>
             <div class="tk-address td-copy-row">
               <code>0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</code>
               <button type="button" class="btn-connected" data-copy-key="tokenAddress" aria-label="Copy SONEVIBE token address">Copy</button>
@@ -176,7 +177,7 @@
               <li>Created in block 142061945. Factory <code>0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0</code>. <code>getPool(USDT, SONEVIBE, 10000)</code> returns this pool.</li>
               <li>SwapRouter <code>0xfb1c199B8C6F906F86961E9b6943edE918Bf454c</code>. QuoterV2 <code>0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94</code>. NonfungiblePositionManager <code>0x15E861a0b6f6AD1646a3002cfA924D59b114663C</code>.</li>
               <li>Launch liquidity was single-sided SONEVIBE.</li>
-              <li>LP NFT #19 is held by 0x000000000000000000000000000000000000dEaD. Nobody can remove the liquidity position, and anyone can buy from or sell into it. The USDT available for sells is limited to the USDT in the pool.</li>
+              <li>LP NFT #19 is held by 0x000000000000000000000000000000000000dEaD. The position stays in the pool, and the pool remains open for buys and sells. The USDT available for sells is limited to the USDT in the pool.</li>
               <li>The LP fees this position earns cannot be collected by anyone. Holding SONEVIBE does not earn fees.</li>
               <li>The factory owner can later enable a protocol fee (feeProtocol) on this pool. Check the current value in the pool slot0 on BscScan. Enabling it does not let anyone withdraw the launch liquidity position.</li>
               <li>SONEVIBE pays no yield and no fee share to holders. Any fee figures shown for SoneVibe pools are variable, not guaranteed. Live market price is variable, not guaranteed.</li>
@@ -187,7 +188,7 @@
             <h2 id="tokenomicsTitle">Tokenomics</h2>
             <p class="tk-muted">One hundred million tokens. All of them went to the market. Check every line on-chain. <a href="token.html#tokenomics">Open tokenomics on token.html</a></p>
             <h3 class="tk-h3">Fair launch</h3>
-            <p class="tk-muted">100% fair launch: the full supply went into the pool, which started with 0 USDT. The founder, team, and treasury allocations are 0%, so at launch the founder had to buy from the same pool as everyone else. Immediately after launch, the deployer held 0 SONEVIBE. Team wallets may buy from the same public pool afterward.</p>
+            <p class="tk-muted">100% fair launch: the full supply went into the pool, which started with 0 USDT. At launch, everyone had access on the same terms through the public pool. The founder, team, and treasury allocations were 0%. After launch, team wallets can buy from the same public pool.</p>
             <ul class="td-list">
               <li>Liquidity pool 100%</li>
               <li>Founder 0%</li>
@@ -198,7 +199,7 @@
             <h3 class="tk-h3">Supply</h3>
             <p class="tk-muted">At launch, 99,999,999.999999999999999996 SONEVIBE went into the pool and 4 wei of rounding dust went to 0x000000000000000000000000000000000000dEaD.</p>
             <h3 class="tk-h3">Launch liquidity</h3>
-            <p class="tk-muted">LP NFT #19 is held by 0x000000000000000000000000000000000000dEaD. Nobody can remove the liquidity position, and anyone can buy from or sell into it. Never withdrawable. Launch LP position #19. Ticks -23000 to 69000.</p>
+            <p class="tk-muted">Permanent launch LP position #19. Ticks -23000 to 69000. Technical detail is in the launch liquidity section.</p>
             <h3 class="tk-h3">Price and range</h3>
             <p class="tk-muted">Initialization price: 0.00098817 USDT per SONEVIBE (tick 69200, outside the liquidity range). First executable price: 0.00100813 USDT per SONEVIBE (tick 69000). First executable price at launch: about $0.001008. Launch liquidity range: about $0.001008 to about $9.973. The upper end is a range limit, not a price target. The range is only the range of LP NFT #19, in USDT per SONEVIBE. The live market price is variable, not guaranteed.</p>
             <h3 class="tk-h3">Fees</h3>
@@ -210,12 +211,25 @@
             </ul>
           </section>
 
+          <section class="glass-panel tk-section" id="launch-liquidity" aria-labelledby="launchLiquidityTitle">
+            <h2 id="launchLiquidityTitle">Launch liquidity position #19</h2>
+            <p class="tk-muted">At launch, the SONEVIBE/USDT liquidity was added as position NFT #19 on the SoneVibe V3 NonfungiblePositionManager, 0x15E861a0b6f6AD1646a3002cfA924D59b114663C. The NFT was minted directly to 0x000000000000000000000000000000000000dEaD in transaction 0x42c21478cd403dfae43ee81141a322127a92622fbcd94bf41158a81f6b5fdbff.</p>
+            <p class="tk-muted">The dead address has no known private key, so position #19 stays in place and its liquidity remains in the pool. Swaps against the pool continue as normal, and the token amounts inside the position change as trades happen.</p>
+            <p class="tk-muted">Fees earned by position #19 accrue to that position. Because the position is held by the dead address, those fees stay unclaimed. Liquidity provider fees on SoneVibe V3 are variable, not guaranteed.</p>
+            <p class="tk-muted">This applies to position #19 only. Other liquidity positions added to the same pool later are separate.</p>
+            <ul class="td-list">
+              <li>NPM.ownerOf(19) returns 0x000000000000000000000000000000000000dEaD.</li>
+              <li>NPM.positions(19): token0 USDT, token1 SONEVIBE, fee 10000, tickLower -23000, tickUpper 69000.</li>
+              <li>Launch transaction: <a href="https://bscscan.com/tx/0x42c21478cd403dfae43ee81141a322127a92622fbcd94bf41158a81f6b5fdbff" target="_blank" rel="noopener noreferrer">BscScan</a></li>
+              <li>NFT: <a href="https://bscscan.com/token/0x15E861a0b6f6AD1646a3002cfA924D59b114663C?a=19" target="_blank" rel="noopener noreferrer">BscScan</a></li>
+            </ul>
+          </section>
+
           <section class="glass-panel tk-section" id="verify" aria-labelledby="verifyTitle">
             <h2 id="verifyTitle">Verification &amp; Security</h2>
             <ul class="td-list">
               <li>Sourcify exact match, matchId <code>64189945</code>: <a href="https://sourcify.dev/server/v2/contract/56/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99?fields=metadata" target="_blank" rel="noopener noreferrer">Sourcify metadata</a>. Creation and runtime match. Compiler <code>0.8.28+commit.7893614a</code>, optimizer <code>200</code>, EVM <code>paris</code>. A verified source match is not an audit.</li>
-              <li>BscScan token code page: <a href="https://bscscan.com/address/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99#code" target="_blank" rel="noopener noreferrer">0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</a>. Compiler recorded for this deployment: <code>v0.8.28+commit.7893614a</code>, optimizer <code>200</code>, <code>paris</code>, license GNU GPLv3. Contract name <code>SonevibeToken</code>.</li>
-              <li>BscScan token: <a href="https://bscscan.com/address/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99#code" target="_blank" rel="noopener noreferrer">0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</a></li>
+              <li>BscScan token code: <a href="https://bscscan.com/address/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99#code" target="_blank" rel="noopener noreferrer">0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</a>. Compiler <code>v0.8.28+commit.7893614a</code>, optimizer <code>200</code>, <code>paris</code>, license GNU GPLv3. Contract name <code>SonevibeToken</code>.</li>
               <li>BscScan pool: <a href="https://bscscan.com/address/0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8" target="_blank" rel="noopener noreferrer">0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8</a></li>
               <li>Holders: <a href="https://bscscan.com/token/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99#balances" target="_blank" rel="noopener noreferrer">BscScan holders</a>. This guide does not publish a holder count.</li>
               <li>Live on-chain verification: <a href="token.html">token.html</a> reads name, symbol, decimals, and total supply from BNB Chain.</li>

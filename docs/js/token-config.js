@@ -14,8 +14,6 @@ export const SONEVIBE_TOKEN_CONFIG = {
   quoteSymbol: "USDT",
   quoteAddress: "0x55d398326f99059fF775485246999027B3197955",
   quoteDecimals: 18,
-  routerAddress: "0xfb1c199B8C6F906F86961E9b6943edE918Bf454c",
-  quoterAddress: "0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94",
   quoterV2Address: "0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94",
   swapRouterAddress: "0xfb1c199B8C6F906F86961E9b6943edE918Bf454c",
   factoryAddress: "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",

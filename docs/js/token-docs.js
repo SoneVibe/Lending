@@ -118,6 +118,24 @@ function bindCopy() {
   });
 }
 
+function bindToc() {
+  const links = Array.from(document.querySelectorAll(".td-toc a"));
+  if (!links.length || !("IntersectionObserver" in window)) return;
+  const byId = new Map(links.map((link) => [link.getAttribute("href").slice(1), link]));
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      links.forEach((link) => link.classList.remove("is-active"));
+      const active = byId.get(entry.target.id);
+      if (active) active.classList.add("is-active");
+    });
+  }, { rootMargin: "-20% 0px -70% 0px", threshold: 0.01 });
+  byId.forEach((_link, id) => {
+    const section = document.getElementById(id);
+    if (section) observer.observe(section);
+  });
+}
+
 function bindLinks() {
   if (!isTokenLive(cfg)) return;
   const buy = document.querySelectorAll("[data-buy-link]");
@@ -127,9 +145,12 @@ function bindLinks() {
 }
 
 function start() {
+  const toc = document.querySelector(".td-toc-wrap");
+  if (toc && window.matchMedia("(max-width: 900px)").matches) toc.removeAttribute("open");
   bindSearch();
   bindCopy();
   bindLinks();
+  bindToc();
 }
 
 if (document.readyState === "loading") {

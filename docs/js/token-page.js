@@ -58,6 +58,7 @@ const QUOTE_ROWS = [
   { side: "Sell", tokenIn: "token", amount: "1000", unitIn: "SONEVIBE", unitOut: "USDT" },
   { side: "Sell", tokenIn: "token", amount: "10000", unitIn: "SONEVIBE", unitOut: "USDT" },
 ];
+let quoteSide = "buy";
 
 const $ = (id) => document.getElementById(id);
 
@@ -109,9 +110,14 @@ function formatTokenAmount(raw, decimals) {
   const base = 10n ** BigInt(decimals);
   const whole = raw / base;
   const frac = raw % base;
-  const digits = whole === 0n ? 6 : 2;
-  const fracText = frac.toString().padStart(Number(decimals), "0").slice(0, digits).replace(/0+$/, "");
-  return whole.toLocaleString("en-US") + (fracText ? "." + fracText : "");
+  const fracText = frac.toString().padStart(Number(decimals), "0").slice(0, 2);
+  return whole.toLocaleString("en-US") + "." + fracText;
+}
+
+function formatCount(text) {
+  const n = Number(text);
+  if (!Number.isFinite(n)) return String(text);
+  return n.toLocaleString("en-US");
 }
 
 function formatOwnAmount(amount) {
@@ -250,7 +256,7 @@ function renderChart() {
   const iframe = document.createElement("iframe");
   iframe.src = dexScreenerEmbedUrl(cfg);
   iframe.title = "SONEVIBE / USDT chart on DexScreener";
-  iframe.loading = "lazy";
+  iframe.loading = "eager";
   iframe.referrerPolicy = "no-referrer";
   iframe.setAttribute("sandbox", "allow-scripts allow-same-origin allow-popups");
   iframe.className = "tk-chart-frame";
@@ -425,27 +431,54 @@ function quoteRejected(amountOut, sqrtAfter) {
   return false;
 }
 
+function quoteTable(rows, side) {
+  const wrap = document.createElement("div");
+  wrap.className = side === "Buy" ? "tk-buy-table" : "tk-sell-table";
+  const title = document.createElement("h3");
+  title.className = "tk-h3";
+  title.textContent = side;
+  const table = document.createElement("table");
+  table.className = "tk-quote-table";
+  const head = document.createElement("thead");
+  const hr = document.createElement("tr");
+  ["Amount", "You receive", "Price impact"].forEach((label) => {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.textContent = label;
+    hr.appendChild(th);
+  });
+  head.appendChild(hr);
+  table.appendChild(head);
+  const body = document.createElement("tbody");
+  rows.filter((row) => row.side === side).forEach((row) => {
+    const tr = document.createElement("tr");
+    [row.amountText, row.outText, row.impactText].forEach((value) => {
+      const td = document.createElement("td");
+      td.textContent = value;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  wrap.appendChild(title);
+  wrap.appendChild(table);
+  return wrap;
+}
+
 function renderQuotes(rows) {
   const body = $("quoteBody");
   if (!body) return;
   body.replaceChildren();
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    const card = document.createElement("div");
-    card.className = "tk-quote-card";
-    const title = document.createElement("strong");
-    title.textContent = row.side + " " + row.amount + " " + row.unitIn;
-    const out = document.createElement("span");
-    out.textContent = row.outText;
-    const note = document.createElement("span");
-    note.textContent = row.note;
-    card.appendChild(title);
-    card.appendChild(document.createElement("br"));
-    card.appendChild(out);
-    card.appendChild(document.createElement("br"));
-    card.appendChild(note);
-    body.appendChild(card);
+  body.setAttribute("data-side", quoteSide);
+  if (!rows.length) {
+    const pending = document.createElement("p");
+    pending.className = "tk-pending";
+    pending.textContent = "Quotes unavailable.";
+    body.appendChild(pending);
+    return;
   }
+  body.appendChild(quoteTable(rows, "Buy"));
+  body.appendChild(quoteTable(rows, "Sell"));
 }
 
 function setMarketUnavailable(message) {
@@ -498,28 +531,53 @@ function renderRangeChart(segments, currentPrice, launch) {
   const logMin = Math.log(Math.max(minP, 1e-12));
   const logMax = Math.log(Math.max(maxP, minP * 1.01));
   const width = 640;
-  const height = 220;
-  const pad = 28;
+  const height = 260;
+  const padLeft = 54;
+  const padRight = 16;
+  const padTop = 28;
+  const padBottom = 36;
   const maxL = segments.reduce((max, row) => row.liquidity > max ? row.liquidity : max, 0);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 " + width + " " + height);
   svg.setAttribute("aria-hidden", "true");
   const xOf = (price) => {
     const t = (Math.log(Math.max(price, 1e-12)) - logMin) / (logMax - logMin);
-    return pad + Math.max(0, Math.min(1, t)) * (width - pad * 2);
+    return padLeft + Math.max(0, Math.min(1, t)) * (width - padLeft - padRight);
   };
+  const axis = document.createElementNS("http://www.w3.org/2000/svg", "line");
+  axis.setAttribute("x1", String(padLeft));
+  axis.setAttribute("x2", String(width - padRight));
+  axis.setAttribute("y1", String(height - padBottom));
+  axis.setAttribute("y2", String(height - padBottom));
+  axis.setAttribute("stroke", "rgba(255,255,255,0.25)");
+  svg.appendChild(axis);
+  const ticks = rangeMode === "full"
+    ? [minP, Math.sqrt(minP * maxP), maxP]
+    : [minP, (minP + maxP) / 2, maxP];
+  ticks.forEach((price) => {
+    const x = xOf(price);
+    const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    label.setAttribute("x", String(x));
+    label.setAttribute("y", String(height - 12));
+    label.setAttribute("fill", "#9fb0c7");
+    label.setAttribute("font-size", "11");
+    label.setAttribute("text-anchor", "middle");
+    label.textContent = "$" + price.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+    svg.appendChild(label);
+  });
   for (let i = 0; i < segments.length; i++) {
     const row = segments[i];
     if (row.priceHigh < minP || row.priceLow > maxP) continue;
     const x1 = xOf(Math.max(row.priceLow, minP));
     const x2 = xOf(Math.min(row.priceHigh, maxP));
-    const h = maxL > 0 ? (row.liquidity / maxL) * (height - pad * 2) : 0;
+    const h = maxL > 0 ? (row.liquidity / maxL) * (height - padTop - padBottom) : 0;
     const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     rect.setAttribute("x", String(Math.min(x1, x2)));
-    rect.setAttribute("y", String(height - pad - h));
+    rect.setAttribute("y", String(height - padBottom - h));
     rect.setAttribute("width", String(Math.max(2, Math.abs(x2 - x1))));
     rect.setAttribute("height", String(Math.max(1, h)));
-    rect.setAttribute("fill", row.launch ? "rgba(0,224,255,0.55)" : "rgba(45,108,223,0.7)");
+    const mid = (row.priceLow + row.priceHigh) / 2;
+    rect.setAttribute("fill", mid <= currentPrice ? "rgba(139,124,255,0.75)" : "rgba(95,242,223,0.7)");
     svg.appendChild(rect);
   }
   if (currentPrice > 0) {
@@ -528,10 +586,17 @@ function renderRangeChart(segments, currentPrice, launch) {
     line.setAttribute("x1", String(x));
     line.setAttribute("x2", String(x));
     line.setAttribute("y1", "8");
-    line.setAttribute("y2", String(height - pad));
+    line.setAttribute("y2", String(height - padBottom));
+    const tag = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    tag.setAttribute("x", String(Math.min(width - 90, Math.max(padLeft, x + 6))));
+    tag.setAttribute("y", "16");
+    tag.setAttribute("fill", "#f9e061");
+    tag.setAttribute("font-size", "11");
+    tag.textContent = "$" + currentPrice.toFixed(6);
     line.setAttribute("stroke", "#f9e061");
     line.setAttribute("stroke-width", "2");
     svg.appendChild(line);
+    svg.appendChild(tag);
   }
   host.appendChild(svg);
   if (!table) return;
@@ -540,17 +605,19 @@ function renderRangeChart(segments, currentPrice, launch) {
     const item = document.createElement("div");
     item.className = "tk-range-row";
     const label = row.launch ? "Launch liquidity, NFT #19. " : "";
-    item.textContent = label + "Ticks " + row.tickLower + " to " + row.tickUpper + ". Price " + row.priceLow.toPrecision(6) + " to " + row.priceHigh.toPrecision(6) + " USDT per SONEVIBE. USDT in range: " + row.usdt + ". SONEVIBE in range: " + row.sone + ".";
+    const soneLabel = formatOwnAmount(Number(row.sone)) + " SONEVIBE";
+    item.textContent = label + "$" + row.priceLow.toFixed(6) + " to $" + row.priceHigh.toFixed(6) + ". " + Number(row.usdt).toFixed(2) + " USDT and " + soneLabel + ".";
     table.appendChild(item);
   }
   void launch;
 }
 
 function renderBidSim(currentTick, spacing, currentPrice) {
-  const el = $("bidSim");
-  if (!el) return;
   if (!Number.isFinite(currentTick) || !Number.isFinite(currentPrice) || currentPrice <= 0) {
-    el.textContent = "USDT-only bid simulation unavailable.";
+    setText("bidAmount", "Unavailable");
+    setText("bidRange", "Unavailable");
+    setText("bidFilled", "Unavailable");
+    setText("bidFall", "Unavailable");
     return;
   }
   const tickLower = (Math.floor(currentTick / spacing) + 1) * spacing;
@@ -563,7 +630,10 @@ function renderBidSim(currentTick, spacing, currentPrice) {
   const lowerPrice = priceFromSqrt(getSqrtRatioAtTick(tickUpper));
   const adversePrice = currentPrice * 0.5;
   const adverseValue = soneIfFilled * adversePrice;
-  el.textContent = "Example USDT-only bid of 1,000 USDT in ticks " + tickLower + " to " + tickUpper + ", about " + lowerPrice.toPrecision(6) + " to " + priceFromSqrt(getSqrtRatioAtTick(tickLower)).toPrecision(6) + " USDT per SONEVIBE. If fully filled, the position would hold about " + Math.floor(soneIfFilled).toLocaleString("en-US") + " SONEVIBE and could pay at most 1,000 USDT to sellers. At a price 50% below the current executable price, that SONEVIBE would be valued near " + adverseValue.toFixed(2) + " USDT. This bid starts out of range, can be withdrawn by its owner, and is not permanent exit liquidity.";
+  setText("bidAmount", "1,000.00 USDT");
+  setText("bidRange", "$" + lowerPrice.toFixed(6) + " to $" + priceFromSqrt(getSqrtRatioAtTick(tickLower)).toFixed(6));
+  setText("bidFilled", formatOwnAmount(soneIfFilled) + " SONEVIBE");
+  setText("bidFall", adverseValue.toFixed(2) + " USDT");
 }
 
 async function loadMarketDetail(provider, blockNumber, live) {
@@ -625,7 +695,7 @@ async function loadMarketDetail(provider, blockNumber, live) {
   const currentPrice = priceFromSqrt(sqrt);
   renderRangeChart(segments, currentPrice, true);
   renderBidSim(tick, spacing, currentPrice);
-  setText("rangeStatus", "Range read at block " + blockNumber + ". Current executable price marked in gold.");
+  setText("rangeStatus", "Current executable price marked in gold.");
   void live;
 }
 
@@ -738,7 +808,7 @@ async function readLiveCycle() {
       const priceText = formatPrice(live.sqrtPriceX96, 18, 18, true) + " USDT";
       setText("livePrice", priceText);
       setText("marketPrice", priceText);
-      setText("priceNote", "Variable, not guaranteed. Read at block " + live.block + ".");
+      setText("priceNote", "USDT per SONEVIBE. Live price is variable, not guaranteed.");
     }
 
     const usdtAmount = Number(window.ethers.formatUnits(live.poolUsdt, 18));
@@ -768,12 +838,12 @@ async function readLiveCycle() {
       }
     }
     setText("marketTvl", tvlText === "Unavailable" ? "Unavailable" : tvlText + " · USDT at $1");
-    setText("ownTokenLabel", formatOwnAmount(soneAmount) + " SONEVIBE in pool · our own token, not in TVL");
+    setText("ownTokenLabel", formatOwnAmount(soneAmount) + " SONEVIBE");
 
     const feeNote = "The factory owner can later enable a protocol fee (feeProtocol) on this pool.";
     if (Number.isFinite(live.feeProtocol)) {
-      setText("feeProtocolNote", feeNote + " Current feeProtocol read at block " + live.block + ": " + live.feeProtocol + ".");
-      setText("launchFeeProtocol", feeNote + " Current feeProtocol read at block " + live.block + ": " + live.feeProtocol + ". That does not let anyone withdraw the launch liquidity position.");
+      setText("feeProtocolNote", feeNote + " Current feeProtocol: " + live.feeProtocol + ".");
+      setText("launchFeeProtocol", feeNote + " Current feeProtocol: " + live.feeProtocol + ".");
     }
 
     if (live.supply === expectedSupply() && live.poolSone + live.deadSone <= live.supply) {
@@ -787,7 +857,7 @@ async function readLiveCycle() {
         outBar.style.width = (outShare * 100).toFixed(4) + "%";
         outBar.style.minWidth = outside > 0n ? "4px" : "0";
       }
-      setText("supplyLegend", "In pool: " + formatTokenAmount(live.poolSone, 18) + " SONEVIBE. Outside the pool: " + formatTokenAmount(outside, 18) + " SONEVIBE. Updated at block " + live.block + ".");
+      setText("supplyLegend", "In pool: " + formatOwnAmount(Number(window.ethers.formatUnits(live.poolSone, 18))) + " SONEVIBE. Outside the pool: " + formatOwnAmount(Number(window.ethers.formatUnits(outside, 18))) + " SONEVIBE.");
       setHidden("supplySplit", false);
       setHidden("supplyFallback", true);
     } else {
@@ -801,11 +871,11 @@ async function readLiveCycle() {
       const item = live.quotes[i];
       const spec = item.spec;
       if (item.failed) {
-        rendered.push({ side: spec.side, amount: spec.amount, unitIn: spec.unitIn, outText: "Quote unavailable", note: "Quote read failed." });
+        rendered.push({ side: spec.side, amountText: formatCount(spec.amount) + " " + spec.unitIn, outText: "Quote unavailable", impactText: "Unavailable" });
         continue;
       }
       if (item.overSupply) {
-        rendered.push({ side: spec.side, amount: spec.amount, unitIn: spec.unitIn, outText: "Unavailable", note: "Sell size is above total supply." });
+        rendered.push({ side: spec.side, amountText: formatCount(spec.amount) + " " + spec.unitIn, outText: "Unavailable", impactText: "Above supply" });
         continue;
       }
       if (item.amountOut === 0n) {
@@ -813,8 +883,9 @@ async function readLiveCycle() {
           side: spec.side,
           amount: spec.amount,
           unitIn: spec.unitIn,
-          outText: spec.side === "Sell" ? "This sell has no output." : "No liquidity available for this trade",
-          note: "No liquidity available for this trade",
+          amountText: formatCount(spec.amount) + " " + spec.unitIn,
+          outText: spec.side === "Sell" ? "This sell has no output." : "No liquidity",
+          impactText: "Insufficient liquidity",
         });
         continue;
       }
@@ -827,26 +898,32 @@ async function readLiveCycle() {
           side: spec.side,
           amount: spec.amount,
           unitIn: spec.unitIn,
+          amountText: formatCount(spec.amount) + " " + spec.unitIn,
           outText: "Insufficient liquidity",
-          note: note,
+          impactText: "Partial fill",
         });
         continue;
       }
       const outHuman = formatTokenAmount(item.amountOut, 18) + " " + spec.unitOut;
-      let note = "Includes the 1% pool fee. Gas is not included.";
+      let impact = "Includes the 1% pool fee";
       if (price && price > 0) {
         const amountIn = Number(spec.amount);
         const ideal = spec.side === "Buy" ? amountIn / price : amountIn * price;
         const got = Number(window.ethers.formatUnits(item.amountOut, 18));
         if (ideal > 0 && Number.isFinite(got)) {
           const totalDiff = Math.max(0, 1 - got / ideal);
-          note = "Total difference versus pool price, including the 1% fee: " + (totalDiff * 100).toFixed(2) + "%. Gas is not included.";
+          impact = (totalDiff * 100).toFixed(2) + "%";
         }
       }
-      rendered.push({ side: spec.side, amount: spec.amount, unitIn: spec.unitIn, outText: outHuman, note: note });
+      rendered.push({
+        side: spec.side,
+        amountText: formatCount(spec.amount) + " " + spec.unitIn,
+        outText: outHuman,
+        impactText: impact,
+      });
     }
     renderQuotes(rendered);
-    setText("quoteStatus", "Read-only quotes at block " + live.block + ". Buys and sells are shown together. Less received vs executable price is shown only for full fills.");
+    setText("quoteStatus", "");
     lastLive = live;
     if (detailLoaded) {
       loadMarketDetail(live.provider, live.block, live).catch(() => {
@@ -858,8 +935,8 @@ async function readLiveCycle() {
     markStatus(
       "marketStatus",
       ownerOk
-        ? "Live pool read at block " + live.block + ". LP NFT #19 is held by " + cfg.burnAddress + "."
-        : "LP NFT #19 owner does not match the published dEaD address. Do not treat this pool as the launch position.",
+        ? "Updated at block " + live.block
+        : "Launch LP owner does not match the published dEaD address.",
       ownerOk,
     );
   } catch (error) {
@@ -909,7 +986,8 @@ async function verifyOnChain() {
     const supplyOk = result.totalSupply === expectedSupply();
     const metaOk = result.name === cfg.name && result.symbol === cfg.symbol && result.decimals === cfg.decimals;
     if (supplyOk && metaOk) {
-      markStatus("verifyStatus", "On-chain values match the published SONEVIBE specification: 100,000,000 SONEVIBE.", true);
+      $("verifyCard")?.classList.add("is-ok");
+      markStatus("verifyStatus", "On-chain values match the published SONEVIBE specification.", true);
     } else {
       markStatus("verifyStatus", "On-chain values do not match the published SONEVIBE specification. Do not trade this address.", false);
     }
@@ -935,6 +1013,25 @@ function bind() {
   $("btnShare")?.addEventListener("click", sharePage);
   $("btnShareBottom")?.addEventListener("click", sharePage);
   $("btnRefreshMarket")?.addEventListener("click", () => readLiveCycle());
+  const sticky = $("stickyBuy");
+  const syncSticky = () => {
+    if (!sticky) return;
+    sticky.hidden = window.scrollY < 420;
+  };
+  window.addEventListener("scroll", syncSticky, { passive: true });
+  syncSticky();
+  $("tabBuyQuotes")?.addEventListener("click", () => {
+    quoteSide = "buy";
+    $("quoteBody")?.setAttribute("data-side", "buy");
+    $("tabBuyQuotes")?.setAttribute("aria-selected", "true");
+    $("tabSellQuotes")?.setAttribute("aria-selected", "false");
+  });
+  $("tabSellQuotes")?.addEventListener("click", () => {
+    quoteSide = "sell";
+    $("quoteBody")?.setAttribute("data-side", "sell");
+    $("tabBuyQuotes")?.setAttribute("aria-selected", "false");
+    $("tabSellQuotes")?.setAttribute("aria-selected", "true");
+  });
   $("btnRangeNear")?.addEventListener("click", () => {
     rangeMode = "near";
     $("btnRangeNear")?.setAttribute("aria-pressed", "true");

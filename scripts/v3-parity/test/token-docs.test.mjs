@@ -26,19 +26,22 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
     "We never ask for your seed phrase or private key.",
     "There is no airdrop, migration, or claim.",
     "LP NFT #19 is held by 0x000000000000000000000000000000000000dEaD",
-    "Nobody can remove the liquidity position, and anyone can buy from or sell into it.",
+    "position #19 stays in place and its liquidity remains in the pool",
     "independent-price-v1",
     "tvlMethod",
     "variable, not guaranteed",
     "Nothing on this page is financial advice",
     "id=\"agent-guide\"",
     "id=\"tokenomics\"",
+    "id=\"launch-liquidity\"",
+    "Launch liquidity position #19",
     "docsSearch",
   ];
   for (const text of required) assert.equal(html.includes(text), true, text);
   assert.equal(html.includes("innerHTML"), false);
   assert.equal(html.toLowerCase().includes("burned"), false);
   assert.equal(html.toLowerCase().includes("locked"), false);
+  assert.equal(html.toLowerCase().includes("never withdrawable"), false);
   assert.equal(html.includes("sdk.js"), false);
   assert.equal(html.includes("tk-alert"), true);
   assert.equal(/rgba\(255,\s*85,\s*85/.test(css), false);
