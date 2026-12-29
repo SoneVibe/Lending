@@ -25,7 +25,7 @@ Only trust these addresses. Copy them from https://sonevibe.github.io/Lending/to
 - No owner and no admin role. Nobody can mint, burn other people's tokens, pause, blacklist, freeze, upgrade or change fees. There is no transfer tax.
 - No `permit` function, so no off-chain signature can move your SONEVIBE.
 - The launch liquidity position (SoneVibe V3 LP NFT #19) was sent to `0x000000000000000000000000000000000000dEaD`. It can never be withdrawn or have its fees collected by anyone.
-- After launch the deployer wallet holds 0 SONEVIBE.
+- At launch, the deployer wallet held 0 SONEVIBE.
 
 ### Verify it yourself
 - Source code: Sourcify exact match (creation and runtime), https://sourcify.dev/server/v2/contract/56/0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99?fields=metadata

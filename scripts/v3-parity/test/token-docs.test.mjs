@@ -41,6 +41,17 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
     "SONEVIBE's value is excluded from TVL",
     "id=\"narrative\"",
     "id=\"vision\"",
+    "api/v1/opportunities.json",
+    "abi/erc20.json",
+    "examples/v3-agents.md",
+    "license GNU GPLv3",
+    "BscScan Exact Match",
+    "id=\"liquidity\"",
+    "id=\"evidence\"",
+    "id=\"controls\"",
+    "id=\"starter-block\"",
+    "Quote rejected",
+    "Before your agent signs a swap",
   ];
   for (const text of required) assert.equal(html.includes(text), true, text);
   assert.equal(html.includes("innerHTML"), false);

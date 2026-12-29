@@ -109,17 +109,17 @@ test("token page copy is English and includes the required disclosures", () => {
     "There is no airdrop, migration, or claim. Ignore DMs offering them or asking for signatures.",
     "Buy SONEVIBE",
     "Add SONEVIBE to Wallet",
-    "SONEVIBE is listed on SoneVibe DEX V3",
+    "One market for humans and machines.",
     "USDT to SONEVIBE",
     "100,000,000 SONEVIBE",
     "100% fair-launch to market",
-    "The founder and team received 0% at launch",
-    "A market machines already use",
-    "One market. Four ways in.",
+    "Founder and team allocation at launch: 0%",
+    "Machines are already trading here.",
+    "Your agent. Our liquidity.",
     "The home of liquidity for the machine economy.",
     "0% token tax",
     "SONEVIBE's value is excluded from TVL",
-    "token-docs.html#agent-guide",
+    "token-docs.html#starter-block",
     "v3.html?tab=pools",
     "1% fee tier",
     "$9.973",
@@ -199,6 +199,10 @@ test("token scripts never use innerHTML, secrets, ellipsis, or forbidden mention
   assert.equal(pageSource.includes("token.symbol("), true);
   assert.equal(pageSource.includes("token.decimals("), true);
   assert.equal(pageSource.includes("token.totalSupply("), true);
+  assert.equal(pageSource.includes("eth_chainId"), true);
+  assert.equal(pageSource.includes("Showing last snapshot"), true);
+  assert.equal(pageSource.includes("navigator.share"), false);
+  assert.equal(copyValueForKey(SONEVIBE_TOKEN_CONFIG, "runtimeSha256"), "cb5e7e1cd7d242103a8175ecad4b8e6837bc1a8b18ba465a68caa3bed4954e8d");
   assert.equal(pageSource.includes("eth_getLogs"), false);
   assert.equal(pageSource.includes("poolTvl"), true);
   assert.equal(pageSource.includes("TVL_METHOD"), true);
@@ -238,6 +242,22 @@ test("nav and token list include the live SONEVIBE entry", () => {
   assert.equal(staged.decimals, 18);
   assert.equal(staged.logoURI, "icons/sonevibe.png");
   assert.equal(staged.address, LIVE_TOKEN);
+});
+
+test("every copy control has a handler hook", () => {
+  const tokenButtons = html.match(/<button\b[^>]*>/g) || [];
+  for (const button of tokenButtons) {
+    if (!/copy/i.test(button) && !button.includes("btnShare") && !button.includes("btnCopy")) continue;
+    const handled = button.includes("data-copy-key") || button.includes("data-copy-target") || button.includes("id=\"btnCopy\"") || button.includes("id=\"btnShare\"") || button.includes("id=\"btnShareBottom\"") || button.includes("id=\"btnCopyMeta\"") || button.includes("id=\"btnCopyPrompt\"") || button.includes("id=\"btnCopyBot\"");
+    assert.equal(handled, true, button);
+  }
+  const docsHtml = fs.readFileSync(path.join(docs, "token-docs.html"), "utf8");
+  const docsButtons = docsHtml.match(/<button\b[^>]*>/g) || [];
+  for (const button of docsButtons) {
+    if (!/copy/i.test(button)) continue;
+    assert.equal(button.includes("data-copy-key") || button.includes("data-copy-example"), true, button);
+    assert.equal(button.includes("data-copy-text"), false, button);
+  }
 });
 
 test("official logos and share image exist", () => {

@@ -66,8 +66,11 @@
 .td-search {
   flex: 1;
   min-width: 0;
-  border: 0;
-  background: transparent;
+  width: auto;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none;
+  padding: 8px 0;
   color: #fff;
   font: inherit;
 }
@@ -282,11 +285,24 @@
   .td-toc-wrap summary {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 12px;
     cursor: pointer;
     font-weight: 700;
     color: #fff;
   }
+  .td-toc-wrap summary::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-right: 2px solid #9fb0c7;
+    border-bottom: 2px solid #9fb0c7;
+    transform: rotate(45deg);
+  }
+  .td-toc-wrap[open] summary::after { transform: rotate(-135deg); }
   .td-table th { width: auto; }
   .td-kv { grid-template-columns: minmax(0, 1fr) auto; }
   .td-kv span { grid-column: 1 / -1; }

@@ -23,6 +23,7 @@ export const SONEVIBE_TOKEN_CONFIG = {
   tickSpacing: 200,
   launchNftId: "19",
   runtimeKeccak256: "0xf29597adbd046da03f4db4541ca9d6d0412535f94c397ac95768ee2f26a37c74",
+  runtimeSha256: "cb5e7e1cd7d242103a8175ecad4b8e6837bc1a8b18ba465a68caa3bed4954e8d",
   logoPath: "icons/sonevibe.png",
   logoUrl: "https://sonevibe.github.io/Lending/icons/sonevibe.png",
   explorerBase: "https://bscscan.com",
@@ -152,6 +153,16 @@ export function v3BuyUrl(cfg) {
   return "v3.html?" + params.toString();
 }
 
+export function v3NewPositionUrl(cfg) {
+  if (!isTokenLive(cfg)) return "v3.html?tab=new";
+  const params = new URLSearchParams();
+  params.set("tab", "new");
+  params.set("in", cfg.quoteSymbol || "USDT");
+  params.set("out", cfg.tokenAddress.trim());
+  params.set("fee", String(cfg.fee));
+  return "v3.html?" + params.toString();
+}
+
 export function v3SellUrl(cfg) {
   if (!isTokenLive(cfg)) return "v3.html?tab=swap";
   const params = new URLSearchParams();
@@ -204,6 +215,7 @@ export function copyValueForKey(cfg, key) {
   if (key === "chainId") return String(cfg.chainId);
   if (key === "fee") return String(cfg.fee);
   if (key === "runtimeKeccak256") return String(cfg.runtimeKeccak256 || "");
+  if (key === "runtimeSha256") return String(cfg.runtimeSha256 || "");
   if (key === "pageUrl") return String(cfg.pageUrl || "");
   const feed = SONEVIBE_AGENT_FEEDS.find((item) => item.id === key);
   if (feed) return feed.url;

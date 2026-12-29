@@ -5,6 +5,7 @@ import {
   isTokenLive,
   v3BuyUrl,
   v3SellUrl,
+  v3NewPositionUrl,
   bscScanTokenUrl,
   dexScreenerPoolUrl,
   dexScreenerEmbedUrl,
@@ -50,6 +51,8 @@ const BSC_RPC_URLS = [
 const STATS_URL = "data/v3-stats.json";
 const FACTORY = "0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0";
 const READ_MS = 45000;
+const RPC_TIMEOUT_MS = 8000;
+const STATS_TIMEOUT_MS = 8000;
 const QUOTE_ROWS = [
   { side: "Buy", tokenIn: "quote", amount: "1", unitIn: "USDT", unitOut: "SONEVIBE" },
   { side: "Buy", tokenIn: "quote", amount: "10", unitIn: "USDT", unitOut: "SONEVIBE" },
@@ -63,11 +66,21 @@ let quoteSide = "buy";
 const $ = (id) => document.getElementById(id);
 
 let cycleId = 0;
+let rangeRequestId = 0;
 let timer = 0;
+let cycleBusy = false;
+let cycleQueued = false;
 let poolTokensChecked = false;
 let detailLoaded = false;
 let rangeMode = "near";
 let lastLive = null;
+let preferredRpc = 0;
+let cachedSupply = null;
+let cachedOwner = null;
+let cachedOwnerFailed = false;
+let verifiedOnce = false;
+let buysBlocked = false;
+let detailPending = 0;
 
 function setText(id, value) {
   const el = $(id);
@@ -197,29 +210,26 @@ async function copyAddress() {
 async function sharePage() {
   const url = cfg.pageUrl;
   try {
-    if (navigator.share) {
-      await navigator.share({
-        title: "SONEVIBE",
-        text: "SONEVIBE is the native token of the agent economy on BNB Chain, built for AI agents, bots, and humans. 100% fair launch, 100,000,000 fixed supply, and a permanent launch LP position.",
-        url: url,
-      });
-      setText("shareStatus", "Share sheet opened.");
-      setText("shareStatusClose", "Share sheet opened.");
-      return;
-    }
     await writeClipboard(url);
     setText("shareStatus", "Page link copied");
     setText("shareStatusClose", "Page link copied");
   } catch (error) {
-    try {
-      await writeClipboard(url);
-      setText("shareStatus", "Page link copied");
-      setText("shareStatusClose", "Page link copied");
-    } catch (copyError) {
-      setText("shareStatus", "Copy failed. Select the page URL and copy it manually.");
-      setText("shareStatusClose", "Copy failed. Select the page URL and copy it manually.");
-    }
+    setText("shareStatus", "Copy failed. Select the page URL and copy it manually.");
+    setText("shareStatusClose", "Copy failed. Select the page URL and copy it manually.");
   }
+}
+
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const timerId = window.setTimeout(() => reject(new Error(label || "Timed out")), ms);
+    promise.then((value) => {
+      window.clearTimeout(timerId);
+      resolve(value);
+    }, (error) => {
+      window.clearTimeout(timerId);
+      reject(error);
+    });
+  });
 }
 
 async function addToWallet() {
@@ -303,16 +313,27 @@ function renderChart() {
   links.hidden = links.childNodes.length === 0;
 }
 
-function setActionState(live) {
-  const buyIds = ["buyLive", "buyLiveSecondary", "buyLiveSticky", "agentsBuy"];
-  for (let i = 0; i < buyIds.length; i++) {
-    const buyLive = $(buyIds[i]);
-    if (!buyLive) continue;
-    if (buyLive.tagName === "A") {
-      buyLive.hidden = !live;
-      if (live) buyLive.href = v3BuyUrl(cfg);
+function setBuyLinksEnabled(enabled) {
+  const links = document.querySelectorAll("[data-buy-link]");
+  for (let i = 0; i < links.length; i++) {
+    const link = links[i];
+    if (enabled) {
+      link.hidden = false;
+      link.removeAttribute("aria-disabled");
+      link.href = v3BuyUrl(cfg);
+    } else {
+      link.hidden = true;
+      link.setAttribute("aria-disabled", "true");
     }
   }
+  const pending = $("buyPending");
+  if (pending) pending.hidden = enabled || buysBlocked;
+}
+
+function setActionState(live) {
+  setBuyLinksEnabled(live && !buysBlocked);
+  const newLinks = document.querySelectorAll("[data-new-link]");
+  for (let i = 0; i < newLinks.length; i++) newLinks[i].href = v3NewPositionUrl(cfg);
   const buyPending = $("buyPending");
   const scanLive = $("scanLive");
   const scanPending = $("scanPending");
@@ -320,7 +341,7 @@ function setActionState(live) {
   const walletBtn = $("btnWallet");
   const sellLink = $("sellLink");
 
-  if (buyPending) buyPending.hidden = live;
+  if (buyPending) buyPending.hidden = live || buysBlocked;
   if (scanLive) {
     scanLive.hidden = !live;
     if (live) {
@@ -406,25 +427,52 @@ function markStatus(id, text, ok) {
   el.classList.toggle("is-bad", ok === false);
 }
 
+function makeProvider(url) {
+  const request = new window.ethers.FetchRequest(url);
+  request.timeout = 4000;
+  return new window.ethers.JsonRpcProvider(request, 56, { staticNetwork: true });
+}
+
+function rpcOrder() {
+  const order = [];
+  for (let i = 0; i < BSC_RPC_URLS.length; i++) order.push((preferredRpc + i) % BSC_RPC_URLS.length);
+  return order;
+}
+
+function releaseProvider(provider) {
+  if (!provider || typeof provider.destroy !== "function") return;
+  try { provider.destroy(); } catch (error) { void error; }
+}
+
 async function withRpc(run) {
   if (!window.ethers) throw new Error("ethers unavailable");
   let lastError = null;
-  for (let i = 0; i < BSC_RPC_URLS.length; i++) {
+  const order = rpcOrder();
+  for (let i = 0; i < order.length; i++) {
+    const index = order[i];
+    let provider = null;
     try {
-      const provider = new window.ethers.JsonRpcProvider(BSC_RPC_URLS[i], 56, { staticNetwork: true });
-      const network = await provider.getNetwork();
-      if (Number(network.chainId) !== 56) throw new Error("Wrong chain");
-      return await run(provider);
+      provider = makeProvider(BSC_RPC_URLS[index]);
+      const chainHex = await withTimeout(provider.send("eth_chainId", []), RPC_TIMEOUT_MS, "RPC timeout");
+      if (String(chainHex).toLowerCase() !== "0x38" && BigInt(chainHex) !== 56n) throw new Error("Wrong chain");
+      const result = await withTimeout(run(provider), RPC_TIMEOUT_MS, "RPC timeout");
+      preferredRpc = index;
+      return result;
     } catch (error) {
       lastError = error;
+      releaseProvider(provider);
     }
   }
   throw lastError || new Error("RPC read failed");
 }
 
 async function readStats() {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timerId = window.setTimeout(() => {
+    if (controller) controller.abort();
+  }, STATS_TIMEOUT_MS);
   try {
-    const res = await fetch(STATS_URL, { cache: "no-cache" });
+    const res = await fetch(STATS_URL, { cache: "no-cache", signal: controller ? controller.signal : undefined });
     if (!res.ok) return null;
     const json = await res.json();
     if (!json || json.schemaVersion !== 1 || Number(json.chainId) !== 56) return null;
@@ -433,6 +481,8 @@ async function readStats() {
     return json;
   } catch (error) {
     return null;
+  } finally {
+    window.clearTimeout(timerId);
   }
 }
 
@@ -511,16 +561,41 @@ function renderQuotes(rows) {
   body.appendChild(quoteTable(rows, "Sell"));
 }
 
-function setMarketUnavailable(message) {
-  setText("livePrice", "Unavailable");
-  setText("marketPrice", "Unavailable");
+function clearMarketDetail() {
+  const chart = $("rangeChart");
+  const table = $("rangeTable");
+  if (chart) {
+    chart.replaceChildren();
+    const empty = document.createElement("p");
+    empty.className = "tk-pending";
+    empty.textContent = "Range data unavailable.";
+    chart.appendChild(empty);
+  }
+  if (table) table.replaceChildren();
+  setText("rangeStatus", "Range data unavailable.");
+  setText("feeProtocolNote", "Protocol fee: unavailable.");
+  setText("launchFeeProtocol", "Protocol fee: unavailable.");
+  setText("bidAmount", "Unavailable");
+  setText("bidRange", "Unavailable");
+  setText("bidFilled", "Unavailable");
+  setText("bidFall", "Unavailable");
+}
+
+function setMarketUnavailable(message, keepPrice) {
+  if (!keepPrice) {
+    setText("livePrice", "Unavailable");
+    setText("marketPrice", "Unavailable");
+  }
   setText("marketTvl", "Unavailable");
+  setText("marketTvlNote", "USDT in pool");
   setText("marketUsdt", "USDT balance unavailable");
   setText("marketSellCap", "Unavailable");
   setText("ownTokenLabel", "Unavailable");
   setText("sellUsdtLive", "USDT in pool: unavailable.");
+  setText("heroQuote", "Quote unavailable");
   setHidden("supplySplit", true);
   setHidden("supplyFallback", false);
+  clearMarketDetail();
   markStatus("marketStatus", message, false);
 }
 
@@ -566,11 +641,11 @@ function renderRangeChart(segments, currentPrice, launch) {
   const logMin = Math.log(Math.max(minP, 1e-12));
   const logMax = Math.log(Math.max(maxP, minP * 1.01));
   const width = 640;
-  const height = 210;
-  const padLeft = 18;
-  const padRight = 18;
-  const padTop = 26;
-  const padBottom = 34;
+  const height = 148;
+  const padLeft = 8;
+  const padRight = 8;
+  const padTop = 18;
+  const padBottom = 22;
   const maxL = segments.reduce((max, row) => row.liquidity > max ? row.liquidity : max, 0);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 " + width + " " + height);
@@ -619,9 +694,9 @@ function renderRangeChart(segments, currentPrice, launch) {
     const x = xOf(price);
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
     label.setAttribute("x", String(x));
-    label.setAttribute("y", String(height - 10));
+    label.setAttribute("y", String(height - 6));
     label.setAttribute("fill", "#c5d0de");
-    label.setAttribute("font-size", "22");
+    label.setAttribute("font-size", "11");
     label.setAttribute("text-anchor", index === 0 ? "start" : index === ticks.length - 1 ? "end" : "middle");
     label.textContent = "$" + (price >= 1 ? price.toFixed(2) : price.toFixed(price >= 0.01 ? 3 : 6));
     svg.appendChild(label);
@@ -657,9 +732,9 @@ function renderRangeChart(segments, currentPrice, launch) {
     line.setAttribute("y2", String(height - padBottom));
     const tag = document.createElementNS("http://www.w3.org/2000/svg", "text");
     tag.setAttribute("x", String(Math.min(width - 90, Math.max(padLeft, x + 6))));
-    tag.setAttribute("y", "16");
+    tag.setAttribute("y", "12");
     tag.setAttribute("fill", "#f9e061");
-    tag.setAttribute("font-size", "15");
+    tag.setAttribute("font-size", "11");
     tag.textContent = "$" + currentPrice.toFixed(6);
     line.setAttribute("stroke", "#f9e061");
     line.setAttribute("stroke-width", "2");
@@ -705,16 +780,17 @@ function renderBidSim(currentTick, spacing, currentPrice) {
 }
 
 async function loadMarketDetail(provider, blockNumber, live) {
+  const requestId = ++rangeRequestId;
   const pool = new window.ethers.Contract(checksumAddress(cfg.poolAddress), POOL_ABI, provider);
   const tag = { blockTag: blockNumber };
-  const spacing = Number(await pool.tickSpacing(tag));
-  const slot0 = await pool.slot0(tag);
-  const tick = Number(slot0.tick != null ? slot0.tick : slot0[1]);
-  const sqrt = BigInt(slot0.sqrtPriceX96 != null ? slot0.sqrtPriceX96 : slot0[0]);
+  const spacing = Number(cfg.tickSpacing);
+  const tick = Number(live && live.tick);
+  const sqrt = live && live.sqrtPriceX96 ? live.sqrtPriceX96 : 0n;
   const words = rangeMode === "full" ? [-2, -1, 0, 1, 2] : [-1, 0, 1];
+  const bitmaps = await Promise.all(words.map((word) => pool.tickBitmap(word, tag)));
   const initialized = [];
   for (let i = 0; i < words.length; i++) {
-    const bitmap = BigInt(await pool.tickBitmap(words[i], tag));
+    const bitmap = BigInt(bitmaps[i]);
     for (let bit = 0; bit < 256; bit++) {
       if (((bitmap >> BigInt(bit)) & 1n) === 1n) {
         const compressed = words[i] * 256 + bit;
@@ -723,11 +799,12 @@ async function loadMarketDetail(provider, blockNumber, live) {
     }
   }
   initialized.sort((a, b) => a - b);
+  const tickRows = await Promise.all(initialized.map((tickIndex) => pool.ticks(tickIndex, tag)));
     const segments = [];
   let active = 0n;
   const q96 = 2 ** 96;
   for (let i = 0; i < initialized.length; i++) {
-    const info = await pool.ticks(initialized[i], tag);
+    const info = tickRows[i];
     const net = BigInt(info.liquidityNet != null ? info.liquidityNet : info[1]);
     active += net;
     if (i === initialized.length - 1) continue;
@@ -760,19 +837,124 @@ async function loadMarketDetail(provider, blockNumber, live) {
       launch: lower === -23000 && upper === 69000,
     });
   }
+  if (requestId !== rangeRequestId) return;
   const currentPrice = priceFromSqrt(sqrt);
   renderRangeChart(segments, currentPrice, true);
   renderBidSim(tick, spacing, currentPrice);
   setText("rangeStatus", "Current executable price marked in gold.");
-  void live;
+  if (verifiedOnce && lastLive && lastLive.provider === provider) releaseProvider(provider);
+}
+
+function requestMarketDetail(provider, blockNumber, live) {
+  const requestId = rangeRequestId + 1;
+  loadMarketDetail(provider, blockNumber, live).catch(() => {
+    if (requestId !== rangeRequestId) return;
+    setText("rangeStatus", "Range data unavailable.");
+  });
 }
 
 async function readLiveCycle() {
   if (!isTokenLive(cfg) || document.hidden) return;
+  if (cycleBusy) {
+    cycleQueued = true;
+    return;
+  }
+  cycleBusy = true;
+  try {
+    await runLiveCycle();
+  } finally {
+    cycleBusy = false;
+    if (cycleQueued) {
+      cycleQueued = false;
+      readLiveCycle();
+    }
+  }
+}
+
+async function quoteOne(quoter, spec, supply, tag) {
+  const tokenIn = spec.tokenIn === "quote" ? cfg.quoteAddress : cfg.tokenAddress;
+  const tokenOut = spec.tokenIn === "quote" ? cfg.tokenAddress : cfg.quoteAddress;
+  const amountIn = window.ethers.parseUnits(spec.amount, 18);
+  if (amountIn > supply && spec.side === "Sell") {
+    return { spec: spec, amountOut: 0n, sqrtAfter: 0n, filledIn: 0n, failed: false, overSupply: true };
+  }
+  const result = await quoter.quoteExactInputSingle.staticCall(
+    [tokenIn, tokenOut, amountIn, cfg.fee, 0],
+    tag,
+  );
+  const amountOut = BigInt(result.amountOut != null ? result.amountOut : result[0]);
+  const sqrtAfter = BigInt(result.sqrtPriceX96After != null ? result.sqrtPriceX96After : result[1]);
+  let filledIn = amountIn;
+  if (quoteRejected(amountOut, sqrtAfter) && amountOut > 0n) {
+    try {
+      const exact = await quoter.quoteExactOutputSingle.staticCall(
+        [tokenIn, tokenOut, amountOut, cfg.fee, 0],
+        tag,
+      );
+      filledIn = BigInt(exact.amountIn != null ? exact.amountIn : exact[0]);
+    } catch (exactError) {
+      filledIn = 0n;
+    }
+  }
+  return { spec: spec, amountOut: amountOut, sqrtAfter: sqrtAfter, filledIn: filledIn, failed: false, overSupply: false };
+}
+
+async function retryQuoteOnNextRpc(spec, supply, blockNumber) {
+  const next = (preferredRpc + 1) % BSC_RPC_URLS.length;
+  let provider = null;
+  try {
+    provider = makeProvider(BSC_RPC_URLS[next]);
+    const chainHex = await withTimeout(provider.send("eth_chainId", []), RPC_TIMEOUT_MS, "RPC timeout");
+    if (BigInt(chainHex) !== 56n) throw new Error("Wrong chain");
+    const quoter = new window.ethers.Contract(checksumAddress(cfg.quoterV2Address), QUOTER_ABI, provider);
+    return await quoteOne(quoter, spec, supply, { blockTag: blockNumber });
+  } catch (error) {
+    return { spec: spec, amountOut: 0n, sqrtAfter: 0n, filledIn: 0n, failed: true, overSupply: false };
+  } finally {
+    releaseProvider(provider);
+  }
+}
+
+function paintCore(live) {
+  if (live.sqrtPriceX96 === 0n) {
+    setText("livePrice", "Unavailable");
+    setText("marketPrice", "Unavailable");
+  } else {
+    const priceText = formatPrice(live.sqrtPriceX96, 18, 18, true) + " USDT";
+    setText("livePrice", priceText);
+    setText("marketPrice", priceText);
+    setText("stickyPrice", priceText);
+    setText("priceNote", "USDT per SONEVIBE. Live price is variable, not guaranteed.");
+  }
+  const usdtAmount = Number(window.ethers.formatUnits(live.poolUsdt, 18));
+  const soneAmount = Number(window.ethers.formatUnits(live.poolSone, 18));
+  let tvlText = "Unavailable";
+  if (Number.isFinite(usdtAmount) && Number.isFinite(soneAmount)) {
+    const valued = poolTvl({
+      chainId: 56,
+      token0: cfg.quoteAddress,
+      token1: cfg.tokenAddress,
+      amount0: usdtAmount,
+      amount1: soneAmount,
+      price0: 1,
+      price1: null,
+      source0: "anchor",
+      source1: null,
+      poolAddress: cfg.poolAddress,
+    });
+    if (valued && typeof valued.usd === "number" && Number.isFinite(valued.usd)) {
+      tvlText = "$" + valued.usd.toLocaleString("en-US", { maximumFractionDigits: 2 });
+    }
+  }
+  setText("marketTvl", tvlText);
+  setText("marketTvlNote", "USDT in pool, incl. unclaimed fees");
+  setText("marketUsdt", "USDT in pool, incl. unclaimed fees");
+  setText("sellUsdtLive", "USDT in pool: " + formatTokenAmount(live.poolUsdt, 18) + " USDT.");
+  setText("ownTokenLabel", formatOwnAmount(soneAmount) + " SONEVIBE in pool · our own token, not in TVL");
+}
+
+async function runLiveCycle() {
   const id = ++cycleId;
-  const snapshot = await readStats();
-  const statsPool = findStatsPool(snapshot);
-  const fresh = statsFresh(snapshot, Date.now());
 
   try {
     const live = await withRpc(async (provider) => {
@@ -786,74 +968,43 @@ async function readLiveCycle() {
       const npm = new window.ethers.Contract(checksumAddress(cfg.positionManagerAddress), NPM_ABI, provider);
 
       if (!poolTokensChecked) {
-        const token0 = await pool.token0(tag);
-        const token1 = await pool.token1(tag);
-        const fee = await pool.fee(tag);
-        if (String(token0).toLowerCase() !== cfg.quoteAddress.toLowerCase()) throw new Error("Unexpected token0");
-        if (String(token1).toLowerCase() !== cfg.tokenAddress.toLowerCase()) throw new Error("Unexpected token1");
-        if (Number(fee) !== Number(cfg.fee)) throw new Error("Unexpected fee");
+        const poolMeta = await Promise.all([pool.token0(tag), pool.token1(tag), pool.fee(tag)]);
+        if (String(poolMeta[0]).toLowerCase() !== cfg.quoteAddress.toLowerCase()) throw new Error("Unexpected token0");
+        if (String(poolMeta[1]).toLowerCase() !== cfg.tokenAddress.toLowerCase()) throw new Error("Unexpected token1");
+        if (Number(poolMeta[2]) !== Number(cfg.fee)) throw new Error("Unexpected fee");
         poolTokensChecked = true;
       }
 
-      const slot0 = await pool.slot0(tag);
-      const supply = await token.totalSupply(tag);
-      const poolSone = await token.balanceOf(cfg.poolAddress, tag);
-      const deadSone = await token.balanceOf(cfg.burnAddress, tag);
-      const poolUsdt = await quote.balanceOf(cfg.poolAddress, tag);
-      const owner = await npm.ownerOf(cfg.launchNftId, tag);
+      const balanceReads = [
+        pool.slot0(tag),
+        token.balanceOf(cfg.poolAddress, tag),
+        token.balanceOf(cfg.burnAddress, tag),
+        quote.balanceOf(cfg.poolAddress, tag),
+      ];
+      if (cachedSupply == null) balanceReads.push(token.totalSupply(tag));
+      const reads = await Promise.all(balanceReads);
+      const slot0 = reads[0];
+      const poolSone = reads[1];
+      const deadSone = reads[2];
+      const poolUsdt = reads[3];
+      const supply = cachedSupply == null ? reads[4] : cachedSupply;
+      if (cachedSupply == null) cachedSupply = supply;
 
-      const quotes = [];
-      for (let i = 0; i < QUOTE_ROWS.length; i++) {
-        const spec = QUOTE_ROWS[i];
-        const tokenIn = spec.tokenIn === "quote" ? cfg.quoteAddress : cfg.tokenAddress;
-        const tokenOut = spec.tokenIn === "quote" ? cfg.tokenAddress : cfg.quoteAddress;
+      let owner = cachedOwner;
+      if (!owner) {
         try {
-          const amountIn = window.ethers.parseUnits(spec.amount, 18);
-          if (amountIn > supply && spec.side === "Sell") {
-            quotes.push({ spec: spec, amountOut: 0n, sqrtAfter: 0n, filledIn: 0n, failed: false, overSupply: true });
-            continue;
-          }
-          const result = await quoter.quoteExactInputSingle.staticCall(
-            [tokenIn, tokenOut, amountIn, cfg.fee, 0],
-            tag,
-          );
-          const amountOut = BigInt(result.amountOut != null ? result.amountOut : result[0]);
-          const sqrtAfter = BigInt(result.sqrtPriceX96After != null ? result.sqrtPriceX96After : result[1]);
-          let filledIn = amountIn;
-          if (quoteRejected(amountOut, sqrtAfter) && amountOut > 0n) {
-            try {
-              const exact = await quoter.quoteExactOutputSingle.staticCall(
-                [tokenIn, tokenOut, amountOut, cfg.fee, 0],
-                tag,
-              );
-              filledIn = BigInt(exact.amountIn != null ? exact.amountIn : exact[0]);
-            } catch (exactError) {
-              filledIn = 0n;
-            }
-          }
-          quotes.push({ spec: spec, amountOut: amountOut, sqrtAfter: sqrtAfter, filledIn: filledIn, failed: false, overSupply: false });
-        } catch (error) {
-          quotes.push({ spec: spec, amountOut: 0n, sqrtAfter: 0n, filledIn: 0n, failed: true, overSupply: false });
+          owner = await npm.ownerOf(cfg.launchNftId, tag);
+          cachedOwner = owner;
+          cachedOwnerFailed = false;
+        } catch (ownerError) {
+          owner = "";
+          cachedOwnerFailed = true;
         }
       }
 
-      let sellCap = null;
-      try {
-        const probe = window.ethers.parseUnits("100000", 18);
-        const capQuote = await quoter.quoteExactInputSingle.staticCall(
-          [cfg.tokenAddress, cfg.quoteAddress, probe, cfg.fee, 0],
-          tag,
-        );
-        const capOut = BigInt(capQuote.amountOut != null ? capQuote.amountOut : capQuote[0]);
-        const capSqrt = BigInt(capQuote.sqrtPriceX96After != null ? capQuote.sqrtPriceX96After : capQuote[1]);
-        if (capOut > 0n) sellCap = capOut;
-        void capSqrt;
-      } catch (capError) {
-        sellCap = null;
-      }
-
-      return {
+      const core = {
         block: block.number,
+        tick: Number(slot0.tick != null ? slot0.tick : slot0[1]),
         sqrtPriceX96: BigInt(slot0.sqrtPriceX96 != null ? slot0.sqrtPriceX96 : slot0[0]),
         feeProtocol: Number(slot0.feeProtocol != null ? slot0.feeProtocol : slot0[5]),
         supply: supply,
@@ -861,53 +1012,48 @@ async function readLiveCycle() {
         deadSone: deadSone,
         poolUsdt: poolUsdt,
         owner: owner,
-        quotes: quotes,
-        sellCap: sellCap,
         provider: provider,
       };
+      if (id === cycleId) paintCore(core);
+
+      const settled = await Promise.allSettled(QUOTE_ROWS.map((spec) => quoteOne(quoter, spec, supply, tag)));
+      const quotes = [];
+      for (let i = 0; i < QUOTE_ROWS.length; i++) {
+        if (settled[i].status === "fulfilled") quotes.push(settled[i].value);
+        else quotes.push(await retryQuoteOnNextRpc(QUOTE_ROWS[i], supply, block.number));
+      }
+
+      let sellCap = null;
+      let sellCapReachedLimit = false;
+      let sellCapRead = false;
+      try {
+        const capQuote = await quoter.quoteExactInputSingle.staticCall(
+          [cfg.tokenAddress, cfg.quoteAddress, supply, cfg.fee, 0],
+          tag,
+        );
+        const capOut = BigInt(capQuote.amountOut != null ? capQuote.amountOut : capQuote[0]);
+        const capSqrt = BigInt(capQuote.sqrtPriceX96After != null ? capQuote.sqrtPriceX96After : capQuote[1]);
+        sellCap = capOut;
+        sellCapReachedLimit = capSqrt >= MAX_SQRT_RATIO - 1n;
+        sellCapRead = true;
+      } catch (capError) {
+        sellCap = null;
+      }
+
+      core.quotes = quotes;
+      core.sellCap = sellCap;
+      core.sellCapReachedLimit = sellCapReachedLimit;
+      core.sellCapRead = sellCapRead;
+      return core;
     });
 
     if (id !== cycleId) return;
 
-    if (live.sqrtPriceX96 === 0n) {
-      setText("livePrice", "Unavailable");
-      setText("marketPrice", "Unavailable");
-    } else {
-      const priceText = formatPrice(live.sqrtPriceX96, 18, 18, true) + " USDT";
-      setText("livePrice", priceText);
-      setText("marketPrice", priceText);
-      setText("priceNote", "USDT per SONEVIBE. Live price is variable, not guaranteed.");
-    }
-
-    const usdtAmount = Number(window.ethers.formatUnits(live.poolUsdt, 18));
-    const soneAmount = Number(window.ethers.formatUnits(live.poolSone, 18));
-    setText("marketUsdt", formatTokenAmount(live.poolUsdt, 18) + " USDT in the pool, including unclaimed fees");
-    setText("sellUsdtLive", "USDT in pool: " + formatTokenAmount(live.poolUsdt, 18) + " USDT.");
-    setText("marketSellCap", live.sellCap == null ? "Unavailable" : formatSellUsdt(live.sellCap) + " USDT");
-
-    let tvlText = "Unavailable";
-    if (fresh && statsPool && statsPool.tvlMethod === TVL_METHOD && typeof statsPool.tvlUsd === "number" && Number.isFinite(statsPool.tvlUsd) && statsPool.tvlUsd >= 0) {
-      tvlText = "$" + statsPool.tvlUsd.toLocaleString("en-US", { maximumFractionDigits: 2 });
-    } else if (Number.isFinite(usdtAmount) && Number.isFinite(soneAmount)) {
-      const valued = poolTvl({
-        chainId: 56,
-        token0: cfg.quoteAddress,
-        token1: cfg.tokenAddress,
-        amount0: usdtAmount,
-        amount1: soneAmount,
-        price0: 1,
-        price1: null,
-        source0: "anchor",
-        source1: null,
-        poolAddress: cfg.poolAddress,
-      });
-      if (valued && typeof valued.usd === "number" && Number.isFinite(valued.usd)) {
-        tvlText = "$" + valued.usd.toLocaleString("en-US", { maximumFractionDigits: 2 });
-      }
-    }
-    setText("marketTvl", tvlText);
-    setText("marketUsdt", "USDT in pool");
-    setText("ownTokenLabel", formatOwnAmount(soneAmount) + " SONEVIBE in pool · our own token, not in TVL");
+    paintCore(live);
+    if (!live.sellCapRead) setText("marketSellCap", "Unavailable");
+    else if (live.sellCap === 0n) setText("marketSellCap", "0 USDT");
+    else if (live.sellCapReachedLimit) setText("marketSellCap", formatSellUsdt(live.sellCap) + " USDT");
+    else setText("marketSellCap", "At least " + formatSellUsdt(live.sellCap) + " USDT");
 
     if (Number.isFinite(live.feeProtocol)) {
       const feeText = live.feeProtocol === 0 ? "Protocol fee: 0%." : "Protocol fee: on.";
@@ -968,7 +1114,8 @@ async function readLiveCycle() {
         rendered.push({
           side: spec.side,
           amountText: formatCount(spec.amount) + " " + spec.unitIn,
-          spanText: spanText,
+          outText: "Insufficient liquidity",
+          impactText: spanText,
         });
         continue;
       }
@@ -992,35 +1139,65 @@ async function readLiveCycle() {
     }
     renderQuotes(rendered);
     setText("quoteStatus", "");
-    lastLive = live;
-    if (detailLoaded) {
-      loadMarketDetail(live.provider, live.block, live).catch(() => {
-        setText("rangeStatus", "Range data unavailable.");
-      });
+    const heroBuy = live.quotes.find((item) => item.spec.side === "Buy" && item.spec.amount === "1");
+    if (heroBuy && !heroBuy.failed && heroBuy.amountOut > 0n && !quoteRejected(heroBuy.amountOut, heroBuy.sqrtAfter)) {
+      setText("heroQuote", formatBuySone(heroBuy.amountOut) + " SONEVIBE");
+    } else if (heroBuy && !heroBuy.failed) {
+      setText("heroQuote", "Insufficient liquidity");
+    } else {
+      setText("heroQuote", "Quote unavailable");
     }
+    lastLive = live;
+    if (detailLoaded) requestMarketDetail(live.provider, live.block, live);
 
-    const ownerOk = String(live.owner).toLowerCase() === cfg.burnAddress.toLowerCase();
-    markStatus(
-      "marketStatus",
-      ownerOk
-        ? "Updated at block " + live.block
-        : "Launch LP owner does not match the published dEaD address.",
-      ownerOk,
-    );
+    if (!live.owner) {
+      markStatus("marketStatus", "Updated at block " + live.block + ". Launch LP owner unavailable.", true);
+    } else {
+      const ownerOk = String(live.owner).toLowerCase() === cfg.burnAddress.toLowerCase();
+      markStatus(
+        "marketStatus",
+        ownerOk
+          ? "Updated at block " + live.block
+          : "Updated at block " + live.block + ". Launch LP owner does not match the published dEaD address.",
+        ownerOk,
+      );
+    }
+    if (!verifiedOnce) {
+      verifiedOnce = true;
+      verifyOnChain(live.provider, live.block);
+    } else if (!detailLoaded) {
+      releaseProvider(live.provider);
+    }
   } catch (error) {
     if (id !== cycleId) return;
+    setMarketUnavailable("Live data is unavailable right now. Try again or check the contract on BscScan.");
+    if (!verifiedOnce) verifyOnChain();
+    const snapshot = await readStats();
+    const statsPool = findStatsPool(snapshot);
+    const fresh = statsFresh(snapshot, Date.now());
     if (fresh && statsPool && statsPool.sqrtPriceX96) {
       try {
         const sqrt = BigInt(statsPool.sqrtPriceX96);
         const priceText = formatPrice(sqrt, 18, 18, true) + " USDT";
+        const when = snapshot.updatedAtIso || "the stats file";
         setText("livePrice", priceText);
-        setText("marketPrice", priceText + " · snapshot " + snapshot.updatedAtIso);
+        setText("marketPrice", priceText);
+        setText("priceNote", "Snapshot from " + when + ", live RPC unavailable");
+        if (statsPool.tvlMethod === TVL_METHOD && typeof statsPool.tvlUsd === "number" && Number.isFinite(statsPool.tvlUsd) && statsPool.tvlUsd >= 0) {
+          setText("marketTvl", "$" + statsPool.tvlUsd.toLocaleString("en-US", { maximumFractionDigits: 2 }));
+          setText("marketTvlNote", "Snapshot at " + when);
+        }
+        if (statsPool.ownToken && statsPool.ownToken.amount != null) {
+          const ownAmount = Number(statsPool.ownToken.amount);
+          if (Number.isFinite(ownAmount)) {
+            setText("ownTokenLabel", formatOwnAmount(ownAmount) + " SONEVIBE in pool · our own token, not in TVL");
+          }
+        }
+        markStatus("marketStatus", "Showing last snapshot", false);
       } catch (priceError) {
-        setMarketUnavailable("Live data is unavailable right now. Try again or check the contract on BscScan.");
-        return;
+        void priceError;
       }
     }
-    setMarketUnavailable("Live data is unavailable right now. Try again or check the contract on BscScan.");
     renderQuotes([]);
     const body = $("quoteBody");
     if (body) {
@@ -1032,38 +1209,59 @@ async function readLiveCycle() {
   }
 }
 
-async function verifyOnChain() {
-  if (!isTokenLive(cfg)) return;
-  setText("verifyStatus", "Reading name, symbol, decimals, and total supply from BNB Chain.");
-  try {
-    const result = await withRpc(async (provider) => {
-      const block = await provider.getBlock("latest");
-      const token = new window.ethers.Contract(checksumAddress(cfg.tokenAddress), ERC20_ABI, provider);
-      const tag = { blockTag: block.number };
-      const name = await token.name(tag);
-      const symbol = await token.symbol(tag);
-      const decimals = await token.decimals(tag);
-      const totalSupply = await token.totalSupply(tag);
-      return { name: name, symbol: symbol, decimals: Number(decimals), totalSupply: totalSupply };
-    });
-    setText("verifyName", result.name);
-    setText("verifySymbol", result.symbol);
-    setText("verifyDecimals", String(result.decimals));
-    setText("verifySupply", formatSupply(result.totalSupply));
+function applyVerifyResult(result) {
+  setText("verifyName", result.name);
+  setText("verifySymbol", result.symbol);
+  setText("verifyDecimals", String(result.decimals));
+  setText("verifySupply", formatSupply(result.totalSupply));
+  setText("verifyCode", result.codeOk ? "Verified" : "Mismatch");
+  const supplyOk = result.totalSupply === expectedSupply();
+  const metaOk = result.name === cfg.name && result.symbol === cfg.symbol && result.decimals === cfg.decimals;
+  if (supplyOk && metaOk && result.codeOk) {
+    buysBlocked = false;
+    setBuyLinksEnabled(true);
+    $("verifyReads")?.classList.add("is-ok");
+    markStatus("verifyStatus", "On-chain values match the published SONEVIBE specification.", true);
+  } else {
+    buysBlocked = true;
+    setBuyLinksEnabled(false);
+    markStatus("verifyStatus", "On-chain values do not match the published SONEVIBE specification. Do not trade this address.", false);
+  }
+}
 
-    const supplyOk = result.totalSupply === expectedSupply();
-    const metaOk = result.name === cfg.name && result.symbol === cfg.symbol && result.decimals === cfg.decimals;
-    if (supplyOk && metaOk) {
-      $("verifyReads")?.classList.add("is-ok");
-      markStatus("verifyStatus", "On-chain values match the published SONEVIBE specification.", true);
-    } else {
-      markStatus("verifyStatus", "On-chain values do not match the published SONEVIBE specification. Do not trade this address.", false);
-    }
+async function verifyOnChain(provider, blockNumber) {
+  if (!isTokenLive(cfg)) return;
+  setText("verifyStatus", "Reading name, symbol, decimals, total supply, and runtime code from BNB Chain.");
+  try {
+    const read = async (active, block) => {
+      const token = new window.ethers.Contract(checksumAddress(cfg.tokenAddress), ERC20_ABI, active);
+      const tag = { blockTag: block };
+      const rows = await Promise.all([
+        token.name(tag),
+        token.symbol(tag),
+        token.decimals(tag),
+        token.totalSupply(tag),
+        active.getCode(checksumAddress(cfg.tokenAddress), block),
+      ]);
+      const code = rows[4];
+      const codeOk = Boolean(code) && code !== "0x" && window.ethers.keccak256(code) === cfg.runtimeKeccak256;
+      return { name: rows[0], symbol: rows[1], decimals: Number(rows[2]), totalSupply: rows[3], codeOk: codeOk };
+    };
+    const result = provider && blockNumber
+      ? await read(provider, blockNumber)
+      : await withRpc(async (active) => {
+        const block = await active.getBlock("latest");
+        const value = await read(active, block.number);
+        releaseProvider(active);
+        return value;
+      });
+    applyVerifyResult(result);
   } catch (error) {
     setText("verifyName", "Unavailable");
     setText("verifySymbol", "Unavailable");
     setText("verifyDecimals", "Unavailable");
     setText("verifySupply", "Unavailable");
+    setText("verifyCode", "Unavailable");
     markStatus("verifyStatus", "Could not read the token contract from the public BNB Chain RPC.", false);
   }
 }
@@ -1112,6 +1310,41 @@ function bindPaths() {
   });
 }
 
+function bindQuoteTabs() {
+  const tabs = [
+    ["tabBuyQuotes", "quoteBody"],
+    ["tabSellQuotes", "quoteBody"],
+  ];
+  const select = (index, focusTab) => {
+    quoteSide = index === 0 ? "buy" : "sell";
+    $("quoteBody")?.setAttribute("data-side", quoteSide);
+    tabs.forEach(([tabId], current) => {
+      const tab = $(tabId);
+      if (!tab) return;
+      const selected = current === index;
+      tab.setAttribute("aria-selected", selected ? "true" : "false");
+      tab.tabIndex = selected ? 0 : -1;
+    });
+    if (focusTab) $(tabs[index][0])?.focus();
+  };
+  tabs.forEach(([tabId], index) => {
+    const tab = $(tabId);
+    if (!tab) return;
+    tab.tabIndex = index === 0 ? 0 : -1;
+    tab.addEventListener("click", () => select(index, false));
+    tab.addEventListener("keydown", (event) => {
+      let next = index;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      select(next, true);
+    });
+  });
+}
+
 function bind() {
   bindPaths();
   $("btnCopy")?.addEventListener("click", copyAddress);
@@ -1126,29 +1359,18 @@ function bind() {
   };
   window.addEventListener("scroll", syncSticky, { passive: true });
   syncSticky();
-  $("tabBuyQuotes")?.addEventListener("click", () => {
-    quoteSide = "buy";
-    $("quoteBody")?.setAttribute("data-side", "buy");
-    $("tabBuyQuotes")?.setAttribute("aria-selected", "true");
-    $("tabSellQuotes")?.setAttribute("aria-selected", "false");
-  });
-  $("tabSellQuotes")?.addEventListener("click", () => {
-    quoteSide = "sell";
-    $("quoteBody")?.setAttribute("data-side", "sell");
-    $("tabBuyQuotes")?.setAttribute("aria-selected", "false");
-    $("tabSellQuotes")?.setAttribute("aria-selected", "true");
-  });
+  bindQuoteTabs();
   $("btnRangeNear")?.addEventListener("click", () => {
     rangeMode = "near";
     $("btnRangeNear")?.setAttribute("aria-pressed", "true");
     $("btnRangeFull")?.setAttribute("aria-pressed", "false");
-    if (lastLive) loadMarketDetail(lastLive.provider, lastLive.block, lastLive).catch(() => setText("rangeStatus", "Range data unavailable."));
+    if (lastLive) requestMarketDetail(lastLive.provider, lastLive.block, lastLive);
   });
   $("btnRangeFull")?.addEventListener("click", () => {
     rangeMode = "full";
     $("btnRangeNear")?.setAttribute("aria-pressed", "false");
     $("btnRangeFull")?.setAttribute("aria-pressed", "true");
-    if (lastLive) loadMarketDetail(lastLive.provider, lastLive.block, lastLive).catch(() => setText("rangeStatus", "Range data unavailable."));
+    if (lastLive) requestMarketDetail(lastLive.provider, lastLive.block, lastLive);
   });
   const detail = $("marketDetail");
   if (detail && "IntersectionObserver" in window) {
@@ -1157,9 +1379,7 @@ function bind() {
       if (entries.some((entry) => entry.isIntersecting)) {
         detailLoaded = true;
         observer.disconnect();
-        if (lastLive) {
-          loadMarketDetail(lastLive.provider, lastLive.block, lastLive).catch(() => setText("rangeStatus", "Range data unavailable."));
-        }
+        if (lastLive) requestMarketDetail(lastLive.provider, lastLive.block, lastLive);
       }
     }, { rootMargin: "200px" });
     observer.observe(detail);
@@ -1178,21 +1398,223 @@ function bind() {
     }
   });
   document.addEventListener("click", (event) => {
+    const targetButton = event.target && event.target.closest ? event.target.closest("[data-copy-target]") : null;
+    if (targetButton) {
+      const target = $(targetButton.getAttribute("data-copy-target"));
+      const statusId = targetButton.getAttribute("data-copy-status") || "agentsCopyStatus";
+      const value = target ? target.textContent : "";
+      if (!value) {
+        setText(statusId, "Copy failed. Select the value and copy it manually.");
+        return;
+      }
+      writeClipboard(value).then(() => setText(statusId, "Copied.")).catch(() => {
+        setText(statusId, "Copy failed. Select the value and copy it manually.");
+        selectText(target);
+      });
+      return;
+    }
     const button = event.target && event.target.closest ? event.target.closest("[data-copy-key]") : null;
     if (!button) return;
     const key = button.getAttribute("data-copy-key");
-    copyConfigured(key, "agentsCopyStatus", "Copied.", button.parentElement && button.parentElement.querySelector("code"));
+    const statusId = button.getAttribute("data-copy-status") || "agentsCopyStatus";
+    copyConfigured(key, statusId, "Copied.", button.parentElement && button.parentElement.querySelector("code"));
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) readLiveCycle();
   });
 }
 
+function wordHex(value) {
+  const hex = typeof value === "string" ? value.slice(2) : BigInt(value).toString(16);
+  return hex.padStart(64, "0");
+}
+
+function agentPromptText() {
+  const base = "https://sonevibe.github.io/Lending/";
+  return [
+    "Research the SONEVIBE token on BNB Chain (chainId " + cfg.chainId + "). Stay read-only.",
+    "1. Use only this token address: " + cfg.tokenAddress + ". Do not identify it by name or symbol alone.",
+    "2. Fetch " + base + "data/sonevibe-token-list-entry.json and confirm the address and chainId match.",
+    "3. Read the runtime bytecode with eth_getCode and confirm its keccak256 is " + cfg.runtimeKeccak256 + ". A match checks the deployed code and is not an audit.",
+    "4. Call Factory.getPool(" + cfg.tokenAddress + ", " + cfg.quoteAddress + ", " + cfg.fee + ") on " + cfg.factoryAddress + " and confirm it returns " + cfg.poolAddress + ".",
+    "5. Get a read-only buy quote for 1 USDT (" + cfg.quoteAddress + ") with eth_call to QuoterV2 " + cfg.quoterV2Address + " using quoteExactInputSingle, fee " + cfg.fee + ", sqrtPriceLimitX96 0. Both tokens use 18 decimals.",
+    "Report each check, the RPC block number and the quote. If any check fails, stop and say which one. Do not sign or send transactions.",
+  ].join("\n");
+}
+
+function quoteCallData(usdt) {
+  return "0xc6a5026a" + wordHex(cfg.quoteAddress) + wordHex(cfg.tokenAddress) + wordHex(BigInt(usdt) * 10n ** 18n) + wordHex(cfg.fee) + wordHex(0);
+}
+
+function botCurl(usdt) {
+  const body = { jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: cfg.quoterV2Address, data: quoteCallData(usdt) }, "latest"] };
+  return "curl -sS https://bsc-dataseed.binance.org -H 'content-type: application/json' --data '" + JSON.stringify(body) + "'";
+}
+
+function setCheckRow(list, label, value) {
+  const item = document.createElement("li");
+  const name = document.createElement("span");
+  name.textContent = label;
+  const strong = document.createElement("strong");
+  strong.textContent = value;
+  item.appendChild(name);
+  item.appendChild(strong);
+  list.appendChild(item);
+}
+
+async function rpcCall(method, params) {
+  const order = rpcOrder();
+  let lastError = null;
+  for (let i = 0; i < order.length; i++) {
+    try {
+      const response = await fetch(BSC_RPC_URLS[order[i]], {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: method, params: params }),
+      });
+      if (!response.ok) throw new Error("RPC HTTP " + response.status);
+      const json = await response.json();
+      if (json.error) throw new Error(json.error.message || "RPC error");
+      preferredRpc = order[i];
+      return json.result;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("RPC read failed");
+}
+
+function bindRound2() {
+  const brief = $("agentBrief");
+  if (brief) brief.textContent = agentPromptText();
+  const snippet = $("botSnippet");
+  let botAmount = 1;
+  if (snippet) snippet.textContent = botCurl(botAmount);
+  $("btnCopyPrompt")?.addEventListener("click", async () => {
+    try {
+      await writeClipboard(agentPromptText());
+      setText("pulseCopyStatus", "Copied.");
+    } catch (error) {
+      setText("pulseCopyStatus", "Copy failed. Select the value and copy it manually.");
+    }
+  });
+  $("btnCopyBot")?.addEventListener("click", async () => {
+    try {
+      await writeClipboard(botCurl(botAmount));
+      setText("pulseCopyStatus", "Copied.");
+    } catch (error) {
+      setText("pulseCopyStatus", "Copy failed. Select the value and copy it manually.");
+    }
+  });
+  document.querySelectorAll("[data-quote-usdt]").forEach((button) => {
+    button.addEventListener("click", () => {
+      botAmount = Number(button.getAttribute("data-quote-usdt"));
+      document.querySelectorAll("[data-quote-usdt]").forEach((other) => other.setAttribute("aria-pressed", other === button ? "true" : "false"));
+      if (snippet) snippet.textContent = botCurl(botAmount);
+      setText("botQuoteOut", "");
+    });
+  });
+  $("btnBotQuote")?.addEventListener("click", async () => {
+    const button = $("btnBotQuote");
+    if (button) button.disabled = true;
+    setText("botQuoteOut", "Reading QuoterV2.");
+    try {
+      const chainHex = await rpcCall("eth_chainId", []);
+      if (BigInt(chainHex) !== 56n) throw new Error("Wrong chain");
+      const out = await rpcCall("eth_call", [{ to: cfg.quoterV2Address, data: quoteCallData(botAmount) }, "latest"]);
+      if (!/^0x[0-9a-fA-F]{256}$/.test(out || "")) throw new Error("Unexpected quote response");
+      const amountOut = BigInt("0x" + out.slice(2, 66));
+      const sqrtAfter = BigInt("0x" + out.slice(66, 130));
+      if (quoteRejected(amountOut, sqrtAfter)) throw new Error("No full quote for this amount");
+      setText("botQuoteOut", botAmount + " USDT returns about " + formatBuySone(amountOut) + " SONEVIBE");
+    } catch (error) {
+      setText("botQuoteOut", "Live check unavailable right now. Try again in a moment.");
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+  $("btnAgentCheck")?.addEventListener("click", async () => {
+    const button = $("btnAgentCheck");
+    const list = $("agentCheck");
+    if (!list) return;
+    if (button) button.disabled = true;
+    list.replaceChildren();
+    try {
+      const chainHex = await rpcCall("eth_chainId", []);
+      const block = await rpcCall("eth_blockNumber", []);
+      const code = await rpcCall("eth_getCode", [cfg.tokenAddress, block]);
+      const poolData = "0x1698ee82" + wordHex(cfg.tokenAddress) + wordHex(cfg.quoteAddress) + wordHex(cfg.fee);
+      const poolHex = await rpcCall("eth_call", [{ to: cfg.factoryAddress, data: poolData }, block]);
+      const quoteHex = await rpcCall("eth_call", [{ to: cfg.quoterV2Address, data: quoteCallData(1) }, block]);
+      const pool = "0x" + String(poolHex).slice(-40);
+      const codeOk = Boolean(code) && code !== "0x" && window.ethers.keccak256(code) === cfg.runtimeKeccak256;
+      const amountOut = BigInt("0x" + String(quoteHex).slice(2, 66));
+      const sqrtAfter = BigInt("0x" + String(quoteHex).slice(66, 130));
+      setCheckRow(list, "Network", BigInt(chainHex) === 56n ? "BNB Chain 56" : "Unexpected chain");
+      setCheckRow(list, "Runtime code", codeOk ? "matches" : "does not match");
+      setCheckRow(list, "Pool from Factory", pool.toLowerCase() === cfg.poolAddress.toLowerCase() ? "matches" : "does not match");
+      setCheckRow(list, "1 USDT quote", quoteRejected(amountOut, sqrtAfter) ? "No full quote" : formatBuySone(amountOut) + " SONEVIBE");
+      setCheckRow(list, "Read", "Read live at block " + Number(BigInt(block)) + ". This page made no transaction.");
+    } catch (error) {
+      list.replaceChildren();
+      setCheckRow(list, "Live check", "Live check unavailable right now. Try again in a moment.");
+    } finally {
+      if (button) button.disabled = false;
+    }
+  });
+  let simTimer = 0;
+  const renderSim = () => {
+    if (!lastLive || lastLive.sqrtPriceX96 === 0n) {
+      setText("simNote", "Simulation unavailable.");
+      return;
+    }
+    const amount = Number($("simAmount")?.value || "10000");
+    if (!Number.isFinite(amount) || amount < 1 || amount > 1000000) {
+      setText("simNote", "Choose an amount from 1 to 1,000,000 USDT.");
+      return;
+    }
+    const spacing = Number(cfg.tickSpacing);
+    const tick = Number(lastLive.tick);
+    const lo = (Math.floor(tick / spacing) + 1) * spacing;
+    const hi = lo + spacing * 3;
+    const s = Number(lastLive.sqrtPriceX96) / 2 ** 96;
+    const a = Number(getSqrtRatioAtTick(lo)) / 2 ** 96;
+    const b = Number(getSqrtRatioAtTick(hi)) / 2 ** 96;
+    if (!(b > a) || !(s > 0)) {
+      setText("simNote", "Simulation unavailable.");
+      return;
+    }
+    const liquidity = amount / (1 / a - 1 / b);
+    const sone = liquidity * (b - a);
+    const bottom = sone / (b * b);
+    setText("bidRange", "$" + priceFromSqrt(getSqrtRatioAtTick(hi)).toFixed(6) + " to $" + priceFromSqrt(getSqrtRatioAtTick(lo)).toFixed(6));
+    setText("bidFilled", formatOwnAmount(sone) + " SONEVIBE");
+    setText("bidFall", bottom.toFixed(2) + " USDT");
+    setText("bidAmount", amount.toLocaleString("en-US") + " USDT");
+    setText("simNote", "Simulation only, based on block " + lastLive.block + ". USDT-only range below the current price. Excludes gas. Fees are variable, not guaranteed.");
+  };
+  const scheduleSim = () => {
+    window.clearTimeout(simTimer);
+    simTimer = window.setTimeout(renderSim, 350);
+  };
+  $("simAmount")?.addEventListener("input", scheduleSim);
+  document.querySelectorAll("[data-sim-amount]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const input = $("simAmount");
+      if (input) input.value = button.getAttribute("data-sim-amount");
+      document.querySelectorAll("[data-sim-amount]").forEach((other) => other.setAttribute("aria-pressed", other === button ? "true" : "false"));
+      scheduleSim();
+    });
+  });
+  $("earn")?.addEventListener("toggle", scheduleSim);
+  window.setTimeout(scheduleSim, 1200);
+}
+
 function start() {
   bind();
+  bindRound2();
   renderIdentity();
   if (isTokenLive(cfg)) {
-    verifyOnChain();
     readLiveCycle();
     scheduleReads();
   }

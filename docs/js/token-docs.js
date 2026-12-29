@@ -4,6 +4,7 @@ import {
   isTokenLive,
   v3BuyUrl,
   v3SellUrl,
+  v3NewPositionUrl,
 } from "./token-config.js";
 
 const $ = (id) => document.getElementById(id);
@@ -162,6 +163,65 @@ function bindLinks() {
   for (let i = 0; i < buy.length; i++) buy[i].href = v3BuyUrl(cfg);
   const sell = document.querySelectorAll("[data-sell-link]");
   for (let i = 0; i < sell.length; i++) sell[i].href = v3SellUrl(cfg);
+  const created = document.querySelectorAll("[data-new-link]");
+  for (let i = 0; i < created.length; i++) created[i].href = v3NewPositionUrl(cfg);
+}
+
+function starterSource() {
+  return [
+    "const BASE = \"https://sonevibe.github.io/Lending/\";",
+    "const RPC = \"https://bsc-dataseed.binance.org\";",
+    "const TOKEN = \"" + cfg.tokenAddress + "\";",
+    "const USDT = \"" + cfg.quoteAddress + "\";",
+    "const FACTORY = \"" + cfg.factoryAddress + "\";",
+    "const QUOTER = \"" + cfg.quoterV2Address + "\";",
+    "const POOL = \"" + cfg.poolAddress + "\";",
+    "const FEE = " + cfg.fee + ";",
+    "const MIN_SQRT = 4295128739n;",
+    "const MAX_SQRT = 1461446703485210103287273052203988822378723970342n;",
+    "const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();",
+    "const word = (v) => (typeof v === \"string\" ? v.slice(2) : BigInt(v).toString(16)).padStart(64, \"0\");",
+    "async function rpc(method, params) {",
+    "  const r = await fetch(RPC, { method: \"POST\", headers: { \"content-type\": \"application/json\" }, body: JSON.stringify({ jsonrpc: \"2.0\", id: 1, method, params }) });",
+    "  if (!r.ok) throw new Error(\"RPC HTTP \" + r.status);",
+    "  const j = await r.json();",
+    "  if (j.error) throw new Error(j.error.message);",
+    "  return j.result;",
+    "}",
+    "const res = await fetch(BASE + \"data/sonevibe-token-list-entry.json\");",
+    "if (!res.ok) throw new Error(\"Token entry HTTP \" + res.status);",
+    "const entry = await res.json();",
+    "if (entry.chainId !== 56 || !same(entry.address, TOKEN)) throw new Error(\"Token entry mismatch\");",
+    "if (BigInt(await rpc(\"eth_chainId\", [])) !== 56n) throw new Error(\"Wrong chain\");",
+    "const block = await rpc(\"eth_blockNumber\", []);",
+    "const call = (to, data) => rpc(\"eth_call\", [{ to, data }, block]);",
+    "const decimals = await call(TOKEN, \"0x313ce567\");",
+    "const supply = await call(TOKEN, \"0x18160ddd\");",
+    "if (BigInt(decimals) !== 18n || BigInt(supply) !== 100000000n * 10n ** 18n) throw new Error(\"Unexpected token state\");",
+    "const found = await call(FACTORY, \"0x1698ee82\" + word(TOKEN) + word(USDT) + word(FEE));",
+    "if (!same(\"0x\" + found.slice(-40), POOL)) throw new Error(\"Unexpected pool\");",
+    "const out = await call(QUOTER, \"0xc6a5026a\" + word(USDT) + word(TOKEN) + word(10n ** 18n) + word(FEE) + word(0));",
+    "const amountOut = BigInt(\"0x\" + out.slice(2, 66));",
+    "const sqrtAfter = BigInt(\"0x\" + out.slice(66, 130));",
+    "if (amountOut === 0n || sqrtAfter <= MIN_SQRT + 1n || sqrtAfter >= MAX_SQRT - 1n) throw new Error(\"No full quote\");",
+    "console.log(JSON.stringify({ chainId: 56, block: Number(BigInt(block)), token: TOKEN, pool: POOL, feeTier: FEE, totalSupplyRaw: BigInt(supply).toString(), quote: { in: \"1 USDT\", outSonevibeRaw: amountOut.toString() } }, null, 2));",
+  ].join("\n");
+}
+
+function bindStarter() {
+  const pre = $("starter");
+  if (!pre) return;
+  const source = starterSource();
+  pre.textContent = source;
+  $("btnDownloadStarter")?.addEventListener("click", () => {
+    const blob = new Blob([source], { type: "text/javascript" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "sonevibe-starter.mjs";
+    link.click();
+    URL.revokeObjectURL(url);
+  });
 }
 
 function start() {
@@ -171,6 +231,10 @@ function start() {
   bindCopy();
   bindLinks();
   bindToc();
+  bindStarter();
+  toc?.addEventListener("click", (event) => {
+    if (event.target.closest && event.target.closest(".td-toc a") && window.matchMedia("(max-width: 900px)").matches) toc.removeAttribute("open");
+  });
 }
 
 if (document.readyState === "loading") {
