@@ -136,6 +136,9 @@ test("token page copy is English and includes the required disclosures", () => {
     "btnCopyHero",
     "Sell it right back",
     "A mechanism, not a forecast.",
+    "Full curve",
+    "Quote view",
+    "Sell-back assumes no other trades.",
     "Ask your agent to check SONEVIBE",
     "Verifiable foundations",
     "Fixed by the contracts",
@@ -167,6 +170,8 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(pageSource.includes("sdk.js"), false);
   assert.equal(html.includes('role="tablist"'), true);
   assert.equal(html.includes('id="pathBots"'), true);
+  assert.equal(pageSource.includes("Range start"), true);
+  assert.equal(pageSource.includes("positions(uint256 tokenId)"), true);
   assert.equal(html.includes("Immediately after launch, the deployer held 0 SONEVIBE."), false);
   assert.equal(html.includes("deployer balance 0"), false);
   assert.equal(html.includes("sdk.js"), false);

@@ -41,6 +41,7 @@ const QUOTER_ABI = [
 
 const NPM_ABI = [
   "function ownerOf(uint256 tokenId) view returns (address)",
+  "function positions(uint256 tokenId) view returns (uint96 nonce, address operator, address token0, address token1, uint24 fee, int24 tickLower, int24 tickUpper, uint128 liquidity, uint256 feeGrowthInside0LastX128, uint256 feeGrowthInside1LastX128, uint128 tokensOwed0, uint128 tokensOwed1)",
 ];
 
 const BSC_RPC_URLS = [
@@ -82,6 +83,8 @@ let curveTimer = 0;
 let curveQuoteId = 0;
 let lastCurve = null;
 let curveSide = "buy";
+let curveView = "full";
+let launchPosition = null;
 
 function formatAmount(value, digits) {
   return Number(value).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
@@ -823,6 +826,13 @@ async function loadCurveState(provider, blockNumber, live) {
   }
   initialized.sort((a, b) => a - b);
   const tickRows = await Promise.all(initialized.map((tickIndex) => pool.ticks(tickIndex, tag)));
+  const npm = new window.ethers.Contract(checksumAddress(cfg.positionManagerAddress), NPM_ABI, provider);
+  const position = await npm.positions(cfg.launchNftId, tag);
+  launchPosition = {
+    tickLower: Number(position.tickLower != null ? position.tickLower : position[5]),
+    tickUpper: Number(position.tickUpper != null ? position.tickUpper : position[6]),
+    liquidity: BigInt(position.liquidity != null ? position.liquidity : position[7]),
+  };
   curveToken0 = token0;
   curveToken1 = token1;
   curveTicks = initialized.map((tickIndex, index) => ({
@@ -905,6 +915,15 @@ async function loadMarketDetail(provider, blockNumber, live) {
     tick: tickIndex,
     liquidityNet: BigInt(tickRows[index].liquidityNet != null ? tickRows[index].liquidityNet : tickRows[index][1]),
   }));
+  if (!launchPosition) {
+    const npm = new window.ethers.Contract(checksumAddress(cfg.positionManagerAddress), NPM_ABI, provider);
+    const position = await npm.positions(cfg.launchNftId, tag);
+    launchPosition = {
+      tickLower: Number(position.tickLower != null ? position.tickLower : position[5]),
+      tickUpper: Number(position.tickUpper != null ? position.tickUpper : position[6]),
+      liquidity: BigInt(position.liquidity != null ? position.liquidity : position[7]),
+    };
+  }
   curveBlock = blockNumber;
   scheduleCurve();
   if (verifiedOnce && lastLive && lastLive.provider === provider) releaseProvider(provider);
@@ -1707,7 +1726,52 @@ function svgNode(name, attrs, text) {
   return node;
 }
 
-function curvePoints() {
+function launchBounds() {
+  if (!launchPosition || launchPosition.liquidity <= 0n) return null;
+  const token0 = curveToken0 || cfg.quoteAddress;
+  const startSqrt = getSqrtRatioAtTick(launchPosition.tickUpper);
+  const endSqrt = getSqrtRatioAtTick(launchPosition.tickLower);
+  const startPrice = usdtPerSone(startSqrt, token0, cfg.quoteAddress);
+  const endPrice = usdtPerSone(endSqrt, token0, cfg.quoteAddress);
+  if (!(startPrice > 0) || !(endPrice > startPrice)) return null;
+  return {
+    tickLower: launchPosition.tickLower,
+    tickUpper: launchPosition.tickUpper,
+    liquidity: launchPosition.liquidity,
+    startSqrt: startSqrt,
+    endSqrt: endSqrt,
+    startPrice: startPrice,
+    endPrice: endPrice,
+  };
+}
+
+function sqrtFromUsdtPrice(price) {
+  const token0 = curveToken0 || cfg.quoteAddress;
+  const token1PerToken0 = cfg.quoteAddress.toLowerCase() === token0.toLowerCase() ? 1 / price : price;
+  return Math.sqrt(Math.max(token1PerToken0, 1e-18));
+}
+
+function usdtBoughtFromStart(sqrtPrice, bounds) {
+  const start = Number(bounds.startSqrt) / 2 ** 96;
+  const now = Number(sqrtPrice);
+  if (!(now > 0) || now >= start) return 0;
+  const raw = Number(bounds.liquidity) * (1 / now - 1 / start);
+  return (raw / 1e18) / 0.99;
+}
+
+function fullCurvePoints() {
+  const bounds = launchBounds();
+  if (!bounds) return [];
+  const points = [];
+  for (let i = 0; i <= 72; i++) {
+    const price = bounds.startPrice * ((bounds.endPrice / bounds.startPrice) ** (i / 72));
+    const spend = usdtBoughtFromStart(sqrtFromUsdtPrice(price), bounds);
+    points.push({ spend: spend, price: price });
+  }
+  return points;
+}
+
+function quoteCurvePoints(maxSpend) {
   const points = [];
   if (!lastLive || !curveTicks.length || !lastLive.liquidity) return points;
   const state = {
@@ -1716,13 +1780,12 @@ function curvePoints() {
     liquidity: lastLive.liquidity,
     ticks: curveTicks,
   };
-  const maxSpend = curveSide === "sell" ? 100000 : 1000;
+  const limit = maxSpend || (curveSide === "sell" ? 100000 : 1000);
   for (let i = 0; i <= 28; i++) {
-    const spend = Math.max(1, (maxSpend * i) / 28);
+    const spend = Math.max(1, (limit * i) / 28);
     try {
       const amountIn = BigInt(Math.round(spend * 1e6)) * 10n ** 12n;
       const token0 = curveToken0 || cfg.quoteAddress;
-      const token1 = curveToken1 || cfg.tokenAddress;
       const zeroForOne = curveSide === "buy"
         ? cfg.quoteAddress.toLowerCase() === token0.toLowerCase()
         : cfg.tokenAddress.toLowerCase() === token0.toLowerCase();
@@ -1736,44 +1799,92 @@ function curvePoints() {
   return points;
 }
 
+function curvePoints() {
+  return curveView === "full" ? fullCurvePoints() : quoteCurvePoints();
+}
+
+function axisPrice(price, span) {
+  if (span && span < 0.00002) return price.toFixed(8);
+  if (span && span < 0.002) return price.toFixed(7);
+  if (price >= 1) return price.toFixed(3).replace(/\.?0+$/, "");
+  if (Math.abs(price - 0.01) < 1e-12) return "0.01";
+  if (Math.abs(price - 0.1) < 1e-12) return "0.1";
+  if (price >= 0.1) return price.toFixed(4);
+  return price.toFixed(6);
+}
+
 function drawCurve(currentPrice, afterPrice, selectedSpend) {
   const svg = $("curveChart");
   if (!svg) return;
   while (svg.firstChild) svg.removeChild(svg.firstChild);
-  const points = curvePoints();
-  const left = 62;
+  const bounds = launchBounds();
+  const full = curveView === "full" && bounds;
+  const quoteMax = Math.max(selectedSpend * 1.6, curveSide === "sell" ? 1000 : 20);
+  const points = full ? fullCurvePoints() : quoteCurvePoints(Math.min(quoteMax, curveSide === "sell" ? 100000 : 1000));
+  const mobile = window.innerWidth <= 900;
+  const left = full ? (mobile ? 112 : 92) : (mobile ? 132 : 118);
   const right = 612;
-  const top = 28;
-  const bottom = 268;
+  const top = 36;
+  const bottom = 292;
+  const ySize = mobile ? "20" : (full ? "16" : "14");
+  const xSize = mobile ? "18" : "14";
+  const labelSize = mobile ? "16" : "14";
   const prices = points.map((point) => point.price).concat([currentPrice, afterPrice].filter((price) => price > 0));
-  const yMin = Math.min.apply(null, prices) * 0.998;
-  const yMax = Math.max.apply(null, prices) * 1.002;
-  const xMax = curveSide === "sell" ? 100000 : 1000;
-  const xOf = (spend) => left + (Math.log10(Math.max(spend, 1)) / Math.log10(xMax)) * (right - left);
+  if (full) prices.push(bounds.startPrice, bounds.endPrice);
+  let yMin = Math.min.apply(null, prices) * 0.998;
+  let yMax = Math.max.apply(null, prices) * 1.002;
+  if (full) {
+    yMin = bounds.startPrice * 0.92;
+    yMax = bounds.endPrice * 1.08;
+  }
+  const startSpend = full && lastLive ? usdtBoughtFromStart(Number(lastLive.sqrtPriceX96) / 2 ** 96, bounds) : 0;
+  const selectedOnChart = full
+    ? (curveSide === "buy" ? startSpend + selectedSpend : Math.max(0, startSpend - selectedSpend))
+    : selectedSpend;
+  const xMax = full
+    ? Math.max(usdtBoughtFromStart(Number(bounds.endSqrt) / 2 ** 96, bounds), 10)
+    : Math.max(quoteMax, 10);
+  const xMin = 1;
+  const xOf = (spend) => left + (Math.log10(Math.max(spend, xMin)) - Math.log10(xMin)) / (Math.log10(xMax) - Math.log10(xMin)) * (right - left);
   const yOf = (price) => bottom - (Math.log(Math.max(price, yMin) / yMin) / Math.log(yMax / yMin)) * (bottom - top);
-  for (let i = 0; i <= 4; i++) {
-    const price = yMin * ((yMax / yMin) ** (i / 4));
+  const yTicks = full
+    ? [bounds.startPrice, 0.01, 0.1, 1, bounds.endPrice]
+    : [0, 1, 2, 3, 4].map((i) => yMin * ((yMax / yMin) ** (i / 4)));
+  const ySpan = yMax - yMin;
+  yTicks.forEach((price) => {
+    if (!(price > 0)) return;
     const y = yOf(price);
     svg.appendChild(svgNode("line", { x1: String(left), x2: String(right), y1: String(y), y2: String(y), stroke: "#243044" }));
-    svg.appendChild(svgNode("text", { x: "4", y: String(y + 4), fill: "#9aabc0", "font-size": "11" }, price.toFixed(6)));
-  }
-  [1, 10, 100, xMax].forEach((tick) => {
-    if (tick > xMax) return;
-    const x = xOf(tick);
-    svg.appendChild(svgNode("line", { x1: String(x), x2: String(x), y1: String(top), y2: String(bottom), stroke: "#243044" }));
-    svg.appendChild(svgNode("text", { x: String(x), y: "292", fill: "#9aabc0", "font-size": "11", "text-anchor": "middle" }, formatAmount(tick, 0)));
+    svg.appendChild(svgNode("text", { x: "4", y: String(y + 5), fill: "#9aabc0", "font-size": ySize }, axisPrice(price, full ? 0 : ySpan)));
   });
-  svg.appendChild(svgNode("text", { x: String((left + right) / 2), y: "314", fill: "#9aabc0", "font-size": "12", "text-anchor": "middle" }, curveSide === "sell" ? "SONEVIBE sold" : "USDT bought"));
-  svg.appendChild(svgNode("text", { x: "8", y: "16", fill: "#9aabc0", "font-size": "12" }, "USDT per SONEVIBE"));
+  const xTicks = [];
+  if (full) {
+    [1000].forEach((tick) => { if (tick < xMax * 0.7) xTicks.push(tick); });
+    xTicks.push(xMax);
+  } else {
+    [1, 10, 100, 1000].forEach((tick) => { if (tick <= xMax) xTicks.push(tick); });
+    if (selectedSpend > 1 && xTicks.indexOf(selectedSpend) < 0 && selectedSpend <= xMax) xTicks.push(selectedSpend);
+  }
+  xTicks.forEach((tick) => {
+    const x = Math.min(xOf(tick), right);
+    svg.appendChild(svgNode("line", { x1: String(x), x2: String(x), y1: String(top), y2: String(bottom), stroke: "#243044" }));
+    svg.appendChild(svgNode("text", { x: String(x), y: "316", fill: "#9aabc0", "font-size": xSize, "text-anchor": tick === xMax ? "end" : "middle" }, formatAmount(Math.round(tick), 0)));
+  });
+  svg.appendChild(svgNode("text", { x: String((left + right) / 2), y: "352", fill: "#9aabc0", "font-size": mobile ? "18" : "15", "text-anchor": "middle" }, full || curveSide === "buy" ? "USDT bought" : "SONEVIBE sold"));
+  svg.appendChild(svgNode("text", { x: "8", y: "18", fill: "#9aabc0", "font-size": mobile ? "18" : "15" }, "USDT per SONEVIBE"));
+  if (full) {
+    svg.appendChild(svgNode("text", { x: String(left), y: "336", fill: "#d5deea", "font-size": mobile ? "16" : "13", "text-anchor": "start" }, "Range start"));
+    svg.appendChild(svgNode("text", { x: String(right), y: "336", fill: "#d5deea", "font-size": mobile ? "16" : "13", "text-anchor": "end" }, "Range end"));
+  }
   if (points.length) {
-    const d = points.map((point, index) => (index ? "L" : "M") + xOf(point.spend).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ");
-    svg.appendChild(svgNode("path", { d: d, fill: "none", stroke: "#51e7ee", "stroke-width": "2", class: "tk-curve-line" }));
+    const d = points.map((point, index) => (index ? "L" : "M") + xOf(Math.max(point.spend, xMin)).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ");
+    svg.appendChild(svgNode("path", { d: d, fill: "none", stroke: "#51e7ee", "stroke-width": "2.4", class: "tk-curve-line" }));
   }
   const paintLabel = (text, x, y, fill) => {
-    const width = Math.ceil(text.length * 7.1) + 10;
-    const height = 16;
+    const width = Math.ceil(text.length * (mobile ? 9.4 : 8.2)) + 12;
+    const height = mobile ? 24 : 20;
     const boxX = Math.max(left, Math.min(x, right - width));
-    const boxY = Math.max(top, Math.min(y - 12, bottom - height));
+    const boxY = Math.max(top, Math.min(y - 14, bottom - height));
     svg.appendChild(svgNode("rect", {
       x: String(boxX),
       y: String(boxY),
@@ -1783,32 +1894,37 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
       fill: "#070b14",
     }));
     svg.appendChild(svgNode("text", {
-      x: String(boxX + 5),
-      y: String(boxY + 12),
+      x: String(boxX + 6),
+      y: String(boxY + (mobile ? 17 : 15)),
       fill: fill,
-      "font-size": "12",
+      "font-size": labelSize,
     }, text));
     return { x: boxX, y: boxY, width: width, height: height };
   };
   let nowBox = null;
+  const nowX = full ? xOf(Math.max(startSpend, xMin)) : left;
+  const selectedX = xOf(Math.max(selectedOnChart, xMin));
+  const markersClose = Math.abs(selectedX - nowX) < 120;
   if (currentPrice > 0) {
     const y = yOf(currentPrice);
     svg.appendChild(svgNode("line", { x1: String(left), x2: String(right), y1: String(y), y2: String(y), stroke: "#f9e061", "stroke-dasharray": "4 4" }));
-    nowBox = paintLabel("Now " + currentPrice.toFixed(6), left + 6, Math.max(top + 14, y - 8), "#f9e061");
+    if (full) svg.appendChild(svgNode("circle", { cx: String(nowX), cy: String(y), r: "5", fill: "#f9e061" }));
+    const nowLabelX = Math.min(Math.max(nowX + 18, left + 14), right - 150);
+    const nowLabelY = markersClose ? Math.min(bottom - 6, y + 32) : Math.max(top + 18, y - 12);
+    nowBox = paintLabel("Now " + currentPrice.toFixed(6), nowLabelX, nowLabelY, "#f9e061");
   }
   if (afterPrice > 0 && selectedSpend > 0) {
-    const x = xOf(selectedSpend);
     const y = yOf(afterPrice);
-    svg.appendChild(svgNode("circle", { cx: String(x), cy: String(y), r: "5", fill: "#c4b5fd" }));
+    svg.appendChild(svgNode("circle", { cx: String(selectedX), cy: String(y), r: "5.5", fill: "#c4b5fd" }));
     const label = "Selected " + afterPrice.toFixed(6);
-    const labelWidth = Math.ceil(label.length * 7.1) + 10;
-    let labelX = x + 12;
-    if (labelX + labelWidth > right) labelX = x - labelWidth - 10;
-    let labelY = y - 22;
-    if (labelY < top + 16) labelY = y + 28;
-    if (nowBox && labelY < nowBox.y + nowBox.height + 4 && labelY + 16 > nowBox.y && labelX < nowBox.x + nowBox.width + 8 && labelX + labelWidth > nowBox.x) {
-      labelY = Math.max(top + 16, nowBox.y - 18);
-      if (labelY < top + 16) labelY = nowBox.y + nowBox.height + 18;
+    const labelWidth = Math.ceil(label.length * (mobile ? 9.4 : 8.2)) + 12;
+    let labelX = selectedX + 12;
+    if (labelX + labelWidth > right) labelX = selectedX - labelWidth - 10;
+    let labelY = markersClose ? Math.max(top + 22, y - 36) : y - 26;
+    if (labelY < top + 18) labelY = y + 30;
+    if (nowBox && labelY < nowBox.y + nowBox.height + 4 && labelY + 20 > nowBox.y && labelX < nowBox.x + nowBox.width + 8 && labelX + labelWidth > nowBox.x) {
+      labelY = Math.max(top + 18, nowBox.y - 24);
+      if (labelY < top + 18) labelY = nowBox.y + nowBox.height + 24;
     }
     paintLabel(label, labelX, labelY, "#c4b5fd");
   }
@@ -1860,7 +1976,7 @@ function renderCurveLocal() {
       setText("curveSellBack", formatAmount(sellBack, 4) + " USDT");
     }
     setText("curveAfter", formatAmount(after, 8) + " USDT");
-    setText("curveStatus", "Block " + curveBlock + ". A mechanism, not a forecast. Sell it right back assumes nobody else trades. Price is variable, not guaranteed.");
+    setText("curveStatus", "Block " + curveBlock + ". Price is variable, not guaranteed.");
     drawCurve(current, after, amount);
     lastCurve = { amount, received, after, sellBack, block: curveBlock, side: curveSide };
     $("curveAmount")?.setAttribute("aria-valuenow", String(amount));
@@ -1892,7 +2008,7 @@ async function confirmCurveQuote() {
     }
     const confirmed = Number(amountOut) / 1e18;
     setText("curveReceive", lastCurve.side === "sell" ? formatAmount(confirmed, 4) + " USDT" : formatAmount(confirmed, 2) + " SONEVIBE");
-    setText("curveStatus", "Block " + (curveBlock || lastLive.block) + ". QuoterV2 confirmed. A mechanism, not a forecast. Price is variable, not guaranteed.");
+    setText("curveStatus", "Block " + (curveBlock || lastLive.block) + ". QuoterV2 confirmed. Price is variable, not guaranteed.");
   } catch (error) {
     if (id !== curveQuoteId) return;
     setText("curveStatus", "Local curve result. QuoterV2 confirmation unavailable.");
@@ -1905,86 +2021,112 @@ function scheduleCurve() {
   curveTimer = window.setTimeout(confirmCurveQuote, 400);
 }
 
-function downloadShareCard() {
+async function downloadShareCard() {
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
   canvas.height = 630;
   const ctx = canvas.getContext("2d");
+  try {
+    await document.fonts.load('700 40px "Space Grotesk"');
+    await document.fonts.load('500 22px "JetBrains Mono"');
+  } catch (error) {
+    // Draw with the fallback face if the page fonts are unavailable.
+  }
   const paint = (logo) => {
     ctx.fillStyle = "#070b14";
     ctx.fillRect(0, 0, 1200, 630);
-    if (logo) ctx.drawImage(logo, 64, 48, 72, 72);
+    if (logo) ctx.drawImage(logo, 64, 40, 64, 64);
     ctx.fillStyle = "#51e7ee";
-    ctx.font = "28px sans-serif";
-    ctx.fillText("SONEVIBE", 156, 92);
+    ctx.font = '700 28px "Space Grotesk", sans-serif';
+    ctx.fillText("SONEVIBE", 144, 82);
     ctx.fillStyle = "#ffffff";
-    ctx.font = "40px sans-serif";
+    ctx.font = '700 36px "Space Grotesk", sans-serif';
     const headline = lastCurve
       ? formatAmount(lastCurve.amount, 2) + (lastCurve.side === "sell" ? " SONEVIBE" : " USDT") + " to " + formatAmount(lastCurve.received, 2) + (lastCurve.side === "sell" ? " USDT" : " SONEVIBE")
       : "Live quote unavailable";
-    ctx.fillText(headline, 64, 180);
-    const points = curvePoints();
-    const prices = points.map((point) => point.price);
-    const minPrice = prices.length ? Math.min.apply(null, prices) : 0;
-    const maxPrice = prices.length ? Math.max.apply(null, prices) : 1;
-    const plotLeft = 148;
-    const plotRight = 600;
-    const plotTop = 250;
-    const plotBottom = 520;
-    const xMax = lastCurve && lastCurve.side === "sell" ? 100000 : 1000;
+    ctx.fillText(headline, 64, 150);
+    const bounds = launchBounds();
+    const points = bounds ? fullCurvePoints() : quoteCurvePoints();
+    const plotLeft = 132;
+    const plotRight = 700;
+    const plotTop = 200;
+    const plotBottom = 500;
+    const yMin = bounds ? bounds.startPrice * 0.92 : 0.001;
+    const yMax = bounds ? bounds.endPrice * 1.08 : 1;
+    const xMax = bounds ? Math.max(usdtBoughtFromStart(Number(bounds.endSqrt) / 2 ** 96, bounds), 10) : 1000;
     const xOf = (spend) => plotLeft + (Math.log10(Math.max(spend, 1)) / Math.log10(xMax)) * (plotRight - plotLeft);
-    const yOf = (price) => {
-      const low = Math.max(minPrice * 0.998, 1e-12);
-      const high = Math.max(maxPrice * 1.002, low * 1.0001);
-      return plotBottom - (Math.log(Math.max(price, low) / low) / Math.log(high / low)) * (plotBottom - plotTop);
-    };
+    const yOf = (price) => plotBottom - (Math.log(Math.max(price, yMin) / yMin) / Math.log(yMax / yMin)) * (plotBottom - plotTop);
     ctx.strokeStyle = "#243044";
     ctx.lineWidth = 1;
     ctx.fillStyle = "#9aabc0";
-    ctx.font = "16px sans-serif";
-    for (let i = 0; i <= 3; i++) {
-      const price = minPrice * ((Math.max(maxPrice, minPrice * 1.0001) / Math.max(minPrice, 1e-12)) ** (i / 3));
+    ctx.font = '500 16px "JetBrains Mono", monospace';
+    const yTicks = bounds ? [bounds.startPrice, 0.01, 0.1, 1, bounds.endPrice] : [yMin, yMax];
+    yTicks.forEach((price) => {
       const y = yOf(price);
       ctx.beginPath();
       ctx.moveTo(plotLeft, y);
       ctx.lineTo(plotRight, y);
       ctx.stroke();
-      ctx.fillText(price.toFixed(6), 64, y + 5);
-    }
-    [1, 10, 100, xMax].forEach((tick) => {
-      if (tick > xMax) return;
+      ctx.fillText(axisPrice(price), 48, y + 5);
+    });
+    [1000, xMax].forEach((tick) => {
+      if (tick > xMax + 1) return;
       const x = xOf(tick);
       ctx.beginPath();
       ctx.moveTo(x, plotTop);
       ctx.lineTo(x, plotBottom);
       ctx.stroke();
-      ctx.fillText(formatAmount(tick, 0), x - 8, plotBottom + 22);
+      const label = formatAmount(Math.round(tick), 0);
+      ctx.fillText(label, tick === xMax ? plotRight - ctx.measureText(label).width : x - 8, plotBottom + 24);
     });
+    ctx.fillStyle = "#d5deea";
+    ctx.fillText("Range start", plotLeft, plotBottom + 46);
+    ctx.textAlign = "right";
+    ctx.fillText("Range end", plotRight, plotTop - 10);
+    ctx.textAlign = "left";
     ctx.strokeStyle = "#51e7ee";
     ctx.lineWidth = 3;
     ctx.beginPath();
     points.forEach((point, index) => {
-      const x = xOf(point.spend);
+      const x = xOf(Math.max(point.spend, 1));
       const y = yOf(point.price);
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
-    if (lastCurve && points.length) {
-      const x = xOf(lastCurve.amount);
-      const y = yOf(lastCurve.after);
+    if (lastLive && bounds) {
+      const nowSpend = usdtBoughtFromStart(Number(lastLive.sqrtPriceX96) / 2 ** 96, bounds);
+      const nowPrice = usdtPerSone(lastLive.sqrtPriceX96, curveToken0 || cfg.quoteAddress, cfg.quoteAddress);
+      ctx.fillStyle = "#f9e061";
+      ctx.beginPath();
+      ctx.arc(xOf(Math.max(nowSpend, 1)), yOf(nowPrice), 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (lastCurve && bounds && lastLive) {
+      const nowSpend = usdtBoughtFromStart(Number(lastLive.sqrtPriceX96) / 2 ** 96, bounds);
+      const selectedSpend = lastCurve.side === "buy" ? nowSpend + lastCurve.amount : Math.max(1, nowSpend - lastCurve.amount);
       ctx.fillStyle = "#c4b5fd";
       ctx.beginPath();
-      ctx.arc(x, y, 7, 0, Math.PI * 2);
+      ctx.arc(xOf(Math.max(selectedSpend, 1)), yOf(lastCurve.after), 7, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.fillStyle = "#d5deea";
-    ctx.font = "24px sans-serif";
-    ctx.fillText("Block " + (curveBlock || lastLive?.block || "pending"), 640, 280);
-    ctx.fillText(cfg.tokenAddress, 640, 330);
-    ctx.fillText("Quote is variable, not guaranteed.", 640, 380);
-    ctx.fillText("A mechanism, not a forecast.", 640, 420);
-    ctx.fillText("BNB Chain · SoneVibe V3", 640, 470);
+    ctx.font = '500 22px "Space Grotesk", sans-serif';
+    ctx.fillText("Block " + (curveBlock || lastLive?.block || "pending"), 740, 230);
+    ctx.fillText("Quote is variable, not guaranteed.", 740, 270);
+    ctx.fillText("BNB Chain, SoneVibe V3", 740, 310);
+    ctx.fillStyle = "#9aabc0";
+    ctx.font = '500 16px "JetBrains Mono", monospace';
+    ctx.fillText("Official contract", 740, 360);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '500 18px "JetBrains Mono", monospace';
+    const address = cfg.tokenAddress;
+    const addressWidth = ctx.measureText(address).width;
+    if (addressWidth <= 420) ctx.fillText(address, 740, 390);
+    else {
+      ctx.fillText(address.slice(0, 22), 740, 388);
+      ctx.fillText(address.slice(22), 740, 414);
+    }
     canvas.toBlob((blob) => {
       if (!blob) return;
       const url = URL.createObjectURL(blob);
@@ -2025,6 +2167,17 @@ function bindCurve() {
   };
   $("curveBuy")?.addEventListener("click", () => setSide("buy"));
   $("curveSell")?.addEventListener("click", () => setSide("sell"));
+  const setView = (view) => {
+    curveView = view;
+    $("curveFull")?.setAttribute("aria-pressed", view === "full" ? "true" : "false");
+    $("curveQuote")?.setAttribute("aria-pressed", view === "quote" ? "true" : "false");
+    scheduleCurve();
+  };
+  $("curveFull")?.addEventListener("click", () => setView("full"));
+  $("curveQuote")?.addEventListener("click", () => setView("quote"));
+  window.addEventListener("resize", () => {
+    if (lastCurve) renderCurveLocal();
+  });
   $("btnShareCard")?.addEventListener("click", downloadShareCard);
   const hash = (location.hash || "").replace("#", "");
   const tab = { agents: "pathAgents", bots: "pathBots", earn: "pathEarn", trade: "pathTrade" }[hash];

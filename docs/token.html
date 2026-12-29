@@ -154,7 +154,11 @@
             <h2 id="curveTitle">Launch curve</h2>
             <p class="tk-forecast">A mechanism, not a forecast.</p>
           </div>
-          <svg id="curveChart" class="tk-curve-chart" viewBox="0 0 640 320" role="img" aria-label="Launch curve with logarithmic price axis"></svg>
+          <div class="tk-curve-modes" role="group" aria-label="Curve view">
+            <button type="button" class="tk-btn-secondary" id="curveFull" aria-pressed="true">Full curve</button>
+            <button type="button" class="tk-btn-secondary" id="curveQuote" aria-pressed="false">Quote view</button>
+          </div>
+          <svg id="curveChart" class="tk-curve-chart" viewBox="0 0 640 368" role="img" aria-label="Launch curve of position 19 with logarithmic price axis"></svg>
           <div class="tk-curve-modes" role="group" aria-label="Curve side">
             <button type="button" class="tk-btn-secondary" id="curveBuy" aria-pressed="true">Buy</button>
             <button type="button" class="tk-btn-secondary" id="curveSell" aria-pressed="false">Sell</button>
@@ -174,6 +178,7 @@
             <div><dt>Sell it right back</dt><dd id="curveSellBack">Pending</dd></div>
           </dl>
           <p class="tk-source" id="curveStatus">Reading BNB Chain</p>
+          <p class="tk-source" id="curveSellNote">Sell-back assumes no other trades.</p>
           <p class="tk-source" id="curveFacts">TVL <strong id="marketTvl">Pending read</strong> · <span id="marketTvlNote">USDT in pool</span> · <span id="ownTokenLabel">SONEVIBE in pool · our own token, not in TVL</span></p>
           <p class="tk-source" id="curveSellers">Available for sellers: reading BNB Chain.</p>
           <p class="tk-source"><a id="dexLink" href="https://dexscreener.com/bsc/0x8feb23344eb8e82fb8aa5119ea2fac1c30dec1e8" target="_blank" rel="noopener noreferrer">DexScreener</a> · <a id="geckoLink" href="https://www.geckoterminal.com/bsc/pools/0x8feb23344eb8e82fb8aa5119ea2fac1c30dec1e8" target="_blank" rel="noopener noreferrer">GeckoTerminal</a></p>
@@ -360,13 +365,22 @@
         <p class="tk-eyebrow">Our vision</p>
         <h2 id="visionTitle">The Economic Infrastructure of the Autonomous Internet.</h2>
         <p class="tk-vision-lead">We envision an open financial universe where intelligence can discover opportunity, capital can move freely, and markets operate through transparent, programmable infrastructure. Built for a future where humans and machines participate in the same global economy.</p>
-        <div class="tk-vision-scene" aria-hidden="true">
-          <span>Live today</span>
-          <span>Deeper markets</span>
-          <span>Tools for agents</span>
-          <span>Long-term milestone</span>
+        <div class="tk-vision-scene">
+          <svg class="tk-vision-path" viewBox="0 0 640 88" aria-hidden="true">
+            <rect x="0" y="0" width="640" height="88" rx="12" fill="#0b1220"></rect>
+            <path d="M80 58 C 150 22, 190 70, 240 46 S 350 18, 400 34 S 510 62, 560 40" fill="none" stroke="#51e7ee" stroke-width="2.4"></path>
+            <circle cx="80" cy="58" r="7" fill="#51e7ee"></circle>
+            <circle cx="240" cy="46" r="7" fill="#7c5cff"></circle>
+            <circle cx="400" cy="34" r="7" fill="#7c5cff"></circle>
+            <circle cx="560" cy="40" r="7" fill="#f9e061"></circle>
+          </svg>
+          <ol class="tk-vision-stages">
+            <li><strong>Live today</strong><span>Verify, trade, provide liquidity.</span></li>
+            <li><strong>Deeper markets</strong><span>Later stages have no dates.</span></li>
+            <li><strong>Tools for agents</strong><span>Public quotes and pool data.</span></li>
+            <li><strong>Long-term milestone</strong><span>Past $1B in TVL; stays out.</span></li>
+          </ol>
         </div>
-        <p class="tk-muted">Live today, a fixed-supply token on BNB Chain can be verified, traded, and used for liquidity. Later stages have no dates. Long-term milestone: growing the SoneVibe market past $1B in TVL. SONEVIBE's value is excluded from TVL. SONEVIBE is not required to use the public endpoints.</p>
       </section>
 
       <section class="tk-block" id="faq" aria-labelledby="faqTitle">
