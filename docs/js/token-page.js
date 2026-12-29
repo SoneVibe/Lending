@@ -1779,7 +1779,8 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
     const y = yOf(afterPrice);
     svg.appendChild(svgNode("circle", { cx: String(x), cy: String(y), r: "5", fill: "#c4b5fd" }));
     const labelX = x > right - 150 ? x - 128 : x + 8;
-    const labelY = y < top + 28 ? y + 18 : y - 10;
+    let labelY = y < top + 28 ? y + 18 : y - 10;
+    if (currentPrice > 0 && Math.abs(labelY - yOf(currentPrice)) < 16) labelY = yOf(currentPrice) + 18;
     svg.appendChild(svgNode("text", { x: String(labelX), y: String(labelY), fill: "#c4b5fd", "font-size": "12" }, "Selected " + afterPrice.toFixed(6)));
   }
 }
@@ -1897,17 +1898,24 @@ function downloadShareCard() {
     ctx.lineWidth = 3;
     ctx.beginPath();
     const points = curvePoints();
+    const prices = points.map((point) => point.price);
+    const minPrice = prices.length ? Math.min.apply(null, prices) : 0;
+    const maxPrice = prices.length ? Math.max.apply(null, prices) : 1;
     points.forEach((point, index) => {
-      const x = 64 + (index / Math.max(1, points.length - 1)) * 520;
-      const y = 470 - index * 6;
+      const x = 64 + (Math.log10(Math.max(point.spend, 1)) / 3) * 500;
+      const span = Math.max(maxPrice - minPrice, 0.0000001);
+      const y = 500 - ((point.price - minPrice) / span) * 180;
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
-    if (points.length) {
+    if (lastCurve && points.length) {
+      const span = Math.max(maxPrice - minPrice, 0.0000001);
+      const x = 64 + (Math.log10(Math.max(lastCurve.amount, 1)) / 3) * 500;
+      const y = 500 - ((lastCurve.after - minPrice) / span) * 180;
       ctx.fillStyle = "#c4b5fd";
       ctx.beginPath();
-      ctx.arc(64 + 520, 470 - (points.length - 1) * 6, 7, 0, Math.PI * 2);
+      ctx.arc(x, y, 7, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.fillStyle = "#d5deea";

@@ -146,7 +146,8 @@
 
 .tk-curve { min-width: 0; }
 .tk-curve-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
-.tk-curve-chart { width: 100%; height: auto; display: block; }
+.tk-curve-chart { width: 100%; height: auto; max-height: 280px; display: block; }
+.tk-home .tk-split p, .tk-home .tk-live-check p { overflow-wrap: anywhere; }
 .tk-curve-label { display: block; margin-top: 8px; color: #9aabc0; font-size: 0.82rem; }
 #curveAmount { width: 100%; accent-color: #51e7ee; }
 #curveAmountInput, #simAmount {
@@ -259,8 +260,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .tk-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tk-contract-row { flex-wrap: nowrap; align-items: center; }
   .tk-contract-row code {
-    flex: 1 1 12rem;
+    flex: 1 1 auto;
     font-size: 0.78rem;
     line-height: 1.35;
   }
