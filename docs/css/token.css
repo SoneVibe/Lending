@@ -1797,6 +1797,24 @@
 .tk-sticky { gap: 10px; align-items: center; }
 .tk-sticky-price { margin: 0; color: #fff; font-variant-numeric: tabular-nums; font-weight: 700; }
 .tk-hero, .tk-hero-card, .tk-pulse, .tk-path, .tk-hero-copy { min-width: 0; max-width: 100%; }
+.tk-token-line { color: #51e7ee; font-weight: 700; }
+.tk-ecosystem { width: 100%; height: auto; margin: 8px 0 16px; }
+.tk-proof-table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+.tk-proof-table th, .tk-proof-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid #272d41; color: #d5deea; }
+.tk-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 16px 0 0; }
+.tk-facts dt { color: #a4b0c9; font-size: 0.78rem; }
+.tk-facts dd { margin: 2px 0 0; color: #fff; font-variant-numeric: tabular-nums; }
+.tk-hero-safe code, #heroAddress, #contractAddress { overflow-wrap: anywhere; word-break: break-word; }
+.tk-curve { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 24px; margin-top: 18px; padding: 22px; border-top: 1px solid #272d41; }
+.tk-curve-chart { width: 100%; height: auto; background: #090c17; border-radius: 16px; }
+.tk-curve-line { stroke-dasharray: 800; stroke-dashoffset: 800; animation: tk-draw 900ms ease forwards; }
+.tk-curve-out { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tk-curve-out dt { color: #a4b0c9; }
+.tk-curve-out dd { margin: 2px 0 0; color: #fff; font-variant-numeric: tabular-nums; }
+#curveAmount { width: 100%; }
+@keyframes tk-draw { to { stroke-dashoffset: 0; } }
+@media (max-width: 900px) { .tk-curve, .tk-facts, .tk-curve-out { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .tk-curve-line { animation: none; stroke-dashoffset: 0; } }
 .tk-snippet { max-width: 100%; max-height: 9.5rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tk-stages { margin: 12px 0 0; padding-left: 1.1rem; color: #d5deea; }
 .tk-stages li { margin: 0 0 6px; }

@@ -38,6 +38,9 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
     "docsSearch",
     "A market machines already use",
     "The home of liquidity for the machine economy.",
+    "Live today.",
+    "id=\"faq\"",
+    "Explore the infrastructure of the machine economy.",
     "SONEVIBE's value is excluded from TVL",
     "id=\"narrative\"",
     "id=\"vision\"",
@@ -62,6 +65,19 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
   assert.equal(html.includes("$1B TVL"), false);
   assert.equal(html.includes("tk-alert"), true);
   assert.equal(/rgba\(255,\s*85,\s*85/.test(css), false);
+});
+
+test("token docs markdown follows the HTML section order", () => {
+  const markdown = fs.readFileSync(path.join(docs, "token-docs.md"), "utf8");
+  const headings = [...html.matchAll(/<section[^>]*id="([^"]+)"/g)].map((match) => match[1]);
+  const expected = ["vision", "narrative", "buy", "add-wallet", "liquidity", "sell", "contract", "tokenomics", "launch-liquidity", "safety", "controls", "verify", "api", "agent-guide", "faq"];
+  assert.deepEqual(headings, expected);
+  for (const title of ["Vision", "Narrative", "How to Buy", "Add to Wallet", "Provide liquidity", "How to Sell", "Contract and Pool", "Tokenomics", "Launch liquidity", "Official address", "Controls and review", "Verification", "Agent API", "Integration guide", "FAQ"]) {
+    assert.equal(markdown.includes("## " + title), true, title);
+  }
+  const toc = [...html.matchAll(/class="td-toc"[\s\S]*?<\/nav>/g)][0][0];
+  const tocIds = [...toc.matchAll(/href="#([^"]+)"/g)].map((match) => match[1]);
+  assert.deepEqual(tocIds, expected);
 });
 
 test("token docs search renders with textContent and does not read addresses from the URL", () => {

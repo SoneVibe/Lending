@@ -37,6 +37,7 @@ const DEAD = "0x000000000000000000000000000000000000dEaD";
 const PAGE_FILES = [
   ["js/token-config.js", configSource],
   ["js/token-page.js", pageSource],
+  ["js/token-curve.js", fs.readFileSync(path.join(docs, "js/token-curve.js"), "utf8")],
   ["token.html", html],
   ["css/token.css", css],
   ["nav.js", nav],
@@ -100,7 +101,8 @@ test("live URL helpers use the verified token and pool addresses", () => {
 test("token page copy is English and includes the required disclosures", () => {
   const required = [
     "Live on BNB Chain",
-    "SONEVIBE: the native token of the agent economy",
+    "The Open Market for the Machine Economy.",
+    "SONEVIBE · The native token of the agent economy · BNB Chain",
     LIVE_TOKEN,
     LIVE_POOL,
     "Only trust the SONEVIBE contract address published on this page and on official SoneVibe channels.",
@@ -113,10 +115,10 @@ test("token page copy is English and includes the required disclosures", () => {
     "USDT to SONEVIBE",
     "100,000,000 SONEVIBE",
     "100% fair-launch to market",
-    "Founder and team allocation at launch: 0%",
+    "0% founder and team allocation at launch",
     "Machines are already trading here.",
     "Your agent. Our liquidity.",
-    "The home of liquidity for the machine economy.",
+    "The Economic Infrastructure of the Autonomous Internet.",
     "0% token tax",
     "SONEVIBE's value is excluded from TVL",
     "token-docs.html#starter-block",
@@ -130,7 +132,13 @@ test("token page copy is English and includes the required disclosures", () => {
     "token-docs.html#launch-liquidity",
     "Outside the pool",
     "No yield for holders",
-    "At launch, everyone had access to SONEVIBE on the same terms through the public pool.",
+    "After launch, the team has bought from the same public pool.",
+    "btnCopyHero",
+    "Sell it right back",
+    "A mechanism, not a forecast.",
+    "Ask your agent to check SONEVIBE",
+    "Verifiable foundations",
+    "Fixed by the contracts",
     "variable, not guaranteed",
     "Nothing on this page is financial advice",
     "potential loss of principal",
@@ -248,7 +256,7 @@ test("every copy control has a handler hook", () => {
   const tokenButtons = html.match(/<button\b[^>]*>/g) || [];
   for (const button of tokenButtons) {
     if (!/copy/i.test(button) && !button.includes("btnShare") && !button.includes("btnCopy")) continue;
-    const handled = button.includes("data-copy-key") || button.includes("data-copy-target") || button.includes("id=\"btnCopy\"") || button.includes("id=\"btnShare\"") || button.includes("id=\"btnShareBottom\"") || button.includes("id=\"btnCopyMeta\"") || button.includes("id=\"btnCopyPrompt\"") || button.includes("id=\"btnCopyBot\"");
+    const handled = button.includes("data-copy-key") || button.includes("data-copy-target") || button.includes("id=\"btnCopy\"") || button.includes("id=\"btnShare\"") || button.includes("id=\"btnShareBottom\"") || button.includes("id=\"btnCopyMeta\"") || button.includes("id=\"btnCopyPrompt\"") || button.includes("id=\"btnCopyBot\"") || button.includes("id=\"btnCopyHero\"") || button.includes("id=\"btnShareCard\"");
     assert.equal(handled, true, button);
   }
   const docsHtml = fs.readFileSync(path.join(docs, "token-docs.html"), "utf8");
