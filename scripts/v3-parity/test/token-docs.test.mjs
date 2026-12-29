@@ -72,7 +72,12 @@ test("token docs markdown follows the HTML section order", () => {
   const requiredMarkdown = [
     "0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99",
     "0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8",
+    "0x55d398326f99059fF775485246999027B3197955",
+    "0xE8F28c9702526A309EF7B74c3B9d7579861b5fe0",
+    "0xfb1c199B8C6F906F86961E9b6943edE918Bf454c",
     "0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94",
+    "0x15E861a0b6f6AD1646a3002cfA924D59b114663C",
+    "0xf29597adbd046da03f4db4541ca9d6d0412535f94c397ac95768ee2f26a37c74",
     "about $0.001008 to about $9.973",
     "Fixed: 100,000,000 supply",
     "Can change: price and USDT in the pool",
@@ -81,6 +86,8 @@ test("token docs markdown follows the HTML section order", () => {
     "Nothing on this page is financial advice",
     "The team's first buys after launch, on December 28, 2026, received about 1,380 SONEVIBE for about 1.41 USDT from the public pool.",
     "token-docs.md",
+    "Tick spacing 200",
+    "Starter checks the pinned address",
   ];
   for (const text of requiredMarkdown) assert.equal(markdown.includes(text), true, text);
   const headings = [...html.matchAll(/<section[^>]*id="([^"]+)"/g)].map((match) => match[1]);
@@ -104,4 +111,7 @@ test("token docs search renders with textContent and does not read addresses fro
   assert.equal(js.includes("location.search"), false);
   assert.equal(js.includes("wallet_"), false);
   assert.equal(js.includes("eth_send"), false);
+  assert.equal(js.includes("function sectionBody"), true);
+  assert.equal(js.includes("function clipSnippet"), true);
+  assert.equal(js.includes('clone.querySelectorAll("h2, script, style")'), true);
 });

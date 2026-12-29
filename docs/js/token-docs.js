@@ -51,7 +51,14 @@ function sectionBody(section) {
 function clipSnippet(text, needle) {
   const lower = text.toLowerCase();
   const at = lower.indexOf(needle);
-  if (at < 0) return text.slice(0, 140);
+  if (at < 0) {
+    let end = Math.min(text.length, 140);
+    if (end < text.length) {
+      const space = text.lastIndexOf(" ", end);
+      if (space > 40) end = space;
+    }
+    return text.slice(0, end).trim();
+  }
   let start = Math.max(0, at - 36);
   if (start > 0) {
     const sentence = Math.max(text.lastIndexOf(". ", at), text.lastIndexOf("? ", at));
