@@ -46,39 +46,6 @@ export function spotPrice(sqrtPriceX96, decimals0, decimals1) {
   return s * s * 10 ** (decimals0 - decimals1);
 }
 
-const POOL_PRICE_SOURCE = /^SoneVibe V3 pool (0x[0-9a-fA-F]{40})$/i;
-
-export function priceSourcePool(source) {
-  const match = POOL_PRICE_SOURCE.exec(String(source || ""));
-  return match ? match[1] : null;
-}
-
-// TVL counts a token only when its USD price is an anchor / known price source,
-// or comes from a pool other than the one being valued. A missing source means
-// the price was taken from this pool's own spot.
-export function tvlPriceUsd({ price, source, poolAddress, knownPrice }) {
-  if (price == null || !Number.isFinite(price)) return { usd: null, excluded: false };
-  if (knownPrice || source === "stablecoin") return { usd: price, excluded: false };
-  const sourcePool = priceSourcePool(source);
-  if (sourcePool && lc(sourcePool) !== lc(poolAddress)) return { usd: price, excluded: false };
-  if (!sourcePool && source) return { usd: price, excluded: false };
-  return { usd: 0, excluded: true };
-}
-
-export function poolTvlUsd({
-  poolAddress, amount0, amount1, decimals0, decimals1,
-  price0, price1, source0, source1, known0, known1
-}) {
-  if (price0 == null || price1 == null || !Number.isFinite(price0) || !Number.isFinite(price1)) {
-    return { tvlUsd: null, excluded: false };
-  }
-  const side0 = tvlPriceUsd({ price: price0, source: source0, poolAddress, knownPrice: known0 });
-  const side1 = tvlPriceUsd({ price: price1, source: source1, poolAddress, knownPrice: known1 });
-  const tvlUsd = Number(formatUnits(amount0, decimals0)) * side0.usd
-    + Number(formatUnits(amount1, decimals1)) * side1.usd;
-  return { tvlUsd, excluded: side0.excluded || side1.excluded };
-}
-
 // USDT per 1 ETH, or null when the price must not be used.
 //
 // Usable for volume and for TVL only when all of the following hold:
