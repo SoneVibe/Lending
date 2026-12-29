@@ -13,7 +13,7 @@ import {
 } from "./token-config.js";
 import { poolTvl, TVL_METHOD } from "./v3/valuation.js";
 import { formatPrice, priceFloat, getSqrtRatioAtTick, MIN_SQRT_RATIO, MAX_SQRT_RATIO } from "./v3/math.js";
-import { quoteBuyThenSell, usdtPerSone } from "./token-curve.js";
+import { quoteBuyThenSell, swapExactIn, usdtPerSone } from "./token-curve.js";
 
 const ERC20_ABI = [
   "function name() view returns (string)",
@@ -81,6 +81,21 @@ let curveBlock = 0;
 let curveTimer = 0;
 let curveQuoteId = 0;
 let lastCurve = null;
+let curveSide = "buy";
+
+function formatAmount(value, digits) {
+  return Number(value).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
+}
+
+function sliderToAmount(slider) {
+  const t = Math.max(0, Math.min(1000, Number(slider))) / 1000;
+  return Math.max(1, Math.min(curveSide === "sell" ? 1000000 : 1000, Math.round(10 ** (t * (curveSide === "sell" ? 6 : 3)))));
+}
+
+function amountToSlider(amount) {
+  const maxExp = curveSide === "sell" ? 6 : 3;
+  return Math.round((Math.log10(Math.max(1, amount)) / maxExp) * 1000);
+}
 let lastLive = null;
 let preferredRpc = 0;
 let cachedSupply = null;
@@ -1671,7 +1686,8 @@ function bindRound2() {
 }
 
 function curveAmount() {
-  const raw = Number($("curveAmountInput")?.value || $("curveAmount")?.value || "10");
+  const typed = String($("curveAmountInput")?.value || "").replaceAll(",", "");
+  const raw = Number(typed || "10");
   return raw;
 }
 
@@ -1684,68 +1700,88 @@ function clearCurve(message) {
   lastCurve = null;
 }
 
-function drawCurve(currentPrice, afterPrice) {
+function svgNode(name, attrs, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+  Object.keys(attrs).forEach((key) => node.setAttribute(key, attrs[key]));
+  if (text) node.textContent = text;
+  return node;
+}
+
+function curvePoints() {
+  const points = [];
+  if (!lastLive || !curveTicks.length || !lastLive.liquidity) return points;
+  const state = {
+    sqrtPriceX96: lastLive.sqrtPriceX96,
+    tick: Number(lastLive.tick),
+    liquidity: lastLive.liquidity,
+    ticks: curveTicks,
+  };
+  const maxSpend = curveSide === "sell" ? 100000 : 1000;
+  for (let i = 0; i <= 28; i++) {
+    const spend = Math.max(1, (maxSpend * i) / 28);
+    try {
+      const amountIn = BigInt(Math.round(spend * 1e6)) * 10n ** 12n;
+      const token0 = curveToken0 || cfg.quoteAddress;
+      const token1 = curveToken1 || cfg.tokenAddress;
+      const zeroForOne = curveSide === "buy"
+        ? cfg.quoteAddress.toLowerCase() === token0.toLowerCase()
+        : cfg.tokenAddress.toLowerCase() === token0.toLowerCase();
+      const moved = swapExactIn(state, zeroForOne, amountIn);
+      const price = usdtPerSone(moved.sqrtPriceX96After, token0, cfg.quoteAddress);
+      if (price > 0) points.push({ spend, price });
+    } catch (error) {
+      break;
+    }
+  }
+  return points;
+}
+
+function drawCurve(currentPrice, afterPrice, selectedSpend) {
   const svg = $("curveChart");
   if (!svg) return;
   while (svg.firstChild) svg.removeChild(svg.firstChild);
-  const minP = 0.001008;
-  const maxP = 9.973;
-  const xOf = (price) => 36 + (Math.log(price / minP) / Math.log(maxP / minP)) * 568;
-  const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  const points = [];
-  if (lastLive && curveTicks.length && lastLive.liquidity) {
-    for (let i = 0; i <= 24; i++) {
-      const spend = 1 + (999 * i) / 24;
-      try {
-        const amountIn = BigInt(Math.round(spend * 1e6)) * 10n ** 12n;
-        const bought = quoteBuyThenSell(
-          { sqrtPriceX96: lastLive.sqrtPriceX96, tick: Number(lastLive.tick), liquidity: lastLive.liquidity, ticks: curveTicks },
-          curveToken0 || cfg.quoteAddress,
-          curveToken1 || cfg.tokenAddress,
-          cfg.tokenAddress,
-          cfg.quoteAddress,
-          amountIn,
-        );
-        const price = usdtPerSone(bought.sqrtPriceX96After, curveToken0 || cfg.quoteAddress, cfg.quoteAddress);
-        if (price > 0) points.push({ spend, price });
-      } catch (error) {
-        break;
-      }
-    }
+  const points = curvePoints();
+  const left = 62;
+  const right = 612;
+  const top = 28;
+  const bottom = 268;
+  const prices = points.map((point) => point.price).concat([currentPrice, afterPrice].filter((price) => price > 0));
+  const yMin = Math.min.apply(null, prices) * 0.998;
+  const yMax = Math.max.apply(null, prices) * 1.002;
+  const xMax = curveSide === "sell" ? 100000 : 1000;
+  const xOf = (spend) => left + (Math.log10(Math.max(spend, 1)) / Math.log10(xMax)) * (right - left);
+  const yOf = (price) => bottom - (Math.log(Math.max(price, yMin) / yMin) / Math.log(yMax / yMin)) * (bottom - top);
+  for (let i = 0; i <= 4; i++) {
+    const price = yMin * ((yMax / yMin) ** (i / 4));
+    const y = yOf(price);
+    svg.appendChild(svgNode("line", { x1: String(left), x2: String(right), y1: String(y), y2: String(y), stroke: "#243044" }));
+    svg.appendChild(svgNode("text", { x: "4", y: String(y + 4), fill: "#9aabc0", "font-size": "11" }, price.toFixed(6)));
   }
-  const plotted = points.map((point) => point.price).filter((price) => price > 0);
-  const yMin = plotted.length ? Math.min(currentPrice || plotted[0], ...plotted) : minP;
-  const yMax = plotted.length ? Math.max(currentPrice || plotted[0], ...plotted) * 1.002 : maxP;
-  const yOf = (price) => 236 - (Math.log(Math.max(price, yMin) / yMin) / Math.log(yMax / yMin)) * 188;
-  const d = points.length
-    ? points.map((point, index) => (index ? "L" : "M") + (36 + (point.spend / 1000) * 568).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ")
-    : "M36 220 L604 48";
-  path.setAttribute("d", d);
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "#51e7ee");
-  path.setAttribute("stroke-width", "2");
-  path.setAttribute("class", "tk-curve-line");
-  svg.appendChild(path);
-  const mark = (price, color, label) => {
-    if (!(price > 0)) return;
-    const y = Math.max(28, Math.min(236, yOf(price)));
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-    line.setAttribute("x1", "36");
-    line.setAttribute("x2", "604");
-    line.setAttribute("y1", String(y));
-    line.setAttribute("y2", String(y));
-    line.setAttribute("stroke", color);
-    svg.appendChild(line);
-    const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    text.setAttribute("x", "42");
-    text.setAttribute("y", String(Math.max(16, y - 6)));
-    text.setAttribute("fill", color);
-    text.setAttribute("font-size", "12");
-    text.textContent = label;
-    svg.appendChild(text);
-  };
-  mark(currentPrice, "#f9e061", "Now $" + currentPrice.toFixed(6));
-  if (afterPrice) mark(afterPrice, "#c4b5fd", "After $" + afterPrice.toFixed(6));
+  [1, 10, 100, xMax].forEach((tick) => {
+    if (tick > xMax) return;
+    const x = xOf(tick);
+    svg.appendChild(svgNode("line", { x1: String(x), x2: String(x), y1: String(top), y2: String(bottom), stroke: "#243044" }));
+    svg.appendChild(svgNode("text", { x: String(x), y: "292", fill: "#9aabc0", "font-size": "11", "text-anchor": "middle" }, formatAmount(tick, 0)));
+  });
+  svg.appendChild(svgNode("text", { x: String((left + right) / 2), y: "314", fill: "#9aabc0", "font-size": "12", "text-anchor": "middle" }, curveSide === "sell" ? "SONEVIBE sold" : "USDT bought"));
+  svg.appendChild(svgNode("text", { x: "8", y: "16", fill: "#9aabc0", "font-size": "12" }, "USDT per SONEVIBE"));
+  if (points.length) {
+    const d = points.map((point, index) => (index ? "L" : "M") + xOf(point.spend).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ");
+    svg.appendChild(svgNode("path", { d: d, fill: "none", stroke: "#51e7ee", "stroke-width": "2", class: "tk-curve-line" }));
+  }
+  if (currentPrice > 0) {
+    const y = yOf(currentPrice);
+    svg.appendChild(svgNode("line", { x1: String(left), x2: String(right), y1: String(y), y2: String(y), stroke: "#f9e061", "stroke-dasharray": "4 4" }));
+    svg.appendChild(svgNode("text", { x: String(left + 6), y: String(Math.max(16, y - 6)), fill: "#f9e061", "font-size": "12" }, "Now " + currentPrice.toFixed(6)));
+  }
+  if (afterPrice > 0 && selectedSpend > 0) {
+    const x = xOf(selectedSpend);
+    const y = yOf(afterPrice);
+    svg.appendChild(svgNode("circle", { cx: String(x), cy: String(y), r: "5", fill: "#c4b5fd" }));
+    const labelX = x > right - 150 ? x - 128 : x + 8;
+    const labelY = y < top + 28 ? y + 18 : y - 10;
+    svg.appendChild(svgNode("text", { x: String(labelX), y: String(labelY), fill: "#c4b5fd", "font-size": "12" }, "Selected " + afterPrice.toFixed(6)));
+  }
 }
 
 function renderCurveLocal() {
@@ -1754,8 +1790,9 @@ function renderCurveLocal() {
     return;
   }
   const amount = curveAmount();
-  if (!Number.isFinite(amount) || amount < 1 || amount > 1000) {
-    clearCurve("Choose an amount from 1 to 1,000 USDT.");
+  const maxAmount = curveSide === "sell" ? 1000000 : 1000;
+  if (!Number.isFinite(amount) || amount < 1 || amount > maxAmount) {
+    clearCurve(curveSide === "sell" ? "Choose an amount from 1 to 1,000,000 SONEVIBE." : "Choose an amount from 1 to 1,000 USDT.");
     return;
   }
   const amountIn = BigInt(Math.round(amount * 1e6)) * 10n ** 12n;
@@ -1770,19 +1807,32 @@ function renderCurveLocal() {
       clearCurve("Curve unavailable until pool liquidity is read.");
       return;
     }
-    const result = quoteBuyThenSell(state, curveToken0 || cfg.quoteAddress, curveToken1 || cfg.tokenAddress, cfg.tokenAddress, cfg.quoteAddress, amountIn);
-    const received = Number(result.amountOut) / 1e18;
-    const after = usdtPerSone(result.sqrtPriceX96After, cfg.quoteAddress, cfg.quoteAddress);
-    const current = usdtPerSone(lastLive.sqrtPriceX96, cfg.quoteAddress, cfg.quoteAddress);
-    const sellBack = Number(result.sellBackQuote) / 1e18;
-    setText("curveReceive", received.toLocaleString("en-US", { maximumFractionDigits: 2 }) + " SONEVIBE");
-    setText("curveAverage", (amount / received).toFixed(8) + " USDT");
-    setText("curveAfter", after.toFixed(8) + " USDT");
-    setText("curveSellBack", sellBack.toFixed(4) + " USDT");
-    setText("curveNote", "Sell it right back assumes nobody else trades before the sale. Computed from the pool state after this buy, at block " + curveBlock + ".");
-    setText("curveStatus", "Local curve result. Confirming with QuoterV2.");
-    drawCurve(current, after);
-    lastCurve = { amount, received, after, sellBack, block: curveBlock };
+    const token0 = curveToken0 || cfg.quoteAddress;
+    const current = usdtPerSone(lastLive.sqrtPriceX96, token0, cfg.quoteAddress);
+    let received;
+    let after;
+    let sellBack;
+    if (curveSide === "sell") {
+      const sold = swapExactIn(state, cfg.tokenAddress.toLowerCase() === token0.toLowerCase(), amountIn);
+      received = Number(sold.amountOut) / 1e18;
+      after = usdtPerSone(sold.sqrtPriceX96After, token0, cfg.quoteAddress);
+      sellBack = received;
+      setText("curveReceive", formatAmount(received, 4) + " USDT");
+      setText("curveAverage", formatAmount(received / amount, 8) + " USDT");
+      setText("curveSellBack", "Sell quote");
+    } else {
+      const result = quoteBuyThenSell(state, token0, curveToken1 || cfg.tokenAddress, cfg.tokenAddress, cfg.quoteAddress, amountIn);
+      received = Number(result.amountOut) / 1e18;
+      after = usdtPerSone(result.sqrtPriceX96After, token0, cfg.quoteAddress);
+      sellBack = Number(result.sellBackQuote) / 1e18;
+      setText("curveReceive", formatAmount(received, 2) + " SONEVIBE");
+      setText("curveAverage", formatAmount(amount / received, 8) + " USDT");
+      setText("curveSellBack", formatAmount(sellBack, 4) + " USDT");
+    }
+    setText("curveAfter", formatAmount(after, 8) + " USDT");
+    setText("curveStatus", "Block " + curveBlock + ". A mechanism, not a forecast. Sell it right back assumes nobody else trades. Price is variable, not guaranteed.");
+    drawCurve(current, after, amount);
+    lastCurve = { amount, received, after, sellBack, block: curveBlock, side: curveSide };
     $("curveAmount")?.setAttribute("aria-valuenow", String(amount));
   } catch (error) {
     clearCurve("This amount cannot fill inside the current pool range.");
@@ -1796,8 +1846,10 @@ async function confirmCurveQuote() {
     const provider = makeProvider(BSC_RPC_URLS[preferredRpc] || BSC_RPC_URLS[0]);
     const quoter = new window.ethers.Contract(checksumAddress(cfg.quoterV2Address), QUOTER_ABI, provider);
     const amountIn = BigInt(Math.round(lastCurve.amount * 1e6)) * 10n ** 12n;
+    const tokenIn = lastCurve.side === "sell" ? cfg.tokenAddress : cfg.quoteAddress;
+    const tokenOut = lastCurve.side === "sell" ? cfg.quoteAddress : cfg.tokenAddress;
     const quote = await quoter.quoteExactInputSingle.staticCall(
-      [cfg.quoteAddress, cfg.tokenAddress, amountIn, cfg.fee, 0],
+      [tokenIn, tokenOut, amountIn, cfg.fee, 0],
       { blockTag: curveBlock || lastLive.block },
     );
     releaseProvider(provider);
@@ -1808,8 +1860,9 @@ async function confirmCurveQuote() {
       clearCurve("QuoterV2 rejected this amount.");
       return;
     }
-    setText("curveReceive", (Number(amountOut) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 2 }) + " SONEVIBE");
-    setText("curveStatus", "You receive and pool price after confirmed with QuoterV2 at block " + (curveBlock || lastLive.block) + ".");
+    const confirmed = Number(amountOut) / 1e18;
+    setText("curveReceive", lastCurve.side === "sell" ? formatAmount(confirmed, 4) + " USDT" : formatAmount(confirmed, 2) + " SONEVIBE");
+    setText("curveStatus", "Block " + (curveBlock || lastLive.block) + ". QuoterV2 confirmed. A mechanism, not a forecast. Price is variable, not guaranteed.");
   } catch (error) {
     if (id !== curveQuoteId) return;
     setText("curveStatus", "Local curve result. QuoterV2 confirmation unavailable.");
@@ -1827,45 +1880,83 @@ function downloadShareCard() {
   canvas.width = 1200;
   canvas.height = 630;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#070b14";
-  ctx.fillRect(0, 0, 1200, 630);
-  ctx.fillStyle = "#51e7ee";
-  ctx.font = "28px sans-serif";
-  ctx.fillText("SONEVIBE quote card", 64, 90);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "42px sans-serif";
-  ctx.fillText(lastCurve ? lastCurve.amount + " USDT to about " + lastCurve.received.toFixed(2) + " SONEVIBE" : "Live quote unavailable", 64, 180);
-  ctx.font = "24px sans-serif";
-  ctx.fillStyle = "#d5deea";
-  ctx.fillText("Block " + (curveBlock || lastLive?.block || "pending"), 64, 250);
-  ctx.fillText(cfg.tokenAddress, 64, 300);
-  ctx.fillText("Quote is variable, not guaranteed. Not a forecast.", 64, 360);
-  ctx.fillText("BNB Chain · SoneVibe V3", 64, 420);
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "sonevibe-quote.png";
-    link.click();
-    URL.revokeObjectURL(url);
-  });
+  const paint = (logo) => {
+    ctx.fillStyle = "#070b14";
+    ctx.fillRect(0, 0, 1200, 630);
+    if (logo) ctx.drawImage(logo, 64, 48, 72, 72);
+    ctx.fillStyle = "#51e7ee";
+    ctx.font = "28px sans-serif";
+    ctx.fillText("SONEVIBE", 156, 92);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "40px sans-serif";
+    const headline = lastCurve
+      ? formatAmount(lastCurve.amount, 2) + (lastCurve.side === "sell" ? " SONEVIBE" : " USDT") + " to " + formatAmount(lastCurve.received, 2) + (lastCurve.side === "sell" ? " USDT" : " SONEVIBE")
+      : "Live quote unavailable";
+    ctx.fillText(headline, 64, 180);
+    ctx.strokeStyle = "#51e7ee";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    const points = curvePoints();
+    points.forEach((point, index) => {
+      const x = 64 + (index / Math.max(1, points.length - 1)) * 520;
+      const y = 470 - index * 6;
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    if (points.length) {
+      ctx.fillStyle = "#c4b5fd";
+      ctx.beginPath();
+      ctx.arc(64 + 520, 470 - (points.length - 1) * 6, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#d5deea";
+    ctx.font = "24px sans-serif";
+    ctx.fillText("Block " + (curveBlock || lastLive?.block || "pending"), 640, 280);
+    ctx.fillText(cfg.tokenAddress, 640, 330);
+    ctx.fillText("Quote is variable, not guaranteed.", 640, 380);
+    ctx.fillText("A mechanism, not a forecast.", 640, 420);
+    ctx.fillText("BNB Chain · SoneVibe V3", 640, 470);
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "sonevibe-quote.png";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+  };
+  const logo = new Image();
+  logo.onload = () => paint(logo);
+  logo.onerror = () => paint(null);
+  logo.src = "icons/sonevibe.png";
 }
 
 function bindCurve() {
   const sync = (value) => {
-    if ($("curveAmount")) $("curveAmount").value = String(value);
-    if ($("curveAmountInput")) $("curveAmountInput").value = String(value);
+    const amount = Number(String(value).replaceAll(",", ""));
+    if ($("curveAmount")) $("curveAmount").value = String(amountToSlider(amount));
+    if ($("curveAmountInput")) $("curveAmountInput").value = formatAmount(amount, 2);
     document.querySelectorAll("[data-curve-amount]").forEach((button) => {
-      button.setAttribute("aria-pressed", button.getAttribute("data-curve-amount") === String(value) ? "true" : "false");
+      button.setAttribute("aria-pressed", button.getAttribute("data-curve-amount") === String(amount) ? "true" : "false");
     });
     scheduleCurve();
   };
-  $("curveAmount")?.addEventListener("input", () => sync($("curveAmount").value));
-  $("curveAmountInput")?.addEventListener("input", () => sync($("curveAmountInput").value));
+  $("curveAmount")?.addEventListener("input", () => sync(sliderToAmount($("curveAmount").value)));
+  $("curveAmountInput")?.addEventListener("change", () => sync($("curveAmountInput").value));
   document.querySelectorAll("[data-curve-amount]").forEach((button) => {
     button.addEventListener("click", () => sync(button.getAttribute("data-curve-amount")));
   });
+  const setSide = (side) => {
+    curveSide = side;
+    $("curveBuy")?.setAttribute("aria-pressed", side === "buy" ? "true" : "false");
+    $("curveSell")?.setAttribute("aria-pressed", side === "sell" ? "true" : "false");
+    setText("curveUnit", side === "sell" ? "SONEVIBE" : "USDT");
+    sync(side === "sell" ? 1000 : 10);
+  };
+  $("curveBuy")?.addEventListener("click", () => setSide("buy"));
+  $("curveSell")?.addEventListener("click", () => setSide("sell"));
   $("btnShareCard")?.addEventListener("click", downloadShareCard);
   const hash = (location.hash || "").replace("#", "");
   const tab = { agents: "pathAgents", bots: "pathBots", earn: "pathEarn", trade: "pathTrade" }[hash];

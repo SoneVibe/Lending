@@ -224,6 +224,19 @@ function bindStarter() {
   });
 }
 
+function bindReader() {
+  const human = $("readerHuman");
+  const machine = $("readerMachine");
+  const show = (machineOn) => {
+    human?.setAttribute("aria-pressed", machineOn ? "false" : "true");
+    machine?.setAttribute("aria-pressed", machineOn ? "true" : "false");
+    if ($("humanPanel")) $("humanPanel").hidden = machineOn;
+    if ($("machinePanel")) $("machinePanel").hidden = !machineOn;
+  };
+  human?.addEventListener("click", () => show(false));
+  machine?.addEventListener("click", () => show(true));
+}
+
 function start() {
   const toc = document.querySelector(".td-toc-wrap");
   if (toc && window.matchMedia("(max-width: 900px)").matches) toc.removeAttribute("open");
@@ -232,6 +245,7 @@ function start() {
   bindLinks();
   bindToc();
   bindStarter();
+  bindReader();
   toc?.addEventListener("click", (event) => {
     if (event.target.closest && event.target.closest(".td-toc a") && window.matchMedia("(max-width: 900px)").matches) toc.removeAttribute("open");
   });
