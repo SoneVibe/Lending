@@ -29,10 +29,16 @@
     ],
   };
 
+  let TVL_METHOD = '';
   const valuationReady = Promise.all([import('./v3/valuation.js'), import('./v3/chains.js')]).then(([valuation, chains]) => {
     window.__poolTvl = valuation.poolTvl;
+    TVL_METHOD = valuation.TVL_METHOD;
     V3.tvlAnchors = (chains.CHAINS.bnb.tvlAnchors || []).map((a) => a.toLowerCase());
   }).catch(() => {});
+
+  function usePublishedPool(published, method) {
+    return !!(published && method && published.tvlMethod === method);
+  }
 
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -240,7 +246,7 @@
     if (fresh) {
       pools.forEach((p) => {
         const published = stats.pools[p.address];
-        if (!published || !published.tvlMethod) return;
+        if (!usePublishedPool(published, TVL_METHOD)) return;
         if (typeof published.tvlUsd === 'number' && Number.isFinite(published.tvlUsd)) p.tvl = published.tvlUsd;
         if (published.ownToken) p.ownToken = published.ownToken;
       });
@@ -291,6 +297,7 @@
   function ownTokenHtml(p) {
     const rows = Array.isArray(p.ownToken) ? p.ownToken : p.ownToken ? [p.ownToken] : [];
     return rows.map((row) => {
+      if (!row || typeof row !== 'object') return '';
       const amount = Number(row.amount);
       if (!isFinite(amount)) return '';
       const compact = amount >= 1e6 ? (Math.floor(amount / 1e6 * 100) / 100).toFixed(2) + 'M' : (Math.floor(amount * 100) / 100).toFixed(2);

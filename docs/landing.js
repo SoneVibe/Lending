@@ -143,8 +143,9 @@ async function load({key, chain}, tokenList, sources) {
       if (valued && typeof valued.usd === "number") p.tvlUsd = valued.usd;
       p.ownToken = valued?.excludedOwnToken || [];
     }
-    const known = result.pools.map(p => p.tvlUsd).filter(metric);
-    if (result.snapshot?.totals && known.length) result.snapshot = { ...snapshot, totals: { ...snapshot.totals, tvlUsd: known.reduce((a, b) => a + b, 0) } };
+    if (result.snapshot?.totals) {
+      result.snapshot = { ...snapshot, totals: { ...snapshot.totals, tvlUsd: snapshotTvlUsd(result.pools) } };
+    }
   }
   return result;
 }
@@ -322,11 +323,17 @@ const descriptions = {
   assets:"Only assets with a documented issuer, contract and exposure qualify. A token symbol does not establish equity ownership."
 };
 
+function snapshotTvlUsd(pools) {
+  const known = (pools || []).map(p => p && p.tvlUsd).filter(metric);
+  return known.length ? known.reduce((a, b) => a + b, 0) : null;
+}
+
 function ownTokenHome(p) {
   const rows = Array.isArray(p.ownToken) ? p.ownToken : p.ownToken ? [p.ownToken] : [];
   if (!rows.length) return "";
   return rows.map(row => {
-    const token = [p.token0, p.token1].find(t => t.address.toLowerCase() === String(row.address || "").toLowerCase());
+    if (!row || typeof row !== "object") return "";
+    const token = [p.token0, p.token1].find(t => t && t.address && t.address.toLowerCase() === String(row.address || "").toLowerCase());
     const amount = Number(row.amount);
     if (!token || !Number.isFinite(amount)) return "";
     const compact = amount >= 1e6 ? (Math.floor(amount / 1e6 * 100) / 100).toFixed(2) + "M" : (Math.floor(amount * 100) / 100).toFixed(2);

@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const app = read("docs/js/v3/app.js");
+const landing = read("docs/landing.js");
+const poolsV3 = read("docs/js/pools-v3.js");
 const { CHAINS } = await import("data:text/javascript;base64," + Buffer.from(read("docs/js/v3/chains.js")).toString("base64"));
 
 const valuationPath = path.join(root, "docs/js/v3/valuation.js");
@@ -138,4 +140,79 @@ test("shared poolTvl excludes SONEVIBE, counts anchors and stables", () => {
     poolAddress: OTHER_POOL, anchors
   });
   assert.ok(Math.abs(selfPriced.usd - 1.91) < 1e-9);
+});
+
+test("stats arrival recomputes pool row TVL from statsPoolTvl", () => {
+  assert.match(extractFn(app, "loadStats"), /refreshDisplayedTvl\(\)/);
+  assert.match(extractFn(app, "loadPools"), /applyPublishedRowTvl/);
+  assert.match(extractFn(app, "refreshDisplayedTvl"), /applyPublishedRowTvl/);
+  assert.match(extractFn(app, "refreshDisplayedTvl"), /refreshMintFeeTvl/);
+  const applyPublishedRowTvl = new Function(
+    "statsPoolTvl",
+    "ownTokensFromStats",
+    extractFn(app, "applyPublishedRowTvl") + "\nreturn applyPublishedRowTvl;"
+  )(
+    (address) => String(address).toLowerCase() === LAUNCH_POOL.toLowerCase()
+      ? { tvlUsd: 1.405544696106822944, ownToken: [{ address: SONEVIBE, amount: 99998619.75550176, symbol: "SONEVIBE" }] }
+      : null,
+    (published) => published.ownToken
+  );
+  const row = { pool: { address: LAUNCH_POOL }, pair: {}, usd: 100816.08, ownTokens: [] };
+  applyPublishedRowTvl(row);
+  assert.equal(row.usd, 1.405544696106822944);
+  assert.equal(row.ownTokens[0].symbol, "SONEVIBE");
+  const other = { pool: { address: WBNB_POOL }, pair: {}, usd: 8.98, ownTokens: [] };
+  applyPublishedRowTvl(other);
+  assert.equal(other.usd, 8.98);
+});
+
+test("pools page uses published TVL only when tvlMethod matches independent-price-v1", () => {
+  assert.match(poolsV3, /valuation\.TVL_METHOD/);
+  assert.match(poolsV3, /published\.tvlMethod === method/);
+  const usePublishedPool = new Function(extractFn(poolsV3, "usePublishedPool") + "\nreturn usePublishedPool;")();
+  assert.equal(usePublishedPool({ tvlMethod: "independent-price-v1", tvlUsd: 1.41 }, "independent-price-v1"), true);
+  assert.equal(usePublishedPool({ tvlMethod: "legacy-both-sides", tvlUsd: 100816.08 }, "independent-price-v1"), false);
+  assert.equal(usePublishedPool({ tvlMethod: true, tvlUsd: 100816.08 }, "independent-price-v1"), false);
+  assert.equal(usePublishedPool({ tvlUsd: 100816.08 }, "independent-price-v1"), false);
+  assert.equal(usePublishedPool({ tvlMethod: "independent-price-v1" }, ""), false);
+});
+
+test("home totals use the recalculated sum, or null when nothing can be valued", () => {
+  assert.match(landing, /tvlUsd: snapshotTvlUsd\(result\.pools\)/);
+  assert.equal(landing.includes("snapshot.totals.tvlUsd"), false);
+  const metric = (n) => Number.isFinite(n) && n >= 0;
+  const snapshotTvlUsd = new Function("metric", extractFn(landing, "snapshotTvlUsd") + "\nreturn snapshotTvlUsd;")(metric);
+  assert.equal(snapshotTvlUsd([{ tvlUsd: 1.41 }, { tvlUsd: 8.98 }]), 10.39);
+  assert.equal(snapshotTvlUsd([{ tvlUsd: null }, { tvlUsd: undefined }, {}]), null);
+  assert.equal(snapshotTvlUsd([]), null);
+});
+
+test("malformed ownToken entries are skipped without throwing", () => {
+  const esc = (s) => String(s ?? "");
+  const ownTokenHtml = new Function("esc", extractFn(poolsV3, "ownTokenHtml") + "\nreturn ownTokenHtml;")(esc);
+  const ownTokenHome = new Function("esc", extractFn(landing, "ownTokenHome") + "\nreturn ownTokenHome;")(esc);
+  const ownTokensFromStats = new Function(
+    "ownTokensFromBalances",
+    "routeAddress",
+    "displaySymbol",
+    extractFn(app, "ownTokensFromStats") + "\nreturn ownTokensFromStats;"
+  )(() => [], (meta) => meta.address, (meta) => meta.symbol);
+  const pool = {
+    ownToken: [null, { amount: 1 }, { address: SONEVIBE }, { address: SONEVIBE, amount: 99998619.75550176 }],
+    tokens: [{ address: SONEVIBE.toLowerCase(), symbol: "SONEVIBE" }],
+    token0: { address: USDT, symbol: "USDT" },
+    token1: { address: SONEVIBE, symbol: "SONEVIBE" }
+  };
+  assert.doesNotThrow(() => ownTokenHtml(pool));
+  assert.match(ownTokenHtml(pool), /99\.99M SONEVIBE in pool · our own token, not in TVL/);
+  assert.equal(ownTokenHtml({ ownToken: [null], tokens: pool.tokens }), "");
+  assert.doesNotThrow(() => ownTokenHome(pool));
+  assert.match(ownTokenHome(pool), /99\.99M SONEVIBE in pool · our own token, not in TVL/);
+  assert.equal(ownTokenHome({ ownToken: [null], token0: pool.token0, token1: pool.token1 }), "");
+  const pair = { meta0: { address: USDT, symbol: "USDT" }, meta1: { address: SONEVIBE, symbol: "SONEVIBE" } };
+  assert.deepEqual(ownTokensFromStats({ ownToken: [null] }, pair, 1n, 2n), []);
+  assert.deepEqual(
+    ownTokensFromStats({ ownToken: [null, { address: SONEVIBE, amount: 12.5 }] }, pair, 1n, 2n),
+    [{ address: SONEVIBE.toLowerCase(), amount: 12.5, symbol: "SONEVIBE" }]
+  );
 });

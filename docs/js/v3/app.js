@@ -2628,6 +2628,7 @@ import {
     const wrap = document.createElement("div");
     wrap.className = "v3-own-token";
     entries.forEach((entry) => {
+      if (!entry || typeof entry !== "object" || !entry.symbol || !Number.isFinite(Number(entry.amount))) return;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "v3-own-token-btn";
@@ -2645,7 +2646,7 @@ import {
       wrap.appendChild(button);
       wrap.appendChild(detail);
     });
-    return wrap;
+    return wrap.childNodes.length ? wrap : null;
   }
 
   function ownTokensFromBalances(pair, amount0, amount1) {
@@ -2764,12 +2765,51 @@ import {
   function ownTokensFromStats(entry, pair, amount0, amount1) {
     const live = ownTokensFromBalances(pair, amount0, amount1);
     if (live.length) return live;
-    const rows = Array.isArray(entry.ownToken) ? entry.ownToken : entry.ownToken ? [entry.ownToken] : [];
-    return rows.map((row) => {
+    const rows = Array.isArray(entry && entry.ownToken) ? entry.ownToken : entry && entry.ownToken ? [entry.ownToken] : [];
+    return rows.filter((row) => row && typeof row === "object").map((row) => {
       const address = String(row.address || "").toLowerCase();
       const meta = [pair.meta0, pair.meta1].find((token) => (routeAddress(token) || "").toLowerCase() === address);
       return { address, amount: Number(row.amount), symbol: meta ? displaySymbol(meta) : (row.symbol || "") };
     }).filter((row) => row.symbol && Number.isFinite(row.amount));
+  }
+
+  // When fresh stats publish independent-price-v1 TVL, overwrite a row that was valued live.
+  function applyPublishedRowTvl(row) {
+    if (!row || !row.pool || !row.pair) return;
+    const published = statsPoolTvl(row.pool.address);
+    if (!published) return;
+    row.usd = typeof published.tvlUsd === "number" && Number.isFinite(published.tvlUsd) ? published.tvlUsd : null;
+    row.ownTokens = ownTokensFromStats(published, row.pair, row.b0, row.b1);
+  }
+
+  function refreshMintFeeTvl() {
+    const map = state.mintFeeInfo;
+    const pair = mintPair();
+    if (!map || !pair) return;
+    const seq = state.mintSeq;
+    Object.keys(map).forEach((fee) => {
+      const info = map[fee];
+      if (!info || !info.exists || !info.pool) return;
+      readPoolTvl(info.pool, pair.meta0, pair.meta1).then((tvl) => {
+        if (seq !== state.mintSeq || state.mintFeeInfo !== map) return;
+        info.tvlUsd = tvl ? tvl.usd : null;
+        paintMintFees();
+      }).catch(() => {});
+    });
+  }
+
+  function refreshDisplayedTvl() {
+    if (state.poolRows && state.poolRows.length) {
+      state.poolRows.forEach(applyPublishedRowTvl);
+      renderPoolRows();
+    }
+    if (state.tokenIn && state.tokenOut && !isWrap() && !sameToken(state.tokenIn, state.tokenOut)) {
+      refreshSwapTvl(state.swapPool);
+    }
+    if (state.mintA && state.mintB) {
+      renderPoolInfo();
+      refreshMintFeeTvl();
+    }
   }
 
   async function readPoolTvl(pool, tokenA, tokenB) {
@@ -2971,7 +3011,7 @@ import {
     state.stats = next;
     renderHero();
     renderPairStats();
-    if (state.poolRows) renderPoolRows();
+    refreshDisplayedTvl();
   }
 
   function setMetric(id, text, sub, title) {
@@ -4549,7 +4589,7 @@ import {
     infos.forEach((info) => {
       if (info.unavailable) return;
       const exists = !!(info.pool && info.pool.sqrtPrice > 0n);
-      map[info.fee] = { exists, liquidity: info.pool ? info.pool.liquidity : 0n };
+      map[info.fee] = { exists, liquidity: info.pool ? info.pool.liquidity : 0n, pool: exists ? info.pool : null };
       if (exists && (best == null || map[info.fee].liquidity > map[best].liquidity)) best = info.fee;
     });
     state.mintFeeInfo = map;
@@ -6368,6 +6408,7 @@ import {
         return Object.assign({}, f, { b0, b1, usd: valued.usd, ownTokens: valued.ownTokens || [] });
       }));
       if (seq !== state.poolsSeq) return;
+      rows.forEach(applyPublishedRowTvl);
       sortPoolRows(rows);
       state.poolRows = rows;
       renderHero();
