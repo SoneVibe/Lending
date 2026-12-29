@@ -136,10 +136,8 @@
 }
 .tk-contract-row code span { display: inline; }
 .tk-home .tk-split code, .tk-home .tk-live-check code {
-  display: inline-block;
-  max-width: 100%;
+  display: inline;
   overflow-wrap: anywhere;
-  word-break: break-all;
 }
 .tk-safety-note {
   margin-top: 10px;
@@ -222,7 +220,8 @@
 .tk-ecosystem { width: 100%; height: auto; }
 .tk-figure { margin: 0; }
 .tk-figure-value { margin: 0; font-size: clamp(3rem, 6vw, 5rem); line-height: 0.9; color: #51e7ee; }
-.tk-proof-table { width: 100%; border-collapse: collapse; }
+.tk-proof-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
+.tk-proof-table th, .tk-proof-table td { overflow-wrap: anywhere; }
 .tk-proof-table th, .tk-proof-table td {
   text-align: left;
   padding: 10px 8px 10px 0;

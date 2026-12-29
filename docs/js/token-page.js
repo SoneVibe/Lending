@@ -1778,10 +1778,15 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
     const x = xOf(selectedSpend);
     const y = yOf(afterPrice);
     svg.appendChild(svgNode("circle", { cx: String(x), cy: String(y), r: "5", fill: "#c4b5fd" }));
-    const labelX = x > right - 168 ? x - 156 : x + 10;
-    let labelY = y < top + 36 ? y + 20 : y - 12;
-    if (currentPrice > 0 && Math.abs(labelY - (yOf(currentPrice) - 6)) < 18) labelY = yOf(currentPrice) + 20;
-    svg.appendChild(svgNode("text", { x: String(labelX), y: String(labelY), fill: "#c4b5fd", "font-size": "12" }, "Selected " + afterPrice.toFixed(6)));
+    const label = "Selected " + afterPrice.toFixed(6);
+    const labelWidth = 132;
+    let labelX = x + 10;
+    if (labelX + labelWidth > right) labelX = x - labelWidth - 8;
+    let labelY = y - 14;
+    if (labelY < top + 14) labelY = y + 20;
+    if (currentPrice > 0 && Math.abs(labelY - (yOf(currentPrice) - 6)) < 16) labelY = Math.max(top + 14, yOf(currentPrice) - 22);
+    if (labelY > bottom - 6) labelY = y - 14;
+    svg.appendChild(svgNode("text", { x: String(labelX), y: String(labelY), fill: "#c4b5fd", "font-size": "12" }, label));
   }
 }
 
