@@ -114,6 +114,20 @@ function formatTokenAmount(raw, decimals) {
   return whole.toLocaleString("en-US") + "." + fracText;
 }
 
+function formatSellUsdt(raw) {
+  const n = Number(window.ethers.formatUnits(raw, 18));
+  if (!Number.isFinite(n)) return "Unavailable";
+  if (n >= 1) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (n >= 0.1) return n.toFixed(3);
+  return n.toFixed(4);
+}
+
+function formatBuySone(raw) {
+  const n = Number(window.ethers.formatUnits(raw, 18));
+  if (!Number.isFinite(n)) return "Unavailable";
+  return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
 function formatCount(text) {
   const n = Number(text);
   if (!Number.isFinite(n)) return String(text);
@@ -173,9 +187,9 @@ async function copyAddress() {
   const address = checksumAddress(cfg.tokenAddress);
   try {
     await writeClipboard(address);
-    setText("copyStatus", "Contract address copied.");
+    setText("copyStatus", "Address copied");
   } catch (error) {
-    setText("copyStatus", "Copy failed. Select the address and copy it manually.");
+    setText("copyStatus", "Could not copy. Select the full address to copy it.");
     selectText($("contractAddress"));
   }
 }
@@ -184,18 +198,26 @@ async function sharePage() {
   const url = cfg.pageUrl;
   try {
     if (navigator.share) {
-      await navigator.share({ title: "SONEVIBE", url: url });
+      await navigator.share({
+        title: "SONEVIBE",
+        text: "SONEVIBE is the native token of the agent economy on BNB Chain, built for AI agents, bots, and humans. 100% fair launch, 100,000,000 fixed supply, and a permanent launch LP position.",
+        url: url,
+      });
       setText("shareStatus", "Share sheet opened.");
+      setText("shareStatusClose", "Share sheet opened.");
       return;
     }
     await writeClipboard(url);
     setText("shareStatus", "Page link copied");
+    setText("shareStatusClose", "Page link copied");
   } catch (error) {
     try {
       await writeClipboard(url);
       setText("shareStatus", "Page link copied");
+      setText("shareStatusClose", "Page link copied");
     } catch (copyError) {
       setText("shareStatus", "Copy failed. Select the page URL and copy it manually.");
+      setText("shareStatusClose", "Copy failed. Select the page URL and copy it manually.");
     }
   }
 }
@@ -334,7 +356,7 @@ function renderIdentity() {
   }
 
   setActionState(live);
-  setHidden("verifyCard", !live);
+  setHidden("verifyReads", !live);
   renderChart();
   renderFeeds();
   renderMetadata();
@@ -441,7 +463,7 @@ function quoteTable(rows, side) {
   table.className = "tk-quote-table";
   const head = document.createElement("thead");
   const hr = document.createElement("tr");
-  ["Amount", "You receive", "Price impact"].forEach((label) => {
+  ["Amount", "You receive", "Cost vs pool price"].forEach((label) => {
     const th = document.createElement("th");
     th.scope = "col";
     th.textContent = label;
@@ -452,11 +474,19 @@ function quoteTable(rows, side) {
   const body = document.createElement("tbody");
   rows.filter((row) => row.side === side).forEach((row) => {
     const tr = document.createElement("tr");
-    [row.amountText, row.outText, row.impactText].forEach((value) => {
+    if (row.spanText) {
       const td = document.createElement("td");
-      td.textContent = value;
+      td.colSpan = 3;
+      td.className = "tk-quote-span";
+      td.textContent = row.spanText;
       tr.appendChild(td);
-    });
+    } else {
+      [row.amountText, row.outText, row.impactText].forEach((value) => {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.appendChild(td);
+      });
+    }
     body.appendChild(tr);
   });
   table.appendChild(body);
@@ -525,23 +555,31 @@ function renderRangeChart(segments, currentPrice, launch) {
   let minP = Math.min.apply(null, prices);
   let maxP = Math.max.apply(null, prices);
   if (rangeMode === "near" && currentPrice > 0) {
-    minP = Math.max(minP, currentPrice / 4);
-    maxP = Math.min(maxP, currentPrice * 4);
+    minP = Math.min(minP, currentPrice / 2);
+    maxP = Math.max(Math.min(maxP, currentPrice * 2), currentPrice * 1.05);
+    minP = Math.max(minP, currentPrice / 2);
   }
+  if (rangeMode === "full") {
+    maxP = Math.max(maxP, 9.973);
+  }
+  const useLog = rangeMode === "full";
   const logMin = Math.log(Math.max(minP, 1e-12));
   const logMax = Math.log(Math.max(maxP, minP * 1.01));
   const width = 640;
-  const height = 260;
-  const padLeft = 54;
-  const padRight = 16;
-  const padTop = 28;
-  const padBottom = 36;
+  const height = 210;
+  const padLeft = 18;
+  const padRight = 18;
+  const padTop = 26;
+  const padBottom = 34;
   const maxL = segments.reduce((max, row) => row.liquidity > max ? row.liquidity : max, 0);
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 " + width + " " + height);
   svg.setAttribute("aria-hidden", "true");
   const xOf = (price) => {
-    const t = (Math.log(Math.max(price, 1e-12)) - logMin) / (logMax - logMin);
+    const safe = Math.max(price, 1e-12);
+    const t = useLog
+      ? (Math.log(safe) - logMin) / (logMax - logMin)
+      : (safe - minP) / Math.max(maxP - minP, 1e-12);
     return padLeft + Math.max(0, Math.min(1, t)) * (width - padLeft - padRight);
   };
   const axis = document.createElementNS("http://www.w3.org/2000/svg", "line");
@@ -551,34 +589,64 @@ function renderRangeChart(segments, currentPrice, launch) {
   axis.setAttribute("y2", String(height - padBottom));
   axis.setAttribute("stroke", "rgba(255,255,255,0.25)");
   svg.appendChild(axis);
-  const ticks = rangeMode === "full"
-    ? [minP, Math.sqrt(minP * maxP), maxP]
-    : [minP, (minP + maxP) / 2, maxP];
-  ticks.forEach((price) => {
+  if (currentPrice > 0) {
+    const split = xOf(currentPrice);
+    const leftShade = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    leftShade.setAttribute("x", String(padLeft));
+    leftShade.setAttribute("y", String(padTop));
+    leftShade.setAttribute("width", String(Math.max(0, split - padLeft)));
+    leftShade.setAttribute("height", String(height - padTop - padBottom));
+    leftShade.setAttribute("fill", "rgba(95,242,223,0.08)");
+    const rightShade = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    rightShade.setAttribute("x", String(split));
+    rightShade.setAttribute("y", String(padTop));
+    rightShade.setAttribute("width", String(Math.max(0, width - padRight - split)));
+    rightShade.setAttribute("height", String(height - padTop - padBottom));
+    rightShade.setAttribute("fill", "rgba(139,124,255,0.10)");
+    svg.appendChild(leftShade);
+    svg.appendChild(rightShade);
+  }
+  const ticks = [];
+  if (useLog) {
+    const steps = 4;
+    for (let i = 0; i <= steps; i++) {
+      ticks.push(Math.exp(logMin + (logMax - logMin) * (i / steps)));
+    }
+  } else {
+    ticks.push(minP, (minP + maxP) / 2, maxP);
+  }
+  ticks.forEach((price, index) => {
     const x = xOf(price);
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
     label.setAttribute("x", String(x));
-    label.setAttribute("y", String(height - 12));
-    label.setAttribute("fill", "#9fb0c7");
-    label.setAttribute("font-size", "11");
-    label.setAttribute("text-anchor", "middle");
-    label.textContent = "$" + price.toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+    label.setAttribute("y", String(height - 10));
+    label.setAttribute("fill", "#c5d0de");
+    label.setAttribute("font-size", "22");
+    label.setAttribute("text-anchor", index === 0 ? "start" : index === ticks.length - 1 ? "end" : "middle");
+    label.textContent = "$" + (price >= 1 ? price.toFixed(2) : price.toFixed(price >= 0.01 ? 3 : 6));
     svg.appendChild(label);
   });
   for (let i = 0; i < segments.length; i++) {
     const row = segments[i];
     if (row.priceHigh < minP || row.priceLow > maxP) continue;
-    const x1 = xOf(Math.max(row.priceLow, minP));
-    const x2 = xOf(Math.min(row.priceHigh, maxP));
     const h = maxL > 0 ? (row.liquidity / maxL) * (height - padTop - padBottom) : 0;
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    rect.setAttribute("x", String(Math.min(x1, x2)));
-    rect.setAttribute("y", String(height - padBottom - h));
-    rect.setAttribute("width", String(Math.max(2, Math.abs(x2 - x1))));
-    rect.setAttribute("height", String(Math.max(1, h)));
-    const mid = (row.priceLow + row.priceHigh) / 2;
-    rect.setAttribute("fill", mid <= currentPrice ? "rgba(139,124,255,0.75)" : "rgba(95,242,223,0.7)");
-    svg.appendChild(rect);
+    const draw = (from, to, fill) => {
+      if (!(to > from)) return;
+      const x1 = xOf(from);
+      const x2 = xOf(to);
+      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      rect.setAttribute("x", String(Math.min(x1, x2)));
+      rect.setAttribute("y", String(height - padBottom - h));
+      rect.setAttribute("width", String(Math.max(2, Math.abs(x2 - x1))));
+      rect.setAttribute("height", String(Math.max(1, h)));
+      rect.setAttribute("fill", fill);
+      svg.appendChild(rect);
+    };
+    const low = Math.max(row.priceLow, minP);
+    const high = Math.min(row.priceHigh, maxP);
+    if (currentPrice > 0 && low < currentPrice) draw(low, Math.min(high, currentPrice), "rgba(95,242,223,0.82)");
+    if (currentPrice > 0 && high > currentPrice) draw(Math.max(low, currentPrice), high, "rgba(139,124,255,0.82)");
+    if (!(currentPrice > 0)) draw(low, high, "rgba(139,124,255,0.82)");
   }
   if (currentPrice > 0) {
     const x = xOf(currentPrice);
@@ -591,7 +659,7 @@ function renderRangeChart(segments, currentPrice, launch) {
     tag.setAttribute("x", String(Math.min(width - 90, Math.max(padLeft, x + 6))));
     tag.setAttribute("y", "16");
     tag.setAttribute("fill", "#f9e061");
-    tag.setAttribute("font-size", "11");
+    tag.setAttribute("font-size", "15");
     tag.textContent = "$" + currentPrice.toFixed(6);
     line.setAttribute("stroke", "#f9e061");
     line.setAttribute("stroke-width", "2");
@@ -815,7 +883,7 @@ async function readLiveCycle() {
     const soneAmount = Number(window.ethers.formatUnits(live.poolSone, 18));
     setText("marketUsdt", formatTokenAmount(live.poolUsdt, 18) + " USDT in the pool, including unclaimed fees");
     setText("sellUsdtLive", "USDT in pool: " + formatTokenAmount(live.poolUsdt, 18) + " USDT.");
-    setText("marketSellCap", live.sellCap == null ? "Unavailable" : formatTokenAmount(live.sellCap, 18) + " USDT");
+    setText("marketSellCap", live.sellCap == null ? "Unavailable" : formatSellUsdt(live.sellCap) + " USDT");
 
     let tvlText = "Unavailable";
     if (fresh && statsPool && statsPool.tvlMethod === TVL_METHOD && typeof statsPool.tvlUsd === "number" && Number.isFinite(statsPool.tvlUsd) && statsPool.tvlUsd >= 0) {
@@ -837,13 +905,14 @@ async function readLiveCycle() {
         tvlText = "$" + valued.usd.toLocaleString("en-US", { maximumFractionDigits: 2 });
       }
     }
-    setText("marketTvl", tvlText === "Unavailable" ? "Unavailable" : tvlText + " · USDT at $1");
-    setText("ownTokenLabel", formatOwnAmount(soneAmount) + " SONEVIBE");
+    setText("marketTvl", tvlText);
+    setText("marketUsdt", "USDT in pool");
+    setText("ownTokenLabel", formatOwnAmount(soneAmount) + " SONEVIBE in pool · our own token, not in TVL");
 
-    const feeNote = "The factory owner can later enable a protocol fee (feeProtocol) on this pool.";
     if (Number.isFinite(live.feeProtocol)) {
-      setText("feeProtocolNote", feeNote + " Current feeProtocol: " + live.feeProtocol + ".");
-      setText("launchFeeProtocol", feeNote + " Current feeProtocol: " + live.feeProtocol + ".");
+      const feeText = live.feeProtocol === 0 ? "Protocol fee: 0%." : "Protocol fee: on.";
+      setText("feeProtocolNote", feeText + " The factory owner can enable a protocol fee later.");
+      setText("launchFeeProtocol", feeText);
     }
 
     if (live.supply === expectedSupply() && live.poolSone + live.deadSone <= live.supply) {
@@ -890,21 +959,20 @@ async function readLiveCycle() {
         continue;
       }
       if (quoteRejected(item.amountOut, item.sqrtAfter)) {
-        const filled = item.filledIn > 0n ? formatTokenAmount(item.filledIn, 18) : "an unknown amount of";
-        const note = spec.side === "Sell"
-          ? "The pool can accept " + filled + " of " + spec.amount + " SONEVIBE and would return " + formatTokenAmount(item.amountOut, 18) + " USDT. The remaining amount cannot be filled."
-          : "The pool can deliver " + formatTokenAmount(item.amountOut, 18) + " SONEVIBE for this order. Reduce your order size.";
+        const filled = item.filledIn > 0n
+          ? Math.round(Number(window.ethers.formatUnits(item.filledIn, 18))).toLocaleString("en-US")
+          : "";
+        const spanText = spec.side === "Sell" && filled
+          ? "Insufficient liquidity. Up to about " + filled + " SONEVIBE can be sold for " + formatSellUsdt(item.amountOut) + " USDT."
+          : "Insufficient liquidity.";
         rendered.push({
           side: spec.side,
-          amount: spec.amount,
-          unitIn: spec.unitIn,
           amountText: formatCount(spec.amount) + " " + spec.unitIn,
-          outText: "Insufficient liquidity",
-          impactText: "Partial fill",
+          spanText: spanText,
         });
         continue;
       }
-      const outHuman = formatTokenAmount(item.amountOut, 18) + " " + spec.unitOut;
+      const outHuman = (spec.side === "Sell" ? formatSellUsdt(item.amountOut) : formatBuySone(item.amountOut)) + " " + spec.unitOut;
       let impact = "Includes the 1% pool fee";
       if (price && price > 0) {
         const amountIn = Number(spec.amount);
@@ -986,7 +1054,7 @@ async function verifyOnChain() {
     const supplyOk = result.totalSupply === expectedSupply();
     const metaOk = result.name === cfg.name && result.symbol === cfg.symbol && result.decimals === cfg.decimals;
     if (supplyOk && metaOk) {
-      $("verifyCard")?.classList.add("is-ok");
+      $("verifyReads")?.classList.add("is-ok");
       markStatus("verifyStatus", "On-chain values match the published SONEVIBE specification.", true);
     } else {
       markStatus("verifyStatus", "On-chain values do not match the published SONEVIBE specification. Do not trade this address.", false);
@@ -1007,7 +1075,45 @@ function scheduleReads() {
   }, READ_MS);
 }
 
+function bindPaths() {
+  const tabs = [
+    ["pathAgents", "panelAgents"],
+    ["pathBots", "panelBots"],
+    ["pathEarn", "panelEarn"],
+    ["pathTrade", "panelTrade"],
+  ];
+  const select = (index, focusTab) => {
+    tabs.forEach(([tabId, panelId], current) => {
+      const selected = current === index;
+      const tab = $(tabId);
+      const panel = $(panelId);
+      if (tab) {
+        tab.setAttribute("aria-selected", selected ? "true" : "false");
+        tab.tabIndex = selected ? 0 : -1;
+      }
+      if (panel) panel.hidden = !selected;
+    });
+    if (focusTab) $(tabs[index][0])?.focus();
+  };
+  tabs.forEach(([tabId], index) => {
+    const tab = $(tabId);
+    if (!tab) return;
+    tab.addEventListener("click", () => select(index, false));
+    tab.addEventListener("keydown", (event) => {
+      let next = index;
+      if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      select(next, true);
+    });
+  });
+}
+
 function bind() {
+  bindPaths();
   $("btnCopy")?.addEventListener("click", copyAddress);
   $("btnWallet")?.addEventListener("click", addToWallet);
   $("btnShare")?.addEventListener("click", sharePage);

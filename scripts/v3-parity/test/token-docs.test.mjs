@@ -36,6 +36,11 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
     "id=\"launch-liquidity\"",
     "Launch liquidity position #19",
     "docsSearch",
+    "A market machines already use",
+    "The home of liquidity for the machine economy.",
+    "SONEVIBE's value is excluded from TVL",
+    "id=\"narrative\"",
+    "id=\"vision\"",
   ];
   for (const text of required) assert.equal(html.includes(text), true, text);
   assert.equal(html.includes("innerHTML"), false);
@@ -43,6 +48,7 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
   assert.equal(html.toLowerCase().includes("locked"), false);
   assert.equal(html.toLowerCase().includes("never withdrawable"), false);
   assert.equal(html.includes("sdk.js"), false);
+  assert.equal(html.includes("$1B TVL"), false);
   assert.equal(html.includes("tk-alert"), true);
   assert.equal(/rgba\(255,\s*85,\s*85/.test(css), false);
 });

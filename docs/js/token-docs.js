@@ -88,6 +88,13 @@ function bindSearch() {
   const input = $("docsSearch");
   if (!input) return;
   input.addEventListener("input", () => renderResults(input.value));
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+    const tag = event.target && event.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") return;
+    event.preventDefault();
+    input.focus();
+  });
 }
 
 function bindCopy() {
@@ -96,7 +103,20 @@ function bindCopy() {
     if (!button) return;
     const row = button.closest(".td-copy-row") || button.parentElement;
     const code = row ? row.querySelector("code") : null;
-    copyKey(button.getAttribute("data-copy-key"), "docsCopyStatus", code);
+    const key = button.getAttribute("data-copy-key");
+    if (!key && code) {
+      const status = $("docsCopyStatus");
+      const value = code.textContent || "";
+      const write = navigator.clipboard && navigator.clipboard.writeText
+        ? navigator.clipboard.writeText(value)
+        : Promise.reject(new Error("clipboard unavailable"));
+      write.then(() => { if (status) status.textContent = "Copied."; }).catch(() => {
+        if (status) status.textContent = "Copy failed. Select the value and copy it manually.";
+        selectText(code);
+      });
+      return;
+    }
+    copyKey(key, "docsCopyStatus", code);
   });
   document.addEventListener("click", (event) => {
     const button = event.target && event.target.closest ? event.target.closest("[data-copy-example]") : null;

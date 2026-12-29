@@ -113,7 +113,14 @@ test("token page copy is English and includes the required disclosures", () => {
     "USDT to SONEVIBE",
     "100,000,000 SONEVIBE",
     "100% fair-launch to market",
-    "0% founder/team allocation",
+    "The founder and team received 0% at launch",
+    "A market machines already use",
+    "One market. Four ways in.",
+    "The home of liquidity for the machine economy.",
+    "0% token tax",
+    "SONEVIBE's value is excluded from TVL",
+    "token-docs.html#agent-guide",
+    "v3.html?tab=pools",
     "1% fee tier",
     "$9.973",
     "LP NFT #19",
@@ -147,6 +154,11 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(html.toLowerCase().includes("locked"), false);
   assert.equal(html.toLowerCase().includes("never withdrawable"), false);
   assert.equal(html.toLowerCase().includes("tax-free"), false);
+  assert.equal(html.includes("sdk.js"), false);
+  assert.equal(html.includes("$1B TVL"), false);
+  assert.equal(pageSource.includes("sdk.js"), false);
+  assert.equal(html.includes('role="tablist"'), true);
+  assert.equal(html.includes('id="pathBots"'), true);
   assert.equal(html.includes("Immediately after launch, the deployer held 0 SONEVIBE."), false);
   assert.equal(html.includes("deployer balance 0"), false);
   assert.equal(html.includes("sdk.js"), false);
