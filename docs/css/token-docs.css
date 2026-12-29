@@ -284,10 +284,10 @@
   white-space: pre-wrap;
 }
 
-.td-page section[id] { scroll-margin-top: 24px; }
+.td-page section[id], .td-page details[id] { scroll-margin-top: 24px; }
 
 @media (max-width: 900px) {
-  .td-page section[id] { scroll-margin-top: 88px; }
+  .td-page section[id], .td-page details[id] { scroll-margin-top: 88px; }
 }
 
 .td-content > section#narrative,

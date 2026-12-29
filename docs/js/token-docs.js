@@ -41,6 +41,34 @@ function sectionText(section) {
   return (section.textContent || "").replace(/\s+/g, " ").trim();
 }
 
+function sectionBody(section) {
+  const heading = section.querySelector("h2");
+  const clone = section.cloneNode(true);
+  clone.querySelectorAll("h2, script, style").forEach((node) => node.remove());
+  return (clone.textContent || "").replace(/\s+/g, " ").trim() || (heading ? heading.textContent : section.id);
+}
+
+function clipSnippet(text, needle) {
+  const lower = text.toLowerCase();
+  const at = lower.indexOf(needle);
+  if (at < 0) return text.slice(0, 140);
+  let start = Math.max(0, at - 36);
+  if (start > 0) {
+    const sentence = Math.max(text.lastIndexOf(". ", at), text.lastIndexOf("? ", at));
+    if (sentence >= 0 && at - sentence < 90) start = sentence + 2;
+    else {
+      const space = text.indexOf(" ", start);
+      if (space !== -1 && space < at) start = space + 1;
+    }
+  }
+  let end = Math.min(text.length, start + 140);
+  if (end < text.length) {
+    const space = text.lastIndexOf(" ", end);
+    if (space > start + 40) end = space;
+  }
+  return text.slice(start, end).trim();
+}
+
 function renderResults(query) {
   const box = $("docsSearchResults");
   const status = $("docsSearchStatus");
@@ -65,9 +93,7 @@ function renderResults(query) {
     const title = document.createElement("strong");
     title.textContent = heading ? heading.textContent : section.id;
     const snippet = document.createElement("span");
-    const at = text.toLowerCase().indexOf(needle);
-    const start = Math.max(0, at - 40);
-    snippet.textContent = text.slice(start, start + 140);
+    snippet.textContent = clipSnippet(sectionBody(section), needle);
     button.appendChild(title);
     button.appendChild(snippet);
     button.addEventListener("click", () => {
@@ -237,6 +263,17 @@ function bindReader() {
   machine?.addEventListener("click", () => show(true));
 }
 
+function openHashedDetails() {
+  const id = (location.hash || "").replace("#", "");
+  if (!id) return;
+  const node = document.getElementById(id);
+  if (!node) return;
+  if (node.tagName === "DETAILS") node.open = true;
+  const parent = node.closest("details");
+  if (parent) parent.open = true;
+  node.scrollIntoView({ block: "start" });
+}
+
 function start() {
   const toc = document.querySelector(".td-toc-wrap");
   if (toc && window.matchMedia("(max-width: 900px)").matches) toc.removeAttribute("open");
@@ -246,6 +283,8 @@ function start() {
   bindToc();
   bindStarter();
   bindReader();
+  openHashedDetails();
+  window.addEventListener("hashchange", openHashedDetails);
   toc?.addEventListener("click", (event) => {
     if (event.target.closest && event.target.closest(".td-toc a") && window.matchMedia("(max-width: 900px)").matches) toc.removeAttribute("open");
   });

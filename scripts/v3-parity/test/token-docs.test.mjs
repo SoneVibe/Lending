@@ -69,6 +69,20 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
 
 test("token docs markdown follows the HTML section order", () => {
   const markdown = fs.readFileSync(path.join(docs, "token-docs.md"), "utf8");
+  const requiredMarkdown = [
+    "0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99",
+    "0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8",
+    "0x923dc2618Ba7ADe88f9e8CF41b9dF8ea581b3F94",
+    "about $0.001008 to about $9.973",
+    "Fixed: 100,000,000 supply",
+    "Can change: price and USDT in the pool",
+    "QuoterV2",
+    "api/v1/pools.json",
+    "Nothing on this page is financial advice",
+    "The team's first buys after launch, on December 28, 2026, received about 1,380 SONEVIBE for about 1.41 USDT from the public pool.",
+    "token-docs.md",
+  ];
+  for (const text of requiredMarkdown) assert.equal(markdown.includes(text), true, text);
   const headings = [...html.matchAll(/<section[^>]*id="([^"]+)"/g)].map((match) => match[1]);
   const expected = ["quickstart", "buy", "liquidity", "add-wallet", "sell", "concepts", "controls", "tokenomics", "launch-liquidity", "contract", "vision", "narrative", "audience", "agent-guide", "api", "safety", "verify", "risk", "faq"];
   assert.deepEqual(headings, expected);

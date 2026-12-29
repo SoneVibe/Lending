@@ -90,6 +90,14 @@ function formatAmount(value, digits) {
   return Number(value).toLocaleString("en-US", { maximumFractionDigits: digits, minimumFractionDigits: 0 });
 }
 
+function formatSmall(value, digits) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "";
+  if (n === 0) return "0";
+  if (Math.abs(n) >= 1) return formatAmount(n, digits);
+  return n.toLocaleString("en-US", { maximumSignificantDigits: Math.max(3, digits), minimumSignificantDigits: 3 });
+}
+
 function sliderToAmount(slider) {
   const t = Math.max(0, Math.min(1000, Number(slider))) / 1000;
   return Math.max(1, Math.min(curveSide === "sell" ? 1000000 : 1000, Math.round(10 ** (t * (curveSide === "sell" ? 6 : 3)))));
@@ -97,7 +105,17 @@ function sliderToAmount(slider) {
 
 function amountToSlider(amount) {
   const maxExp = curveSide === "sell" ? 6 : 3;
-  return Math.round((Math.log10(Math.max(1, amount)) / maxExp) * 1000);
+  return Math.round((Math.log10(Math.max(1, Math.min(amount, curveSide === "sell" ? 1000000 : 1000))) / maxExp) * 1000);
+}
+
+function parseTypedAmount(value) {
+  const typed = String(value || "").replaceAll(",", "").trim();
+  if (!typed) return NaN;
+  return Number(typed);
+}
+
+function curveBuyCap() {
+  return 100000;
 }
 let lastLive = null;
 let preferredRpc = 0;
@@ -1658,7 +1676,7 @@ function bindRound2() {
       setText("simNote", "Simulation unavailable.");
       return;
     }
-    const amount = Number($("simAmount")?.value || "10000");
+    const amount = parseTypedAmount($("simAmount")?.value || "10000");
     if (!Number.isFinite(amount) || amount < 1 || amount > 1000000) {
       setText("bidRange", "");
       setText("bidFilled", "");
@@ -1682,22 +1700,29 @@ function bindRound2() {
     const sone = liquidity * (b - a);
     const bottom = sone / (b * b);
     setText("bidRange", "$" + priceFromSqrt(getSqrtRatioAtTick(hi)).toFixed(6) + " to $" + priceFromSqrt(getSqrtRatioAtTick(lo)).toFixed(6));
-    setText("bidFilled", formatOwnAmount(sone) + " SONEVIBE");
-    setText("bidFall", bottom.toFixed(2) + " USDT");
-    setText("bidAmount", amount.toLocaleString("en-US") + " USDT");
-    setText("simNote", "Simulation only, based on block " + lastLive.block + ". USDT-only range below the current price. Excludes gas. Fees are variable, not guaranteed.");
+    setText("bidFilled", formatAmount(sone, 2) + " SONEVIBE");
+    setText("bidFall", formatAmount(bottom, 2) + " USDT");
+    setText("bidAmount", formatAmount(amount, 2) + " USDT");
+    setText("simNote", "Simulation only, based on block " + lastLive.block + ". The current price is near the range start, so this bid range sits below it. Excludes gas. Fees are variable, not guaranteed.");
+    setText("earnRangeNote", "The current price is near the range start, so this bid range sits below it.");
   };
   const scheduleSim = () => {
     window.clearTimeout(simTimer);
-    simTimer = window.setTimeout(renderSim, 350);
+    simTimer = window.setTimeout(renderSim, 120);
   };
   $("simAmount")?.addEventListener("input", scheduleSim);
+  $("simAmount")?.addEventListener("change", () => {
+    const amount = parseTypedAmount($("simAmount")?.value);
+    if (Number.isFinite(amount) && amount >= 1) $("simAmount").value = formatAmount(amount, 2);
+    renderSim();
+  });
   document.querySelectorAll("[data-sim-amount]").forEach((button) => {
     button.addEventListener("click", () => {
       const input = $("simAmount");
-      if (input) input.value = button.getAttribute("data-sim-amount");
+      const raw = button.getAttribute("data-sim-amount");
+      if (input) input.value = formatAmount(Number(raw), 0);
       document.querySelectorAll("[data-sim-amount]").forEach((other) => other.setAttribute("aria-pressed", other === button ? "true" : "false"));
-      scheduleSim();
+      renderSim();
     });
   });
   $("earn")?.addEventListener("toggle", scheduleSim);
@@ -1705,9 +1730,14 @@ function bindRound2() {
 }
 
 function curveAmount() {
-  const typed = String($("curveAmountInput")?.value || "").replaceAll(",", "");
-  const raw = Number(typed || "10");
-  return raw;
+  return parseTypedAmount($("curveAmountInput")?.value);
+}
+
+function setCurveHint(message) {
+  const hint = $("curveHint");
+  if (!hint) return;
+  hint.hidden = !message;
+  hint.textContent = message || "";
 }
 
 function clearCurve(message) {
@@ -1716,6 +1746,7 @@ function clearCurve(message) {
   setText("curveAfter", "");
   setText("curveSellBack", "");
   setText("curveStatus", message);
+  setCurveHint(message);
   lastCurve = null;
 }
 
@@ -1820,7 +1851,7 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
   const bounds = launchBounds();
   const full = curveView === "full" && bounds;
   const quoteMax = Math.max(selectedSpend * 1.6, curveSide === "sell" ? 1000 : 20);
-  const points = full ? fullCurvePoints() : quoteCurvePoints(Math.min(quoteMax, curveSide === "sell" ? 100000 : 1000));
+  const points = full ? fullCurvePoints() : quoteCurvePoints(Math.min(quoteMax, curveSide === "sell" ? 100000 : curveBuyCap()));
   const mobile = window.innerWidth <= 900;
   const left = full ? (mobile ? 112 : 92) : (mobile ? 132 : 118);
   const right = 612;
@@ -1844,8 +1875,11 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
   const xMax = full
     ? Math.max(usdtBoughtFromStart(Number(bounds.endSqrt) / 2 ** 96, bounds), 10)
     : Math.max(quoteMax, 10);
-  const xMin = 1;
-  const xOf = (spend) => left + (Math.log10(Math.max(spend, xMin)) - Math.log10(xMin)) / (Math.log10(xMax) - Math.log10(xMin)) * (right - left);
+  const xMin = full ? 0 : 1;
+  const xOf = (spend) => {
+    if (full) return left + (Math.log10(Math.max(spend, 0) + 1) / Math.log10(xMax + 1)) * (right - left);
+    return left + (Math.log10(Math.max(spend, xMin)) - Math.log10(xMin)) / (Math.log10(xMax) - Math.log10(xMin)) * (right - left);
+  };
   const yOf = (price) => bottom - (Math.log(Math.max(price, yMin) / yMin) / Math.log(yMax / yMin)) * (bottom - top);
   const yTicks = full
     ? [bounds.startPrice, 0.01, 0.1, 1, bounds.endPrice]
@@ -1877,7 +1911,7 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
     svg.appendChild(svgNode("text", { x: String(right), y: "336", fill: "#d5deea", "font-size": mobile ? "16" : "13", "text-anchor": "end" }, "Range end"));
   }
   if (points.length) {
-    const d = points.map((point, index) => (index ? "L" : "M") + xOf(Math.max(point.spend, xMin)).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ");
+    const d = points.map((point, index) => (index ? "L" : "M") + xOf(full ? Math.max(point.spend, 0) : Math.max(point.spend, xMin)).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ");
     svg.appendChild(svgNode("path", { d: d, fill: "none", stroke: "#51e7ee", "stroke-width": "2.4", class: "tk-curve-line" }));
   }
   const paintLabel = (text, x, y, fill) => {
@@ -1902,31 +1936,40 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
     return { x: boxX, y: boxY, width: width, height: height };
   };
   let nowBox = null;
-  const nowX = full ? xOf(Math.max(startSpend, xMin)) : left;
-  const selectedX = xOf(Math.max(selectedOnChart, xMin));
-  const markersClose = Math.abs(selectedX - nowX) < 120;
-  if (currentPrice > 0) {
+  const nowX = full ? xOf(Math.max(startSpend, 0)) : left;
+  const selectedX = xOf(full ? Math.max(selectedOnChart, 0) : Math.max(selectedOnChart, xMin));
+  const pricesClose = currentPrice > 0 && afterPrice > 0 && Math.abs(afterPrice - currentPrice) / currentPrice < 0.0008;
+  const markersClose = Math.abs(selectedX - nowX) < 28 || pricesClose;
+  if (currentPrice > 0 && afterPrice > 0 && selectedSpend > 0 && markersClose) {
     const y = yOf(currentPrice);
     svg.appendChild(svgNode("line", { x1: String(left), x2: String(right), y1: String(y), y2: String(y), stroke: "#f9e061", "stroke-dasharray": "4 4" }));
     if (full) svg.appendChild(svgNode("circle", { cx: String(nowX), cy: String(y), r: "5", fill: "#f9e061" }));
-    const nowLabelX = Math.min(Math.max(nowX + 18, left + 14), right - 150);
-    const nowLabelY = markersClose ? Math.min(bottom - 6, y + 32) : Math.max(top + 18, y - 12);
-    nowBox = paintLabel("Now " + currentPrice.toFixed(6), nowLabelX, nowLabelY, "#f9e061");
-  }
-  if (afterPrice > 0 && selectedSpend > 0) {
-    const y = yOf(afterPrice);
-    svg.appendChild(svgNode("circle", { cx: String(selectedX), cy: String(y), r: "5.5", fill: "#c4b5fd" }));
-    const label = "Selected " + afterPrice.toFixed(6);
-    const labelWidth = Math.ceil(label.length * (mobile ? 9.4 : 8.2)) + 12;
-    let labelX = selectedX + 12;
-    if (labelX + labelWidth > right) labelX = selectedX - labelWidth - 10;
-    let labelY = markersClose ? Math.max(top + 22, y - 36) : y - 26;
-    if (labelY < top + 18) labelY = y + 30;
-    if (nowBox && labelY < nowBox.y + nowBox.height + 4 && labelY + 20 > nowBox.y && labelX < nowBox.x + nowBox.width + 8 && labelX + labelWidth > nowBox.x) {
-      labelY = Math.max(top + 18, nowBox.y - 24);
-      if (labelY < top + 18) labelY = nowBox.y + nowBox.height + 24;
+    svg.appendChild(svgNode("circle", { cx: String(selectedX), cy: String(yOf(afterPrice)), r: "5.5", fill: "#c4b5fd" }));
+    paintLabel("Now and selected ~" + currentPrice.toFixed(6), Math.min(Math.max(nowX + 16, left + 12), right - 210), Math.max(top + 22, y - 28), "#f9e061");
+  } else {
+    if (currentPrice > 0) {
+      const y = yOf(currentPrice);
+      svg.appendChild(svgNode("line", { x1: String(left), x2: String(right), y1: String(y), y2: String(y), stroke: "#f9e061", "stroke-dasharray": "4 4" }));
+      if (full) svg.appendChild(svgNode("circle", { cx: String(nowX), cy: String(y), r: "5", fill: "#f9e061" }));
+      const nowLabelX = Math.min(Math.max(nowX + 18, left + 14), right - 150);
+      const nowLabelY = Math.max(top + 18, y - 12);
+      nowBox = paintLabel("Now " + currentPrice.toFixed(6), nowLabelX, nowLabelY, "#f9e061");
     }
-    paintLabel(label, labelX, labelY, "#c4b5fd");
+    if (afterPrice > 0 && selectedSpend > 0) {
+      const y = yOf(afterPrice);
+      svg.appendChild(svgNode("circle", { cx: String(selectedX), cy: String(y), r: "5.5", fill: "#c4b5fd" }));
+      const label = "Selected " + afterPrice.toFixed(6);
+      const labelWidth = Math.ceil(label.length * (mobile ? 9.4 : 8.2)) + 12;
+      let labelX = selectedX + 12;
+      if (labelX + labelWidth > right) labelX = selectedX - labelWidth - 10;
+      let labelY = y - 26;
+      if (labelY < top + 18) labelY = y + 30;
+      if (nowBox && labelY < nowBox.y + nowBox.height + 4 && labelY + 20 > nowBox.y && labelX < nowBox.x + nowBox.width + 8 && labelX + labelWidth > nowBox.x) {
+        labelY = Math.max(top + 18, nowBox.y - 24);
+        if (labelY < top + 18) labelY = nowBox.y + nowBox.height + 24;
+      }
+      paintLabel(label, labelX, labelY, "#c4b5fd");
+    }
   }
 }
 
@@ -1936,9 +1979,9 @@ function renderCurveLocal() {
     return;
   }
   const amount = curveAmount();
-  const maxAmount = curveSide === "sell" ? 1000000 : 1000;
+  const maxAmount = curveSide === "sell" ? 1000000 : curveBuyCap();
   if (!Number.isFinite(amount) || amount < 1 || amount > maxAmount) {
-    clearCurve(curveSide === "sell" ? "Choose an amount from 1 to 1,000,000 SONEVIBE." : "Choose an amount from 1 to 1,000 USDT.");
+    clearCurve(curveSide === "sell" ? "Choose an amount from 1 to 1,000,000 SONEVIBE." : "Choose an amount from 1 to 100,000 USDT.");
     return;
   }
   const amountIn = BigInt(Math.round(amount * 1e6)) * 10n ** 12n;
@@ -1963,20 +2006,25 @@ function renderCurveLocal() {
       received = Number(sold.amountOut) / 1e18;
       after = usdtPerSone(sold.sqrtPriceX96After, token0, cfg.quoteAddress);
       sellBack = received;
-      setText("curveReceive", formatAmount(received, 4) + " USDT");
-      setText("curveAverage", formatAmount(received / amount, 8) + " USDT");
-      setText("curveSellBack", "Sell quote");
+      setText("curveReceive", formatSmall(received, 4) + " USDT");
+      setText("curveAverage", formatSmall(received / amount, 6) + " USDT per SONEVIBE");
+      setText("curveSellBack", "");
+      if ($("curveSellBackRow")) $("curveSellBackRow").hidden = true;
+      if ($("curveSellNote")) $("curveSellNote").hidden = true;
     } else {
       const result = quoteBuyThenSell(state, token0, curveToken1 || cfg.tokenAddress, cfg.tokenAddress, cfg.quoteAddress, amountIn);
       received = Number(result.amountOut) / 1e18;
       after = usdtPerSone(result.sqrtPriceX96After, token0, cfg.quoteAddress);
       sellBack = Number(result.sellBackQuote) / 1e18;
       setText("curveReceive", formatAmount(received, 2) + " SONEVIBE");
-      setText("curveAverage", formatAmount(amount / received, 8) + " USDT");
-      setText("curveSellBack", formatAmount(sellBack, 4) + " USDT");
+      setText("curveAverage", formatSmall(amount / received, 6) + " USDT per SONEVIBE");
+      setText("curveSellBack", formatSmall(sellBack, 4) + " USDT");
+      if ($("curveSellBackRow")) $("curveSellBackRow").hidden = false;
+      if ($("curveSellNote")) $("curveSellNote").hidden = false;
     }
-    setText("curveAfter", formatAmount(after, 8) + " USDT");
+    setText("curveAfter", formatSmall(after, 6) + " USDT per SONEVIBE");
     setText("curveStatus", "Block " + curveBlock + ". Price is variable, not guaranteed.");
+    setCurveHint("");
     drawCurve(current, after, amount);
     lastCurve = { amount, received, after, sellBack, block: curveBlock, side: curveSide };
     $("curveAmount")?.setAttribute("aria-valuenow", String(amount));
@@ -2007,7 +2055,7 @@ async function confirmCurveQuote() {
       return;
     }
     const confirmed = Number(amountOut) / 1e18;
-    setText("curveReceive", lastCurve.side === "sell" ? formatAmount(confirmed, 4) + " USDT" : formatAmount(confirmed, 2) + " SONEVIBE");
+    setText("curveReceive", lastCurve.side === "sell" ? formatSmall(confirmed, 4) + " USDT" : formatAmount(confirmed, 2) + " SONEVIBE");
     setText("curveStatus", "Block " + (curveBlock || lastLive.block) + ". QuoterV2 confirmed. Price is variable, not guaranteed.");
   } catch (error) {
     if (id !== curveQuoteId) return;
@@ -2143,27 +2191,72 @@ async function downloadShareCard() {
   logo.src = "icons/sonevibe.png";
 }
 
+function sellPresets() {
+  const fallback = [10, 100, 500];
+  if (!lastLive || !curveTicks.length || !lastLive.liquidity) return fallback;
+  const state = {
+    sqrtPriceX96: lastLive.sqrtPriceX96,
+    tick: Number(lastLive.tick),
+    liquidity: lastLive.liquidity,
+    ticks: curveTicks,
+  };
+  const token0 = curveToken0 || cfg.quoteAddress;
+  const candidates = [10, 50, 100, 250, 500, 1000, 2500, 5000];
+  const fillable = [];
+  for (let i = 0; i < candidates.length; i++) {
+    try {
+      const amountIn = BigInt(Math.round(candidates[i] * 1e6)) * 10n ** 12n;
+      swapExactIn(state, cfg.tokenAddress.toLowerCase() === token0.toLowerCase(), amountIn);
+      fillable.push(candidates[i]);
+    } catch (error) {
+      break;
+    }
+  }
+  if (fillable.length >= 3) return fillable.slice(-3);
+  if (fillable.length) return fillable;
+  return fallback;
+}
+
+function paintCurvePresets() {
+  const amounts = curveSide === "sell" ? sellPresets() : [10, 100, 1000];
+  const buttons = Array.from(document.querySelectorAll("[data-curve-amount]"));
+  buttons.forEach((button, index) => {
+    const amount = amounts[index] || amounts[amounts.length - 1];
+    button.setAttribute("data-curve-amount", String(amount));
+    button.textContent = formatAmount(amount, 0);
+  });
+}
+
 function bindCurve() {
-  const sync = (value) => {
-    const amount = Number(String(value).replaceAll(",", ""));
+  const sync = (value, rewrite) => {
+    const amount = parseTypedAmount(value);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      scheduleCurve();
+      return;
+    }
     if ($("curveAmount")) $("curveAmount").value = String(amountToSlider(amount));
-    if ($("curveAmountInput")) $("curveAmountInput").value = formatAmount(amount, 2);
+    if (rewrite && $("curveAmountInput")) $("curveAmountInput").value = formatAmount(amount, 2);
     document.querySelectorAll("[data-curve-amount]").forEach((button) => {
       button.setAttribute("aria-pressed", button.getAttribute("data-curve-amount") === String(amount) ? "true" : "false");
     });
     scheduleCurve();
   };
-  $("curveAmount")?.addEventListener("input", () => sync(sliderToAmount($("curveAmount").value)));
-  $("curveAmountInput")?.addEventListener("change", () => sync($("curveAmountInput").value));
+  $("curveAmount")?.addEventListener("input", () => sync(sliderToAmount($("curveAmount").value), true));
+  $("curveAmountInput")?.addEventListener("input", () => sync($("curveAmountInput").value, false));
+  $("curveAmountInput")?.addEventListener("change", () => sync($("curveAmountInput").value, false));
   document.querySelectorAll("[data-curve-amount]").forEach((button) => {
-    button.addEventListener("click", () => sync(button.getAttribute("data-curve-amount")));
+    button.addEventListener("click", () => sync(button.getAttribute("data-curve-amount"), true));
   });
   const setSide = (side) => {
     curveSide = side;
     $("curveBuy")?.setAttribute("aria-pressed", side === "buy" ? "true" : "false");
     $("curveSell")?.setAttribute("aria-pressed", side === "sell" ? "true" : "false");
     setText("curveUnit", side === "sell" ? "SONEVIBE" : "USDT");
-    sync(side === "sell" ? 1000 : 10);
+    if ($("curveSellBackRow")) $("curveSellBackRow").hidden = side === "sell";
+    if ($("curveSellNote")) $("curveSellNote").hidden = side === "sell";
+    paintCurvePresets();
+    const presets = side === "sell" ? sellPresets() : [10, 100, 1000];
+    sync(side === "sell" ? presets[0] : 10, true);
   };
   $("curveBuy")?.addEventListener("click", () => setSide("buy"));
   $("curveSell")?.addEventListener("click", () => setSide("sell"));
@@ -2179,15 +2272,41 @@ function bindCurve() {
     if (lastCurve) renderCurveLocal();
   });
   $("btnShareCard")?.addEventListener("click", downloadShareCard);
+}
+
+function applyTokenHash() {
   const hash = (location.hash || "").replace("#", "");
-  const tab = { agents: "pathAgents", bots: "pathBots", earn: "pathEarn", trade: "pathTrade" }[hash];
-  if (tab) $(tab)?.click();
+  const aliases = {
+    verifyCard: "foundations",
+    marketCard: "curve",
+    narrative: "ecosystem",
+    "how-to-buy": "how-to-buy",
+    agents: "start",
+    "market-depth": "curve",
+    marketDetail: "start",
+  };
+  const tab = {
+    agents: "pathAgents",
+    bots: "pathBots",
+    earn: "pathEarn",
+    trade: "pathTrade",
+    "how-to-buy": "pathTrade",
+    marketDetail: "pathEarn",
+  }[hash];
+  if (tab) {
+    $(tab)?.click();
+    $("start")?.scrollIntoView({ block: "start" });
+    return;
+  }
+  if (aliases[hash]) $(aliases[hash])?.scrollIntoView({ block: "start" });
 }
 
 function start() {
   bind();
   bindRound2();
   bindCurve();
+  applyTokenHash();
+  window.addEventListener("hashchange", applyTokenHash);
   renderIdentity();
   if (isTokenLive(cfg)) {
     readLiveCycle();

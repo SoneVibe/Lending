@@ -173,10 +173,11 @@
           </div>
           <dl class="tk-curve-out">
             <div><dt>You receive</dt><dd id="curveReceive">Pending</dd></div>
-            <div><dt>Average price</dt><dd id="curveAverage">Pending</dd></div>
-            <div><dt>Pool price after</dt><dd id="curveAfter">Pending</dd></div>
-            <div><dt>Sell it right back</dt><dd id="curveSellBack">Pending</dd></div>
+            <div><dt id="curveAverageLabel">Average price · USDT per SONEVIBE</dt><dd id="curveAverage">Pending</dd></div>
+            <div><dt>Pool price after · USDT per SONEVIBE</dt><dd id="curveAfter">Pending</dd></div>
+            <div id="curveSellBackRow"><dt>Sell it right back</dt><dd id="curveSellBack">Pending</dd></div>
           </dl>
+          <p class="tk-source" id="curveHint" hidden></p>
           <p class="tk-source" id="curveStatus">Reading BNB Chain</p>
           <p class="tk-source" id="curveSellNote">Sell-back assumes no other trades.</p>
           <p class="tk-source" id="curveFacts">TVL <strong id="marketTvl">Pending read</strong> · <span id="marketTvlNote">USDT in pool</span> · <span id="ownTokenLabel">SONEVIBE in pool · our own token, not in TVL</span></p>
@@ -198,6 +199,8 @@
         <div><dt>Launch LP</dt><dd>Permanent launch LP</dd></div>
       </dl>
 
+      <span id="agents" class="tk-anchor" aria-hidden="true"></span>
+      <span id="marketCard" class="tk-anchor" aria-hidden="true"></span>
       <section class="tk-block" id="start" aria-labelledby="pulseTitle">
         <div class="tk-block-head">
           <h2 id="pulseTitle">One market. Four ways in.</h2>
@@ -254,13 +257,15 @@
         <div class="tk-path" id="panelEarn" role="tabpanel" aria-labelledby="pathEarn" hidden>
           <p class="tk-audience">Liquidity providers of every size</p>
           <h3>Provide liquidity to SONEVIBE / USDT</h3>
-          <p>Fees are variable, not guaranteed.</p>
+          <p>LPs earn a share of the 1% swap fee on in-range liquidity. Fees are variable, not guaranteed.</p>
+          <p class="tk-muted" id="earnRangeNote">The current price is near the range start, so this bid range sits below it.</p>
+          <p><a class="btn-primary" data-new-link href="v3.html?tab=new&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99&amp;fee=10000">Open a new SONEVIBE/USDT position</a></p>
           <div id="earn">
             <div class="tk-hero-actions">
               <button type="button" class="tk-btn-secondary" data-sim-amount="1000" aria-pressed="false">1,000 USDT</button>
               <button type="button" class="tk-btn-secondary" data-sim-amount="10000" aria-pressed="true">10,000 USDT</button>
               <button type="button" class="tk-btn-secondary" data-sim-amount="50000" aria-pressed="false">50,000 USDT</button>
-              <label for="simAmount">Amount <input id="simAmount" type="number" min="1" max="1000000" value="10000"></label>
+              <label for="simAmount">Amount <input id="simAmount" type="text" inputmode="decimal" value="10,000"></label>
             </div>
             <dl class="tk-curve-out" id="bidSim">
               <div><dt>Range</dt><dd id="bidRange">Pending</dd></div>
@@ -270,7 +275,7 @@
             </dl>
             <p class="tk-muted" id="simNote">Simulation only. Fees are variable, not guaranteed.</p>
           </div>
-          <p><a class="tk-btn-secondary" data-new-link href="v3.html?tab=new&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99&amp;fee=10000">Add liquidity</a> · <a href="v3.html?tab=pools">View pools</a></p>
+          <p><a href="v3.html?tab=pools">View pools</a></p>
         </div>
         <div class="tk-path" id="panelTrade" role="tabpanel" aria-labelledby="pathTrade" hidden>
           <p class="tk-audience">Traders</p>
@@ -288,26 +293,29 @@
         <p class="tk-status" id="pulseCopyStatus" role="status"></p>
       </section>
 
+      <span id="market-depth" class="tk-anchor" aria-hidden="true"></span>
       <section class="tk-block tk-eco" id="ecosystem" aria-labelledby="narrativeTitle">
         <div>
           <h2 id="narrativeTitle">Machines are already trading here.</h2>
           <p>SoneVibe V3 brings intelligent liquidity to humans and AI agents. SONEVIBE is the native token of that market.</p>
-          <svg class="tk-ecosystem" viewBox="0 0 520 220" role="img" aria-label="Humans, AI agents, bots, and liquidity providers connect to SoneVibe V3">
-            <rect x="190" y="82" width="140" height="52" rx="8" fill="none" stroke="#51e7ee"></rect>
-            <text x="260" y="113" text-anchor="middle" fill="#ffffff" font-size="14">SoneVibe V3</text>
-            <text x="70" y="36" text-anchor="middle" fill="#d5deea" font-size="13">Humans</text>
-            <text x="190" y="36" text-anchor="middle" fill="#d5deea" font-size="13">AI agents</text>
-            <text x="340" y="36" text-anchor="middle" fill="#d5deea" font-size="13">Bots</text>
-            <text x="450" y="36" text-anchor="middle" fill="#d5deea" font-size="13">Liquidity providers</text>
-            <line x1="70" y1="48" x2="220" y2="82" stroke="#7c5cff"></line>
-            <line x1="190" y1="48" x2="240" y2="82" stroke="#7c5cff"></line>
-            <line x1="340" y1="48" x2="280" y2="82" stroke="#7c5cff"></line>
-            <line x1="450" y1="48" x2="310" y2="82" stroke="#7c5cff"></line>
+          <svg class="tk-ecosystem" viewBox="0 0 520 148" role="img" aria-label="Humans, AI agents, bots, and liquidity providers connect to SoneVibe V3">
+            <rect x="190" y="78" width="140" height="48" rx="8" fill="none" stroke="#51e7ee"></rect>
+            <text x="260" y="107" text-anchor="middle" fill="#ffffff" font-size="14">SoneVibe V3</text>
+            <text x="70" y="28" text-anchor="middle" fill="#d5deea" font-size="13">Humans</text>
+            <text x="190" y="28" text-anchor="middle" fill="#d5deea" font-size="13">AI agents</text>
+            <text x="340" y="28" text-anchor="middle" fill="#d5deea" font-size="13">Bots</text>
+            <text x="450" y="28" text-anchor="middle" fill="#d5deea" font-size="13">Liquidity providers</text>
+            <line x1="70" y1="40" x2="220" y2="78" stroke="#7c5cff"></line>
+            <line x1="190" y1="40" x2="240" y2="78" stroke="#7c5cff"></line>
+            <line x1="340" y1="40" x2="280" y2="78" stroke="#7c5cff"></line>
+            <line x1="450" y1="40" x2="310" y2="78" stroke="#7c5cff"></line>
           </svg>
         </div>
         <figure class="tk-figure" id="narrative">
           <p class="tk-figure-value">91.5%</p>
           <figcaption>of 15,474 external SoneVibe V3 transactions, December 3 to December 28, 2026, classified as probable arbitrage.</figcaption>
+          <p class="tk-figure-note">Across all SoneVibe V3 pools, not the SONEVIBE pool.</p>
+          <a class="tk-btn-secondary" href="https://x.com/intent/post?text=Machines%20are%20already%20trading%20on%20SoneVibe%20V3.%20From%20Dec%203%20to%20Dec%2028%2C%202026%2C%2091.5%25%20of%2015%2C474%20external%20transactions%20were%20classified%20as%20probable%20arbitrage.%20Meet%20SONEVIBE%2C%20the%20native%20token%20of%20the%20agent%20economy.&amp;url=https%3A%2F%2Fsonevibe.github.io%2FLending%2Ftoken.html%23narrative" target="_blank" rel="noopener noreferrer">Share this stat on X</a>
           <details>
             <summary>How we measured this</summary>
             <p>These figures describe SoneVibe V3 as a whole. They are not a measurement of the SONEVIBE pool. Source: SoneVibe internal on-chain analysis, excluding team wallets. <a href="token-docs.html#evidence">Method</a></p>
@@ -315,6 +323,8 @@
         </figure>
       </section>
 
+      <span id="verifyCard" class="tk-anchor" aria-hidden="true"></span>
+      <span id="marketDetail" class="tk-anchor" aria-hidden="true"></span>
       <section class="tk-block" id="foundations" aria-labelledby="tokenomicsTitle">
         <h2 id="tokenomicsTitle">Verifiable foundations</h2>
         <table class="tk-proof-table">
@@ -366,30 +376,37 @@
         <h2 id="visionTitle">The Economic Infrastructure of the Autonomous Internet.</h2>
         <p class="tk-vision-lead">We envision an open financial universe where intelligence can discover opportunity, capital can move freely, and markets operate through transparent, programmable infrastructure. Built for a future where humans and machines participate in the same global economy.</p>
         <div class="tk-vision-scene">
-          <svg class="tk-vision-path" viewBox="0 0 640 88" aria-hidden="true">
-            <rect x="0" y="0" width="640" height="88" rx="12" fill="#0b1220"></rect>
-            <path d="M80 58 C 150 22, 190 70, 240 46 S 350 18, 400 34 S 510 62, 560 40" fill="none" stroke="#51e7ee" stroke-width="2.4"></path>
-            <circle cx="80" cy="58" r="7" fill="#51e7ee"></circle>
-            <circle cx="240" cy="46" r="7" fill="#7c5cff"></circle>
-            <circle cx="400" cy="34" r="7" fill="#7c5cff"></circle>
-            <circle cx="560" cy="40" r="7" fill="#f9e061"></circle>
+          <svg class="tk-vision-path" viewBox="0 0 640 56" aria-hidden="true">
+            <path d="M80 40 C 160 40, 160 18, 240 18 S 320 40, 400 28 S 500 12, 560 12" fill="none" stroke="#51e7ee" stroke-width="2.4"></path>
+            <circle cx="80" cy="40" r="6" fill="#51e7ee"></circle>
+            <circle cx="240" cy="18" r="6" fill="#7c5cff"></circle>
+            <circle cx="400" cy="28" r="6" fill="#7c5cff"></circle>
+            <circle cx="560" cy="12" r="6" fill="#f9e061"></circle>
           </svg>
           <ol class="tk-vision-stages">
-            <li><strong>Live today</strong><span>Verify, trade, provide liquidity.</span></li>
-            <li><strong>Deeper markets</strong><span>Later stages have no dates.</span></li>
-            <li><strong>Tools for agents</strong><span>Public quotes and pool data.</span></li>
-            <li><strong>Long-term milestone</strong><span>Past $1B in TVL; stays out.</span></li>
+            <li><strong>Live today</strong><span>Verify, trade, transfer, and provide liquidity on BNB Chain.</span></li>
+            <li><strong>Deeper markets</strong><span>Grow external liquidity and trading across SoneVibe V3 pools.</span></li>
+            <li><strong>Tools for agents</strong><span>Expand read-only agent tools as usage grows.</span></li>
+            <li><strong>Long-term milestone</strong><span>Growing the SoneVibe market past $1B in TVL.</span></li>
           </ol>
+          <p class="tk-vision-note">Stages have no fixed dates. SONEVIBE's value is excluded from TVL.</p>
         </div>
       </section>
 
       <section class="tk-block" id="faq" aria-labelledby="faqTitle">
         <h2 id="faqTitle">FAQ</h2>
         <details class="tk-faq"><summary>Where can I buy SONEVIBE?</summary><p>On SoneVibe V3 on BNB Chain, using USDT on BNB Chain. The Buy SONEVIBE button opens the official pair.</p></details>
-        <details class="tk-faq"><summary>What did the team buy after launch?</summary><p>0% founder and team allocation at launch. On December 28, 2026, team buys received 1,380.244498240009 SONEVIBE for 1.405544696107 USDT that reached the pool.</p></details>
+        <details class="tk-faq" id="faq-fees"><summary>What does a purchase cost?</summary><p>The SONEVIBE/USDT pool charges 1%, already included in the quote. SONEVIBE has 0% token tax. BNB Chain also charges a small gas fee in BNB.</p></details>
+        <details class="tk-faq" id="faq-wallet"><summary>How do I add SONEVIBE to my wallet and see it there?</summary><p>Open this page in the wallet browser on BNB Chain and tap Add SONEVIBE to Wallet. To add it manually, use the official contract address, symbol SONEVIBE, and 18 decimals.</p></details>
         <details class="tk-faq" id="faq-sell"><summary>Can I sell SONEVIBE back for USDT?</summary><p>Yes, against the USDT currently in the pool. Price and liquidity are variable, not guaranteed. <a id="sellLink" href="v3.html?tab=swap&amp;in=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99&amp;out=USDT">Sell SONEVIBE for USDT</a></p></details>
-        <details class="tk-faq"><summary>Does holding SONEVIBE pay a yield?</summary><p>Holding SONEVIBE gives no yield and no revenue rights.</p></details>
         <details class="tk-faq" id="stay-safe"><summary>How do I stay safe?</summary><p>Only trust the SONEVIBE contract address published on this page and on official SoneVibe channels. Compare the entire address.</p></details>
+        <details class="tk-faq"><summary>What is the utility of SONEVIBE?</summary><p>SONEVIBE is the native token of the SoneVibe V3 market. Holding SONEVIBE gives no yield and no revenue rights.</p></details>
+        <details class="tk-faq"><summary>What can an AI agent do today?</summary><p>It can verify the contract, read on-chain details, find the SONEVIBE/USDT pool in the public feeds, quote with QuoterV2, and prepare its own swaps.</p></details>
+        <details class="tk-faq"><summary>Is the SONEVIBE supply fixed?</summary><p>Yes. All 100,000,000 SONEVIBE were created at deployment, and the supply stays fixed.</p></details>
+        <details class="tk-faq"><summary>What about liquidity provider fees?</summary><p>LPs earn a share of the 1% swap fee on in-range liquidity. Fees are variable, not guaranteed. Fees earned by launch position #19 stay with that position.</p></details>
+        <details class="tk-faq"><summary>How can I verify the fair launch?</summary><p>At launch the supply went to the public pool, apart from 4 base units at the dEaD address. <a href="token-docs.html#tokenomics">Launch distribution</a></p></details>
+        <details class="tk-faq"><summary>What did the team buy after launch?</summary><p>0% founder and team allocation at launch. The team's first buys after launch, on December 28, 2026, received about 1,380 SONEVIBE for about 1.41 USDT from the public pool.</p></details>
+        <details class="tk-faq"><summary>Does holding SONEVIBE pay a yield?</summary><p>Holding SONEVIBE gives no yield and no revenue rights.</p></details>
         <div class="tk-share" id="share">
           <h2 id="closeTitle">Humans and AI agents belong in the same market.</h2>
           <div class="tk-hero-actions">
