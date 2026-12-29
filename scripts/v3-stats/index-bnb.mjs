@@ -49,6 +49,19 @@
 // retries the transient Pocket refusals, and returns one merged log list so
 // index.mjs still confirms the original filter against TokenPocket.
 //
+// A 20,000-block factory page is 40 Pocket pages and took 61s, past the 25s
+// rpcOnce timeout. TokenPocket already rejects spans over 5000, so Pocket
+// answers those spans with the same range error and the scanner halves
+// without starting the 40-page fetch. After Pocket retries are exhausted, a
+// transient refusal is rewritten so index.mjs retries the same chunk instead
+// of permanently shrinking it. The workflow runs 50,000-block steps in one
+// job: each finished step saves the checkpoint, and the loop continues until
+// the public JSON is written or the job budget is spent. A step that stops
+// short of the head snapshots historical state. Pocket serves that state
+// intermittently, and the other public endpoints usually do not, so bnbFetch
+// retries an eth_call when the node reports missing trie or unavailable
+// historical state.
+//
 // Window boundaries use resolveBnbBoundary instead of the shared binary search.
 // It measures the tip block time (0.45s only when that sample is unusable),
 // brackets the estimate, then binary-searches inside the bracket. Intermediate
@@ -58,6 +71,7 @@
 // A failed run throws before the public JSON is replaced. Nothing here is
 // written into the checkpoint.
 
+import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -70,8 +84,10 @@ export const BNB_STATS_RPCS = [
   "https://bsc-dataseed1.defibit.io"
 ];
 
-export const BNB_STATS_STEP = "100000";
+export const BNB_STATS_STEP = "50000";
 export const BNB_STATS_LOG_RANGE = "1000";
+// Leave a few minutes of the 30-minute job for checkout, tests, and the commit.
+export const BNB_CATCHUP_BUDGET_MS = 24 * 60 * 1000;
 // Factory deployment block on BNB. Matches network.mjs. The predecessor of this
 // block is not required, same as firstBlockAfter.
 export const BNB_DEPLOY_BLOCK = 137120115;
@@ -93,7 +109,10 @@ export const MAX_TOTAL_BACKOFF_MS = 480_000;
 // Pocket backends that advertise a 500-block cap. Retry only above this span.
 export const POCKET_FALSE_RANGE_LIMIT = 500;
 export const POCKET_LOG_RANGE = 500;
+export const POCKET_MAX_SPAN = 5000;
 export const POCKET_LOG_ADDRESSES = 10;
+export const POCKET_LOG_UNAVAILABLE = "Pocket log page unavailable";
+export const MAX_STATE_ATTEMPTS = 6;
 export const MAX_FALSE_RANGE_ATTEMPTS = 5;
 export const MAX_POCKET_LOG_ATTEMPTS = 5;
 export const POCKET_LOG_CONCURRENCY = 4;
@@ -449,14 +468,42 @@ async function readLogsResponse(res) {
   return { res, text, json };
 }
 
+function pocketRangeError(id) {
+  return Response.json({
+    jsonrpc: "2.0",
+    id: id ?? 1,
+    error: { code: -32602, message: "exceed maximum block range 5000" }
+  });
+}
+
+// After retries, hide a transient Pocket refusal from index.mjs. Those
+// messages match the shared range-error check and would shrink the chunk
+// for the rest of the scan.
+export async function rewritePocketLogFailure(res, id) {
+  const text = await readResponseText(res);
+  if (!isRetryablePocketLogError(text)) {
+    return new Response(text, {
+      status: res.status || 200,
+      headers: { "content-type": res.headers && res.headers.get ? (res.headers.get("content-type") || "application/json") : "application/json" }
+    });
+  }
+  return Response.json({
+    jsonrpc: "2.0",
+    id: id ?? 1,
+    error: { code: -32000, message: POCKET_LOG_UNAVAILABLE }
+  });
+}
+
 // Pocket is queried in 500-block / 10-address pages. The merged list is what
 // index.mjs compares with the other log endpoint for the original filter.
 export async function pocketGetLogs(originalFetch, url, options, hooks) {
   const body = parseRpcBody(options);
   const filter = body && body.method === "eth_getLogs" && body.params ? body.params[0] : null;
+  const span = getLogsBlockSpan(options);
+  if (span != null && span > POCKET_MAX_SPAN) return pocketRangeError(body && body.id);
   const parts = splitPocketLogFilter(filter);
   if (!filter || parts.length === 1) {
-    return pocketLogCall(originalFetch, url, options, hooks);
+    return rewritePocketLogFailure(await pocketLogCall(originalFetch, url, options, hooks), body && body.id);
   }
   const pages = await mapPool(parts, POCKET_LOG_CONCURRENCY, async (part) => {
     const next = {
@@ -468,10 +515,10 @@ export async function pocketGetLogs(originalFetch, url, options, hooks) {
   const logs = [];
   for (const page of pages) {
     if (!page.json || page.json.error || !Array.isArray(page.json.result)) {
-      return new Response(page.text, {
+      return rewritePocketLogFailure(new Response(page.text, {
         status: page.res.status || 200,
         headers: { "content-type": page.res.headers && page.res.headers.get ? (page.res.headers.get("content-type") || "application/json") : "application/json" }
-      });
+      }), body && body.id);
     }
     logs.push(...page.json.result);
   }
@@ -507,6 +554,44 @@ export function headerNumberMatches(requested, result) {
   catch { return false; }
 }
 
+export function isMissingHistoricalState(text) {
+  return /missing trie node|historical state .* is not available|header not found/i.test(rpcErrorText(text) || text || "");
+}
+
+async function recoverHistoricalState(originalFetch, url, options, hooks, first) {
+  const attempts = hooks && hooks.stateAttempts ? hooks.stateAttempts : MAX_STATE_ATTEMPTS;
+  let res = first;
+  for (let attempt = 1; attempt < attempts; attempt++) {
+    const text = await readResponseText(res);
+    if (!isMissingHistoricalState(text)) return res;
+    await spendBudgetedDelay(POCKET_LOG_RETRY_MS, hooks);
+    res = await callWithRetry(originalFetch, url, options, hooks);
+  }
+  const text = await readResponseText(res);
+  if (!isMissingHistoricalState(text)) return res;
+  for (const fallback of BNB_STATS_RPCS) {
+    if (endpointHost(fallback) === endpointHost(url)) continue;
+    try {
+      const alt = await callWithRetry(originalFetch, fallback, options, hooks);
+      const altText = await readResponseText(alt);
+      if (!isMissingHistoricalState(altText)) {
+        let json;
+        try { json = JSON.parse(altText); }
+        catch { continue; }
+        if (json && !json.error && json.result != null) {
+          return new Response(altText, {
+            status: alt.status || 200,
+            headers: { "content-type": "application/json" }
+          });
+        }
+      }
+    } catch {
+      continue;
+    }
+  }
+  return res;
+}
+
 export async function bnbFetch(originalFetch, url, options, fallbacks = BNB_HEADER_FALLBACKS, hooks) {
   let method = "";
   if (options && typeof options.body === "string") {
@@ -519,6 +604,7 @@ export async function bnbFetch(originalFetch, url, options, fallbacks = BNB_HEAD
   } else {
     res = await callWithRetry(originalFetch, url, options, hooks);
     if (method === "eth_getLogs") res = await recoverFalseRange(originalFetch, url, options, hooks, res);
+    if (method === "eth_call") res = await recoverHistoricalState(originalFetch, url, options, hooks, res);
   }
   if (method !== "eth_getBlockByNumber") return res;
   const text = await res.text();
@@ -763,6 +849,34 @@ export function installBnbBoundaryResolver(indexMod, originalFetch, rpcs) {
 }
 
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isDirectRun && process.env.BNB_STATS_STEP_ONCE !== "1") {
+  if (process.env.V3_STATS_NETWORK && process.env.V3_STATS_NETWORK !== "bnb") {
+    console.error("index-bnb.mjs indexes BNB Chain only");
+    process.exit(1);
+  }
+  const started = Date.now();
+  while (true) {
+    const stdout = [];
+    const status = await new Promise((resolveStatus) => {
+      const child = spawn(process.execPath, [fileURLToPath(import.meta.url)], {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { ...process.env, BNB_STATS_STEP_ONCE: "1" }
+      });
+      child.stdout.on("data", (chunk) => {
+        stdout.push(chunk);
+        process.stdout.write(chunk);
+      });
+      child.stderr.on("data", (chunk) => process.stderr.write(chunk));
+      child.on("close", (code) => resolveStatus(code == null ? 1 : code));
+    });
+    if (status !== 0) process.exit(status);
+    if (!/^BACKFILL /m.test(Buffer.concat(stdout).toString("utf8"))) process.exit(0);
+    if (Date.now() - started >= BNB_CATCHUP_BUDGET_MS) {
+      console.log("BNB catch-up paused with a saved checkpoint");
+      process.exit(0);
+    }
+  }
+}
 if (isDirectRun) {
   if (process.env.V3_STATS_NETWORK && process.env.V3_STATS_NETWORK !== "bnb") {
     console.error("index-bnb.mjs indexes BNB Chain only");

@@ -8,9 +8,9 @@ import { NETWORKS } from "../network.mjs";
 import {
   BNB_DEPLOY_BLOCK, BNB_HEADER_FALLBACKS, BNB_STATS_LOG_RANGE, BNB_STATS_RPCS, BNB_STATS_STEP, FALLBACK_BLOCK_TIME_SEC,
   HEADER_TIMEOUT_MS, MAX_FALSE_RANGE_ATTEMPTS, MAX_POCKET_LOG_ATTEMPTS, MAX_TOTAL_BACKOFF_MS, POCKET_FALSE_RANGE_LIMIT,
-  POCKET_LOG_ADDRESSES, POCKET_LOG_CONCURRENCY, POCKET_LOG_RANGE, REQUEST_PACE_MS,
+  MAX_STATE_ATTEMPTS, POCKET_LOG_ADDRESSES, POCKET_LOG_CONCURRENCY, POCKET_LOG_RANGE, POCKET_LOG_UNAVAILABLE, POCKET_MAX_SPAN, REQUEST_PACE_MS,
   bnbFetch, bnbHeaderBody, confirmHeaderOnTwo, getLogsBlockSpan, headerFallbackOrder, headerNumberMatches,
-  isFalsePocketRangeError, isPocketLogEndpoint, isRetryablePocketLogError, isRetryableStatus, isRetryableThrown,
+  isFalsePocketRangeError, isMissingHistoricalState, isPocketLogEndpoint, isRetryablePocketLogError, isRetryableStatus, isRetryableThrown,
   measuredBlockTime, parseRetryAfter, readHeaderFromRpc, requestedBlock, resetBnbRequestPace, resetBnbRetryBudget,
   resolveBnbBoundary, retryDelayMs, rotatingHeaderFetch, splitPocketLogFilter
 } from "../index-bnb.mjs";
@@ -72,9 +72,14 @@ test("a missing block header is read from the next endpoint", async () => {
 });
 
 test("the BNB fallback list is the pair that served historical logs, plus header endpoints", () => {
-  assert.equal(BNB_STATS_STEP, "100000");
+  assert.equal(BNB_STATS_STEP, "50000");
   assert.equal(BNB_STATS_LOG_RANGE, "1000");
   assert.equal(POCKET_LOG_RANGE, 500);
+  assert.equal(POCKET_MAX_SPAN, 5000);
+  assert.equal(MAX_STATE_ATTEMPTS, 6);
+  assert.equal(isMissingHistoricalState(JSON.stringify({ error: { message: "missing trie node" } })), true);
+  assert.equal(isMissingHistoricalState(JSON.stringify({ error: { message: "historical state abc is not available" } })), true);
+  assert.equal(isMissingHistoricalState(JSON.stringify({ result: "0x1" })), false);
   assert.equal(POCKET_LOG_ADDRESSES, 10);
   assert.equal(POCKET_LOG_CONCURRENCY, 4);
   assert.equal(MAX_POCKET_LOG_ATTEMPTS, 5);
@@ -97,7 +102,11 @@ test("the BNB workflow is the only stats workflow that runs the BNB entrypoint",
   assert.match(indexer, /while \(lo < hi\)/);
   const bnb = readFileSync(join(root, ".github/workflows/v3-stats.yml"), "utf8");
   assert.match(bnb, /run: node index-bnb\.mjs/);
-  assert.match(bnb, /V3_STATS_STEP: "100000"/);
+  assert.match(bnb, /V3_STATS_STEP: "50000"/);
+  assert.match(bnb, /timeout-minutes: 30/);
+  const entry = readFileSync(new URL("../index-bnb.mjs", import.meta.url), "utf8");
+  assert.match(entry, /BNB_STATS_STEP_ONCE/);
+  assert.match(entry, /BACKFILL/);
   assert.equal(bnb.includes("index-polkadot-hub"), false);
   for (const name of ["v3-stats-base.yml", "v3-stats-soneium.yml", "v3-stats-astar.yml", "v3-stats-polkadot-hub.yml"]) {
     const text = readFileSync(join(root, ".github/workflows", name), "utf8");
@@ -108,7 +117,7 @@ test("the BNB workflow is the only stats workflow that runs the BNB entrypoint",
 test("the BNB entrypoint refuses the other networks", () => {
   const run = spawnSync(process.execPath, ["index-bnb.mjs"], {
     cwd,
-    env: { ...process.env, V3_STATS_NETWORK: "base" },
+    env: { ...process.env, V3_STATS_NETWORK: "base", BNB_STATS_STEP_ONCE: "1" },
     encoding: "utf8",
     timeout: 15000
   });
@@ -747,7 +756,7 @@ test("a permanent Pocket refusal stops after the attempt cap", async () => {
     pocketLogAttempts: 4
   });
   assert.equal(attempts, 4);
-  assert.match((await kept.json()).error.message, /narrow the block range/);
+  assert.equal((await kept.json()).error.message, POCKET_LOG_UNAVAILABLE);
 });
 
 test("a failed Pocket page is not merged into a successful log list", async () => {
@@ -765,8 +774,64 @@ test("a failed Pocket page is not merged into a successful log list", async () =
   });
   const json = await failed.json();
   assert.equal(json.result, undefined);
-  assert.match(json.error.message, /narrow the block range/);
+  assert.equal(json.error.message, POCKET_LOG_UNAVAILABLE);
   assert.equal(calls >= 3, true);
+});
+
+test("a Pocket span over 5000 is refused without fetching 40 pages", async () => {
+  let calls = 0;
+  const refused = await bnbFetch(async () => {
+    calls += 1;
+    throw new Error("20000-block Pocket fetch must not start");
+  }, "https://bsc.api.pocket.network", { body: logsCall(1, 20000) }, [], {
+    sleep: async () => { throw new Error("range refusal must not retry"); },
+    budget: { remainingMs: 480_000 }
+  });
+  assert.equal(calls, 0);
+  assert.match((await refused.json()).error.message, /maximum block range 5000/);
+
+  const kept = await bnbFetch(async () => {
+    calls += 1;
+    return Response.json({ jsonrpc: "2.0", id: 1, result: [] });
+  }, "https://bsc.api.pocket.network", { body: logsCall(1, 5000) }, [], {
+    sleep: async () => {},
+    budget: { remainingMs: 480_000 }
+  });
+  assert.equal(calls, 10);
+  assert.equal((await kept.json()).result.length, 0);
+});
+
+test("bnbFetch retries a missing historical eth_call and then returns the state", async () => {
+  const call = JSON.stringify({
+    jsonrpc: "2.0",
+    id: 3,
+    method: "eth_call",
+    params: [{ to: "0x4d6D27e419181d384BB56D884E917eda1E5aCD6E", data: "0x3850c7bd" }, "0x10"]
+  });
+  let attempts = 0;
+  const recovered = await bnbFetch(async () => {
+    attempts += 1;
+    if (attempts < 3) return Response.json({ jsonrpc: "2.0", id: 3, error: { code: -32000, message: "missing trie node" } });
+    return Response.json({ jsonrpc: "2.0", id: 3, result: "0xabc" });
+  }, "https://bsc.mytokenpocket.vip", { body: call }, [], {
+    sleep: async () => {},
+    budget: { remainingMs: 480_000 }
+  });
+  assert.equal((await recovered.json()).result, "0xabc");
+  assert.equal(attempts, 3);
+});
+
+test("an exhausted Pocket refusal is not a range error", async () => {
+  const failed = await bnbFetch(async () => Response.json(FALSE_RANGE), "https://bsc.api.pocket.network", {
+    body: logsCall(1, 500)
+  }, [], {
+    sleep: async () => {},
+    budget: { remainingMs: 480_000 },
+    pocketLogAttempts: 2
+  });
+  const message = (await failed.json()).error.message;
+  assert.equal(message, POCKET_LOG_UNAVAILABLE);
+  assert.equal(/block range|range exceed|exceeds? (the )?(max|limit)/i.test(message), false);
 });
 
 test("BNB RPC calls are paced, and pacing does not spend the retry budget", async () => {
