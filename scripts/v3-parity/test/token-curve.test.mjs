@@ -53,3 +53,20 @@ test("token order flips the swap direction", () => {
 test("a quote that leaves the initialized range is rejected", () => {
   assert.throws(() => swapExactIn(SNAPSHOT, true, 10n ** 30n));
 });
+
+test("a zero-liquidity gap crosses to the next initialized tick", () => {
+  const gapped = {
+    sqrtPriceX96: 79625275426524748796330556128n,
+    tick: 100,
+    liquidity: 0n,
+    ticks: [
+      { tick: -200, liquidityNet: 1000000n },
+      { tick: 0, liquidityNet: -1000000n },
+      { tick: 200, liquidityNet: 1000000n },
+      { tick: 400, liquidityNet: -1000000n },
+    ],
+  };
+  const moved = swapExactIn(gapped, true, 1000n);
+  assert.equal(moved.amountOut > 0n, true);
+  assert.equal(moved.liquidityAfter > 0n, true);
+});

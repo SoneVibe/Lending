@@ -55,6 +55,9 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
     "id=\"starter-block\"",
     "Quote rejected",
     "Before your agent signs a swap",
+    "After launch, the team made four purchases from the public pool, receiving about 1,493 SONEVIBE for about 1.52 USDT in total",
+    "BNB Chain block 142117631",
+    "unmodified Uniswap V3 core and periphery",
   ];
   for (const text of required) assert.equal(html.includes(text), true, text);
   assert.equal(html.includes("innerHTML"), false);
@@ -84,7 +87,12 @@ test("token docs markdown follows the HTML section order", () => {
     "QuoterV2",
     "api/v1/pools.json",
     "Nothing on this page is financial advice",
-    "The team's first buys after launch, on December 28, 2026, received about 1,380 SONEVIBE for about 1.41 USDT from the public pool.",
+    "After launch, the team made four purchases from the public pool, receiving about 1,493 SONEVIBE for about 1.52 USDT in total",
+    "BNB Chain block 142117631",
+    "There is no airdrop, migration, or claim. Ignore DMs offering them or asking for signatures.",
+    "Before your agent signs a swap",
+    "Use only the pinned addresses on this page",
+    "What is the utility of SONEVIBE?",
     "token-docs.md",
     "Tick spacing 200",
     "Starter checks the pinned address",

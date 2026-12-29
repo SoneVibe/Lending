@@ -109,6 +109,15 @@ export function swapExactIn(state, zeroForOne, amountIn) {
     steps += 1;
     if (steps > 256) throw new Error("swap did not finish");
     const next = nextInitializedTick(ticks, tick, zeroForOne);
+    if (liquidity === 0n) {
+      if (!next) throw new Error("quote left the initialized range");
+      const gapTarget = getSqrtRatioAtTick(next.tick);
+      if (zeroForOne ? gapTarget < sqrtPriceX96 : gapTarget > sqrtPriceX96) sqrtPriceX96 = gapTarget;
+      liquidity = zeroForOne ? liquidity - next.liquidityNet : liquidity + next.liquidityNet;
+      if (liquidity < 0n) throw new Error("liquidity underflow");
+      tick = zeroForOne ? next.tick - 1 : next.tick;
+      continue;
+    }
     const targetTick = next ? next.tick : (zeroForOne ? -887272 : 887272);
     const targetSqrt = getSqrtRatioAtTick(targetTick);
     const amountRemainingLessFee = mulDiv(remaining, FEE_DENOM - FEE_PIPS, FEE_DENOM);

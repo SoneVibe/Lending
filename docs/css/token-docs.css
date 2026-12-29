@@ -11,9 +11,14 @@
 
 .td-head {
   display: grid;
-  gap: 14px;
-  padding: 8px 0 4px;
+  gap: 10px;
+  padding: 4px 0 0;
+  margin-bottom: 0;
 }
+.td-head #docsSearchResults:empty { display: none; }
+.td-head #docsSearchStatus:empty { min-height: 0; position: absolute; width: 1px; height: 1px; overflow: hidden; }
+.td-layout { margin-top: 0; }
+#partners { scroll-margin-top: 88px; }
 
 .td-paths {
   display: flex;
@@ -297,19 +302,19 @@
 
 @media (max-width: 700px) {
   .td-page h1 { font-size: 1.45rem; }
-  .td-head { gap: 8px; padding-top: 0; }
+  .td-head { gap: 6px; padding-top: 0; }
   .td-head .tk-sub { margin-top: 6px; font-size: 0.9rem; }
   .td-paths a { min-height: 34px; padding: 0 10px; font-size: 0.82rem; }
 }
 
 @media (max-width: 900px) {
-  .td-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .td-layout { grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 0; }
   .td-toc-wrap { position: static; }
   .td-toc-wrap summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    min-height: 44px;
+    min-height: 40px;
     padding: 0 12px;
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 12px;

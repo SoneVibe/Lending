@@ -107,7 +107,7 @@
             <h2 id="quickstartTitle">Quickstart</h2>
             <ol class="td-steps">
               <li><a href="#buy">Buy</a> SONEVIBE with USDT on SoneVibe DEX V3.</li>
-              <li><a href="#quote">Quote</a> a read-only buy with QuoterV2.</li>
+              <li><a href="token.html#curve">Quote</a> a buy or a sell on the launch curve, or <a href="#quote">use QuoterV2</a>.</li>
               <li><a href="#liquidity">Provide liquidity</a> to the SONEVIBE/USDT pool.</li>
             </ol>
           </section>
@@ -122,6 +122,7 @@
               <li>Enter the USDT amount. Keep 0.5% slippage and review price impact and minimum received.</li>
               <li>Tap Approve USDT (exact) &amp; swap, then Approve &amp; swap, and confirm each step in your wallet. Wait for Confirmed.</li>
             </ol>
+            <p>If your funds are on another network, <a href="bridge.html">bridge to USDT on BNB Chain</a>. If you hold another token on BNB Chain, <a href="v3.html?tab=swap&amp;out=USDT">swap it to USDT on SoneVibe V3</a>; SoneVibe V3 is used when a route exists, and External Aggregator (KyberSwap) is available as a fallback or by choice. Review the route and any interface fee before signing, then return here to buy SONEVIBE.</p>
           </section>
 
           <section id="liquidity" aria-labelledby="liquidityTitle">
@@ -131,11 +132,11 @@
               <li><strong>Protocol share.</strong> <code>Pool.slot0().feeProtocol</code> shows whether part of that fee goes to the protocol. The factory owner can change it.</li>
               <li><strong>USDT-only position.</strong> Set both range limits below the current price to deposit only USDT. As sellers trade into your range, your position converts USDT into SONEVIBE and collects fees in SONEVIBE.</li>
               <li><strong>Two-sided position.</strong> Set a range that includes the current price and deposit both tokens.</li>
-              <li><strong>How to add.</strong> Open Add liquidity, check that the pair is USDT and SONEVIBE with the 1% fee, set your range, enter the amounts and confirm from your wallet. Manage or collect fees from Positions.</li>
+              <li><strong>How to add.</strong> Open New position, check that the pair is USDT and SONEVIBE with the 1% fee, set your range, enter the amounts and confirm from your wallet. Manage or collect fees from Positions.</li>
               <li><strong>Launch position.</strong> Launch position #19 trades across the full launch range. Its share of fees stays with that position.</li>
               <li><strong>Risk.</strong> Your position's token mix changes with the price and can be worth less than holding the tokens. You can lose part or all of your capital.</li>
             </ul>
-            <p><a data-new-link href="v3.html?tab=new&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99&amp;fee=10000">Open a SONEVIBE/USDT position</a> · <a href="v3.html?tab=positions">Positions</a></p>
+            <p><a data-new-link href="v3.html?tab=new&amp;in=USDT&amp;out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99&amp;fee=10000">Open a SONEVIBE/USDT position</a> · <a href="v3.html?tab=positions">Positions</a> · <a href="token.html#earn">Simulate a bid on the token page</a> · <a href="bridge.html">Bring USDT from another network</a></p>
           </section>
 
           <section id="add-wallet" aria-labelledby="addWalletTitle">
@@ -187,7 +188,7 @@
 
           <section id="tokenomics" aria-labelledby="tokenomicsTitle">
             <h2 id="tokenomicsTitle">Tokenomics</h2>
-            <p>100% fair launch: at deployment, the full supply went to the public SONEVIBE/USDT pool. 0% founder and team allocation at launch. The team's first buys after launch, on December 28, 2026, received about 1,380 SONEVIBE for about 1.41 USDT from the public pool.</p>
+            <p>100% fair launch: at deployment, the full supply went to the public SONEVIBE/USDT pool. 0% founder and team allocation at launch. After launch, the team made four purchases from the public pool, receiving about 1,493 SONEVIBE for about 1.52 USDT in total (data as of <a href="https://bscscan.com/block/142117631">BNB Chain block 142117631</a>).</p>
             <p>Launch curve: about $0.001008 to about $9.973. TVL counts USDT in the pool. SONEVIBE in the pool is our own token, not in TVL. Available for sellers is the USDT a full-supply sale can take from the pool.</p>
             <div class="td-table-wrap">
               <table class="td-table">
@@ -222,7 +223,7 @@
             <h2 id="launchLiquidityTitle">Launch liquidity position #19</h2>
             <p>At launch, the SONEVIBE/USDT liquidity was added as position NFT #19 on the SoneVibe V3 NonfungiblePositionManager. LP NFT #19 is held by 0x000000000000000000000000000000000000dEaD. The NFT was minted directly to that address in the pool launch transaction.</p>
             <p>The dead address has no known private key, so position #19 stays in place and its liquidity remains in the pool. Swaps against the pool continue as normal, and the token amounts inside the position change as trades happen.</p>
-            <p>Fees earned by position #19 accrue to that position and stay unclaimed. Liquidity provider fees on SoneVibe V3 are variable, not guaranteed. This applies to position #19 only. Other liquidity positions added later are separate.</p>
+            <p>Fees earned by position #19 stay with that position permanently, because the dead address holds it. Other liquidity positions are separate and their owners collect their own fees. Liquidity provider fees on SoneVibe V3 are variable, not guaranteed.</p>
             <p>The USDT available for sells is limited to the USDT in the pool. The factory owner can later enable a protocol fee on this pool. Enabling it does not change who holds position #19.</p>
             <ul class="td-list">
               <li>NPM.ownerOf(19) returns 0x000000000000000000000000000000000000dEaD.</li>
@@ -268,7 +269,6 @@
               <li><strong>Live today.</strong> Verify, trade, transfer, and provide liquidity on BNB Chain.</li>
               <li><strong>Deeper markets.</strong> Grow external liquidity and trading across SoneVibe V3 pools.</li>
               <li><strong>Tools for agents.</strong> Expand read-only agent tools as usage grows.</li>
-              <li><strong>Long-term milestone.</strong> Growing the SoneVibe market past $1B in TVL.</li>
             </ol>
             <p>Stages have no fixed dates. SONEVIBE's value is excluded from TVL.</p>
           </section>
@@ -301,12 +301,13 @@
 
           <section id="audience" aria-labelledby="audienceTitle">
             <h2 id="audienceTitle">Human and machine</h2>
-            <div class="td-paths" role="tablist" aria-label="Reader">
+            <div class="td-paths" role="group" aria-label="Reader">
               <button type="button" class="td-reader" id="readerHuman" aria-pressed="true">Human</button>
               <button type="button" class="td-reader" id="readerMachine" aria-pressed="false">Machine</button>
             </div>
             <div id="humanPanel"><p>Start with Quickstart, then verify the official address before you swap.</p></div>
-            <div id="machinePanel" hidden><p>Read <a href="api/v1/pools.json">api/v1/pools.json</a>, <a href="api/v1/contracts.json">api/v1/contracts.json</a>, and <a href="data/sonevibe-token-list-entry.json">the token entry</a>. Quote with QuoterV2. A local MCP server can read the same feeds. Markdown copy: <a href="token-docs.md">token-docs.md</a>.</p></div>
+            <div id="machinePanel" hidden><p>Read <a href="api/v1/pools.json">api/v1/pools.json</a>, <a href="api/v1/contracts.json">api/v1/contracts.json</a>, and <a href="data/sonevibe-token-list-entry.json">the token entry</a>. Quote with QuoterV2. <a href="examples/v3-agents.md">A local MCP server</a> can read the same feeds. Markdown copy: <a href="token-docs.md">token-docs.md</a>.</p></div>
+            <p id="partners"><strong>Wallets, communities, and integration partners:</strong> use the <a href="#contract">official contract and pool addresses</a>, <a href="data/sonevibe-token-list-entry.json">token metadata</a>, and the <a href="icons/sonevibe.png">official logo</a>. For public support, visit our <a href="https://t.me/SoneVibe" target="_blank" rel="noopener noreferrer">Telegram</a>.</p>
           </section>
 
           <section id="agent-guide" aria-labelledby="agentGuideTitle">
@@ -479,21 +480,22 @@ console.log("1 USDT to SONEVIBE (raw units):", amountOut.toString(), "sqrtAfter"
 
           <section id="api" aria-labelledby="apiTitle">
             <h2 id="apiTitle">Agent API</h2>
-            <p>Match chainId 56 and the full SONEVIBE address. Missing snapshot values are not zero. Fee APR is variable, not guaranteed. SONEVIBE is excluded from TVL. Use <code>tvlUsd</code> from <code>data/v3-stats.json</code> only when the pool row has <code>tvlMethod</code> equal to <code>independent-price-v1</code>. Derived api/v1 feeds copy tvlUsd without tvlMethod.</p>
+            <p>Match chainId 56 and the full SONEVIBE address. Missing snapshot values are not zero. Fee APR is variable, not guaranteed. SONEVIBE is excluded from TVL. Use <code>tvlUsd</code> from <code>data/v3-stats.json</code> only when the pool row has <code>tvlMethod</code> equal to <code>independent-price-v1</code>. Derived api/v1 feeds copy tvlUsd without tvlMethod. SONEVIBE also appears in other pools. For this token's launch market, select the pool with <code>address</code> <code>0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8</code>, fee 10000, in <code>pools[]</code>, <code>liquidity[]</code>, <code>fees[]</code>, and <code>opportunities[]</code>. Compare full addresses without regard to letter case.</p>
             <ul class="td-list">
-              <li><a href="token-list.json">token-list.json</a>: read <code>tokens</code> and keep the row with chainId 56 and symbol SONEVIBE.</li>
+              <li><a href="token-list.json">token-list.json</a>: read <code>tokens</code> and keep the row with chainId 56 and address <code>0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99</code>, matching the full address rather than the symbol.</li>
               <li><a href="data/sonevibe-token-list-entry.json">token entry</a>: one object with chainId, address, symbol, name, decimals, and logoURI.</li>
               <li><a href="agents.json">agents.json</a>: start with <code>v3Api</code>. Fresh when <code>updatedAt &lt;= now &lt; expiresAt</code>. This index does not list the SONEVIBE address.</li>
               <li><a href="api/v1/pools.json">api/v1/pools.json</a>: keep <code>pools[]</code> rows with chainId 56 and the SONEVIBE pool address. If no row matches, the snapshot has not indexed that pool. Missing is not zero.</li>
               <li><a href="api/v1/liquidity.json">api/v1/liquidity.json</a>: keep <code>liquidity[]</code> rows for chainId 56 and read state only when the matching <code>sources[]</code> row is fresh.</li>
               <li><a href="api/v1/fees.json">api/v1/fees.json</a>: keep <code>fees[]</code> rows for chainId 56. <code>feeApr</code> is historical and variable, not guaranteed. <code>null</code> means unpriced, not zero.</li>
-              <li><a href="api/v1/opportunities.json">api/v1/opportunities.json</a>: historical LP candidates only. Keep a row only when chainId is 56 and a token address is SONEVIBE. Absence is not a yield of zero.</li>
+              <li><a href="api/v1/opportunities.json">api/v1/opportunities.json</a>: historical LP candidates only. Keep a row only when chainId is 56 and address is <code>0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8</code>. Absence is not a yield of zero.</li>
               <li><a href="data/v3-stats.json">data/v3-stats.json</a>: confirm chainId 56 and factory, then search <code>pools[]</code>. Check the snapshot block and time before treating a missing pool as absent liquidity.</li>
               <li><a href="abi/erc20.json">abi/erc20.json</a>: ERC-20 ABI for allowance, approve, balanceOf, and decimals.</li>
               <li><a href="abi/v3/quoterV2.json">QuoterV2 ABI</a>: on-chain quoteExactInputSingle reads.</li>
               <li><a href="examples/v3-agents.md">examples/v3-agents.md</a>: QuoterV2 and local MCP notes for V3 feeds.</li>
               <li><a href="llms.txt">llms.txt</a>, <a href="openapi.json">openapi.json</a>, <a href=".well-known/agent.json">agent card</a>: discovery files. Filter BNB rows after download.</li>
             </ul>
+            <p id="integrators"><strong>For aggregators and routers:</strong> SoneVibe V3 on BNB Chain uses unmodified Uniswap V3 core and periphery. Start from the <a href="deployments/bsc.json">deployment manifest</a> for the factory address and <code>poolInitCodeHash</code>. ABIs: <a href="abi/v3/factory.json">Factory</a> · <a href="abi/v3/pool.json">Pool</a> · <a href="abi/v3/swapRouter.json">SwapRouter</a> · <a href="abi/v3/nonfungiblePositionManager.json">Position Manager</a>. Read enabled fee tiers from <a href="api/v1/networks.json">api/v1/networks.json</a>, then check pool depth and quote with QuoterV2 before routing.</p>
           </section>
 
           <section id="safety" aria-labelledby="scamTitle">
@@ -534,7 +536,7 @@ console.log("1 USDT to SONEVIBE (raw units):", amountOut.toString(), "sqrtAfter"
             <p>Where can I buy SONEVIBE? On SoneVibe V3, with USDT on BNB Chain.</p>
             <p>Is the supply fixed? Yes. 100,000,000 SONEVIBE.</p>
             <p>Does holding SONEVIBE pay a yield? Holding SONEVIBE gives no yield and no revenue rights.</p>
-            <p>Did the team buy after launch? 0% founder and team allocation at launch. The team's first buys after launch, on December 28, 2026, received about 1,380 SONEVIBE for about 1.41 USDT from the public pool.</p>
+            <p>Did the team buy after launch? 0% founder and team allocation at launch. After launch, the team made four purchases from the public pool, receiving about 1,493 SONEVIBE for about 1.52 USDT in total (data as of <a href="https://bscscan.com/block/142117631">BNB Chain block 142117631</a>).</p>
             <p>How does the pool price SONEVIBE? The launch curve on the token page shows the mechanism. It is not a forecast.</p>
           </section>
         </div>

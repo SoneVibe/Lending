@@ -112,7 +112,7 @@ test("token page copy is English and includes the required disclosures", () => {
     "Buy SONEVIBE",
     "Add SONEVIBE to Wallet",
     "One market. Four ways in.",
-    "USDT to SONEVIBE",
+    "You pay shows USDT and You receive shows SONEVIBE",
     "100,000,000 SONEVIBE",
     "100% fair-launch to market",
     "0% founder and team allocation at launch",
@@ -132,7 +132,8 @@ test("token page copy is English and includes the required disclosures", () => {
     "token-docs.html#launch-liquidity",
     "Outside the pool",
     "No yield for holders",
-    "The team's first buys after launch, on December 28, 2026, received about 1,380 SONEVIBE for about 1.41 USDT from the public pool.",
+    "After launch, the team made four purchases from the public pool, receiving about 1,493 SONEVIBE for about 1.52 USDT in total",
+    "BNB Chain block 142117631",
     "btnCopyHero",
     "Sell it right back",
     "A mechanism, not a forecast.",
@@ -147,8 +148,12 @@ test("token page copy is English and includes the required disclosures", () => {
     "potential loss of principal",
     "our own token, not in TVL",
     "Available for sellers",
-    "about 1,380 SONEVIBE",
-    "about 1.41 USDT",
+    "about 1,493 SONEVIBE",
+    "about 1.52 USDT",
+    "View the pool on DexScreener",
+    "id=\"curveCta\"",
+    "How to buy SONEVIBE",
+    "100% fair launch",
     "v3.html?tab=new",
     "icons/og-sonevibe.png",
     "tvlMethod",
@@ -176,6 +181,27 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(html.includes("deployer balance 0"), false);
   assert.equal(html.includes("sdk.js"), false);
   assert.equal(/\bguaranteed\b/.test(html.replaceAll("variable, not guaranteed", "")), false);
+  assert.equal(html.toLowerCase().includes("geckoterminal"), false);
+  assert.equal(html.includes("0xDC75af658C86d79B0fda3Cf376CA5b16413b40FE"), false);
+  assert.equal(html.includes("0xF4Bd3a98bFaE1923eDde3E87d14094c25eFCFC43"), false);
+});
+
+test("token page keeps earn, bots, curve, and swap handoff guards", () => {
+  assert.equal(pageSource.includes("sonevibe:market-updated"), true);
+  assert.equal(pageSource.includes("sonevibe:market-unavailable"), true);
+  assert.equal(pageSource.includes("botRevision"), true);
+  assert.equal(pageSource.includes("requestedAmount"), true);
+  assert.equal(pageSource.includes("marketUnavailable"), true);
+  assert.equal(pageSource.includes("Available for sellers: unavailable."), true);
+  assert.equal(pageSource.includes("usdtBoughtFromStart(sqrtFromUsdtPrice(afterPrice), bounds)"), true);
+  assert.equal(pageSource.includes("formatSmall(lastCurve.received, 4)"), true);
+  assert.equal(pageSource.includes("verifiedBuys"), true);
+  assert.equal(pageSource.includes("syncCurveCta"), true);
+  assert.equal(pageSource.includes("curveCta"), true);
+  assert.equal(html.includes('id="curveCta" class="tk-btn-secondary"'), true);
+  assert.equal(html.includes('id="curveCta"') && !html.includes('id="curveCta" data-buy-link'), true);
+  assert.equal(pageSource.includes("AbortSignal.timeout(RPC_TIMEOUT_MS)"), true);
+  assert.equal(pageSource.includes("Quote cost:"), true);
 });
 
 test("token scripts never use innerHTML, secrets, ellipsis, or forbidden mentions", () => {
