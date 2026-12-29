@@ -880,6 +880,7 @@ function readPoolTicks(provider, blockNumber) {
   const promise = (async () => {
     const pool = new window.ethers.Contract(checksumAddress(cfg.poolAddress), POOL_ABI, provider);
     const tag = { blockTag: blockNumber };
+    const spacing = Number(cfg.tickSpacing);
     // Full bitmap words -18..17 were rate-limited when batched on the public RPCs,
     // so keep the launch window that already covers ticks -23000 and 69000.
     const words = [-1, 0, 1];
