@@ -113,5 +113,7 @@ test("token docs search renders with textContent and does not read addresses fro
   assert.equal(js.includes("eth_send"), false);
   assert.equal(js.includes("function sectionBody"), true);
   assert.equal(js.includes("function clipSnippet"), true);
-  assert.equal(js.includes('clone.querySelectorAll("h2, script, style")'), true);
+  assert.equal(js.includes("function collectText"), true);
+  assert.equal(js.includes('parts.join(" ")'), true);
+  assert.equal(js.includes('node.matches("h2, script, style, button")'), true);
 });

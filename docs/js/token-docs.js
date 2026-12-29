@@ -41,11 +41,22 @@ function sectionText(section) {
   return (section.textContent || "").replace(/\s+/g, " ").trim();
 }
 
+function collectText(node, parts) {
+  if (node.nodeType === Node.TEXT_NODE) {
+    const text = (node.textContent || "").replace(/\s+/g, " ").trim();
+    if (text) parts.push(text);
+    return;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE) return;
+  if (node.matches("h2, script, style, button")) return;
+  for (const child of node.childNodes) collectText(child, parts);
+}
+
 function sectionBody(section) {
   const heading = section.querySelector("h2");
-  const clone = section.cloneNode(true);
-  clone.querySelectorAll("h2, script, style").forEach((node) => node.remove());
-  return (clone.textContent || "").replace(/\s+/g, " ").trim() || (heading ? heading.textContent : section.id);
+  const parts = [];
+  collectText(section, parts);
+  return parts.join(" ").replace(/\s+/g, " ").trim() || (heading ? heading.textContent : section.id);
 }
 
 function clipSnippet(text, needle) {
@@ -70,8 +81,12 @@ function clipSnippet(text, needle) {
   }
   let end = Math.min(text.length, start + 140);
   if (end < text.length) {
-    const space = text.lastIndexOf(" ", end);
-    if (space > start + 40) end = space;
+    const sentence = Math.max(text.lastIndexOf(". ", end), text.lastIndexOf("? ", end));
+    if (sentence >= start + 40) end = sentence + 1;
+    else {
+      const space = text.lastIndexOf(" ", end);
+      if (space > start + 40) end = space;
+    }
   }
   return text.slice(start, end).trim();
 }
