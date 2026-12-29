@@ -35,6 +35,20 @@
 // Requests are paced, and the shared retry budget is 8 minutes so a catch-up
 // can finish header confirmation after the log scan.
 //
+// On 2026-12-29 Pocket was the degraded half of the log pair. Most 1000-5000
+// block eth_getLogs calls returned "block range exceeds maximum 500", some
+// backends rejected more than 10 addresses, and a 50-block factory page could
+// still answer "add 'address' or 'topics' to the log filter, or narrow the
+// block range". The shared scanner then shrank from 20000 to 50 and the
+// 20-minute job died with the checkpoint unmoved. bsc.mytokenpocket.vip still
+// served 5000-block pages, 25-address Swap filters, and older blocks, and
+// matched Pocket on the non-empty Swap logs both returned. No other free
+// public endpoint both kept that history and finished a 1000-block page
+// inside the 25s RPC timeout. Pocket pages of 500 blocks and 10 addresses
+// succeeded. bnbFetch now splits only Pocket eth_getLogs into those pages,
+// retries the transient Pocket refusals, and returns one merged log list so
+// index.mjs still confirms the original filter against TokenPocket.
+//
 // Window boundaries use resolveBnbBoundary instead of the shared binary search.
 // It measures the tip block time (0.45s only when that sample is unusable),
 // brackets the estimate, then binary-searches inside the bracket. Intermediate
@@ -57,7 +71,7 @@ export const BNB_STATS_RPCS = [
 ];
 
 export const BNB_STATS_STEP = "100000";
-export const BNB_STATS_LOG_RANGE = "5000";
+export const BNB_STATS_LOG_RANGE = "1000";
 // Factory deployment block on BNB. Matches network.mjs. The predecessor of this
 // block is not required, same as firstBlockAfter.
 export const BNB_DEPLOY_BLOCK = 137120115;
@@ -78,8 +92,13 @@ const MAX_DELAY_MS = 10_000;
 export const MAX_TOTAL_BACKOFF_MS = 480_000;
 // Pocket backends that advertise a 500-block cap. Retry only above this span.
 export const POCKET_FALSE_RANGE_LIMIT = 500;
+export const POCKET_LOG_RANGE = 500;
+export const POCKET_LOG_ADDRESSES = 10;
 export const MAX_FALSE_RANGE_ATTEMPTS = 5;
+export const MAX_POCKET_LOG_ATTEMPTS = 5;
+export const POCKET_LOG_CONCURRENCY = 4;
 const FALSE_RANGE_RETRY_MS = 120;
+const POCKET_LOG_RETRY_MS = 120;
 // Light spacing between BNB RPC calls so the log pair is less likely to 429.
 export const REQUEST_PACE_MS = 100;
 
@@ -92,6 +111,7 @@ export function resetBnbRetryBudget() {
 
 export function resetBnbRequestPace() {
   lastRequestAt = 0;
+  paceChain = Promise.resolve();
 }
 
 // Header sources only. Not used to confirm logs.
@@ -193,16 +213,25 @@ function paceMsFor(hooks) {
   return REQUEST_PACE_MS;
 }
 
+let paceChain = Promise.resolve();
 async function paceRequest(hooks) {
   const paceMs = paceMsFor(hooks);
   if (!(paceMs > 0)) return 0;
-  const now = nowFor(hooks);
-  const wait = lastRequestAt + paceMs - now();
-  lastRequestAt = now();
-  if (!(wait > 0)) return 0;
-  await sleepFor(hooks)(wait);
-  lastRequestAt = now();
-  return wait;
+  let release;
+  const previous = paceChain;
+  paceChain = new Promise((resolve) => { release = resolve; });
+  await previous;
+  try {
+    const now = nowFor(hooks);
+    const wait = lastRequestAt + paceMs - now();
+    lastRequestAt = now();
+    if (!(wait > 0)) return 0;
+    await sleepFor(hooks)(wait);
+    lastRequestAt = now();
+    return wait;
+  } finally {
+    release();
+  }
 }
 
 async function spendDelay(attempt, retryAfter, hooks) {
@@ -315,6 +344,140 @@ export function isFalsePocketRangeError(text, span) {
   return /block range exceeds maximum 500\b/i.test(rpcErrorText(text));
 }
 
+export function isPocketLogEndpoint(url) {
+  return endpointHost(url) === "bsc.api.pocket.network";
+}
+
+// Transient Pocket refusals seen on 2026-12-29, including a 500-block page that
+// still claimed the filter had no address or topics.
+export function isRetryablePocketLogError(text) {
+  const message = rpcErrorText(text);
+  if (!message) return true;
+  return /block range exceeds maximum 500\b/i.test(message)
+    || /add ['"]address['"] or ['"]topics['"] to the log filter/i.test(message)
+    || /address['"] filter exceeds the maximum of 10 addresses/i.test(message)
+    || /header not found/i.test(message);
+}
+
+function numberedBlock(value) {
+  if (typeof value !== "string" && typeof value !== "number" && typeof value !== "bigint") return null;
+  try {
+    const n = BigInt(value);
+    if (n < 0n || n > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+    return Number(n);
+  } catch {
+    return null;
+  }
+}
+
+function hexBlock(n) {
+  return "0x" + n.toString(16);
+}
+
+// Split one Pocket eth_getLogs filter into pages the current backends serve.
+// A filter without numbered bounds is left unchanged.
+export function splitPocketLogFilter(filter) {
+  if (!filter || typeof filter !== "object") return [filter];
+  const from = numberedBlock(filter.fromBlock);
+  const to = numberedBlock(filter.toBlock);
+  const addresses = Array.isArray(filter.address) ? filter.address : null;
+  const addressGroups = [];
+  if (addresses && addresses.length > POCKET_LOG_ADDRESSES) {
+    for (let i = 0; i < addresses.length; i += POCKET_LOG_ADDRESSES) {
+      addressGroups.push(addresses.slice(i, i + POCKET_LOG_ADDRESSES));
+    }
+  } else {
+    addressGroups.push(filter.address);
+  }
+  const ranges = [];
+  if (from != null && to != null && to >= from && (to - from + 1) > POCKET_LOG_RANGE) {
+    for (let start = from; start <= to; start += POCKET_LOG_RANGE) {
+      ranges.push([start, Math.min(to, start + POCKET_LOG_RANGE - 1)]);
+    }
+  } else {
+    ranges.push(null);
+  }
+  if (addressGroups.length === 1 && ranges.length === 1 && ranges[0] == null) return [filter];
+  const parts = [];
+  for (const address of addressGroups) {
+    for (const range of ranges) {
+      const next = { ...filter, address };
+      if (range) {
+        next.fromBlock = hexBlock(range[0]);
+        next.toBlock = hexBlock(range[1]);
+      }
+      parts.push(next);
+    }
+  }
+  return parts;
+}
+
+async function pocketLogCall(originalFetch, url, options, hooks) {
+  const attempts = hooks && hooks.pocketLogAttempts ? hooks.pocketLogAttempts : MAX_POCKET_LOG_ATTEMPTS;
+  let res = await callWithRetry(originalFetch, url, options, hooks);
+  for (let attempt = 1; attempt < attempts; attempt++) {
+    const text = await readResponseText(res);
+    if (!isRetryablePocketLogError(text)) return res;
+    await spendBudgetedDelay(POCKET_LOG_RETRY_MS, hooks);
+    res = await callWithRetry(originalFetch, url, options, hooks);
+  }
+  return res;
+}
+
+async function mapPool(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      out[index] = await fn(items[index], index);
+    }
+  }
+  const workers = Math.max(1, Math.min(limit, items.length));
+  await Promise.all(Array.from({ length: workers }, worker));
+  return out;
+}
+
+async function readLogsResponse(res) {
+  const text = await res.text();
+  let json;
+  try { json = JSON.parse(text); }
+  catch {
+    return { res, text, json: null };
+  }
+  return { res, text, json };
+}
+
+// Pocket is queried in 500-block / 10-address pages. The merged list is what
+// index.mjs compares with the other log endpoint for the original filter.
+export async function pocketGetLogs(originalFetch, url, options, hooks) {
+  const body = parseRpcBody(options);
+  const filter = body && body.method === "eth_getLogs" && body.params ? body.params[0] : null;
+  const parts = splitPocketLogFilter(filter);
+  if (!filter || parts.length === 1) {
+    return pocketLogCall(originalFetch, url, options, hooks);
+  }
+  const pages = await mapPool(parts, POCKET_LOG_CONCURRENCY, async (part) => {
+    const next = {
+      ...(options || {}),
+      body: JSON.stringify({ ...body, params: [part, ...body.params.slice(1)] })
+    };
+    return readLogsResponse(await pocketLogCall(originalFetch, url, next, hooks));
+  });
+  const logs = [];
+  for (const page of pages) {
+    if (!page.json || page.json.error || !Array.isArray(page.json.result)) {
+      return new Response(page.text, {
+        status: page.res.status || 200,
+        headers: { "content-type": page.res.headers && page.res.headers.get ? (page.res.headers.get("content-type") || "application/json") : "application/json" }
+      });
+    }
+    logs.push(...page.json.result);
+  }
+  return Response.json({ jsonrpc: "2.0", id: body.id ?? 1, result: logs });
+}
+
 async function readResponseText(res) {
   if (res && typeof res.clone === "function") return res.clone().text();
   return res.text();
@@ -345,13 +508,18 @@ export function headerNumberMatches(requested, result) {
 }
 
 export async function bnbFetch(originalFetch, url, options, fallbacks = BNB_HEADER_FALLBACKS, hooks) {
-  let res = await callWithRetry(originalFetch, url, options, hooks);
   let method = "";
   if (options && typeof options.body === "string") {
     try { method = JSON.parse(options.body).method || ""; }
     catch { method = ""; }
   }
-  if (method === "eth_getLogs") res = await recoverFalseRange(originalFetch, url, options, hooks, res);
+  let res;
+  if (method === "eth_getLogs" && isPocketLogEndpoint(url)) {
+    res = await pocketGetLogs(originalFetch, url, options, hooks);
+  } else {
+    res = await callWithRetry(originalFetch, url, options, hooks);
+    if (method === "eth_getLogs") res = await recoverFalseRange(originalFetch, url, options, hooks, res);
+  }
   if (method !== "eth_getBlockByNumber") return res;
   const text = await res.text();
   let json;
