@@ -31,6 +31,7 @@ import { STABLE_ANCHOR, NETWORK_STABLES, WRAPPED_NATIVE, NETWORKS, NETWORK_ID, D
 import { POLKADOT_HUB_FEES, ZERO_ADDRESS, REVIVE_DISCOVERY_NOTE, WDOT_MINT_BURN_NOTE, TOPIC_TRANSFER, TOPIC_DEPOSIT, TOPIC_WITHDRAWAL, discoveryCalls, accountWdotMintBurnLogs, discardWdotMintBurn, loadPolkadotHubManifest } from "./polkadot-hub.mjs";
 export { FACTORY, FACTORY_DEPLOY_BLOCK };
 import { STABLES, USDT, ETH, ETH_USDT_POOL, ethUsdtPrice, quoteSwap, stableLegs, spotPrice, recordUnpricedFee, unpricedFeesByToken } from "./volume.mjs";
+import { poolTvl, TVL_METHOD } from "../../docs/js/v3/valuation.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCHEMA_VERSION = 1;
@@ -594,6 +595,122 @@ const lc = (a) => String(a).toLowerCase();
 const round = (v, d) => (v == null || !Number.isFinite(v) ? null : Number(v.toFixed(d)));
 const toFloat = (amount, decimals) => Number(formatUnits(amount, decimals));
 
+// Pre-#146 fee APR. The basis is the old pool TVL, not the independent-price TVL.
+export function feeAprFromBasis(lpFees24hUsd, aprBasisUsd) {
+  return aprBasisUsd > 0 && typeof lpFees24hUsd === "number" ? lpFees24hUsd * 365 / aprBasisUsd * 100 : null;
+}
+
+// Official Chainlink BSC standard proxies, from the data-feeds list that
+// https://docs.chain.link/data-feeds/price-feeds/addresses?network=bnb-chain renders
+// (reference directory https://reference-data-directory.vercel.app/feeds-bsc-mainnet.json).
+// Heartbeats are the directory values. Stale if updatedAt is older than heartbeat + 300s.
+const CHAINLINK_BSC = {
+  [lc(WBNB)]: { address: "0x0567F2323251f0Aab15c8dFb1967E4e8A7D42aeE", heartbeat: 27, pair: "BNB / USD" },
+  [lc(ETH)]: { address: "0x9ef1B8c0E4F7dc8bF5719Ea496883DC6401d5b2e", heartbeat: 60, pair: "ETH / USD" },
+  "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c": { address: "0x264990fbd0A4796A3E3d8E37C4d5F87a3aCa5Ebf", heartbeat: 60, pair: "BTC / USD" }
+};
+const CHAINLINK_STALE_MARGIN_SEC = 300;
+const SPCXB = "0xbe9D156892E55e7154BcD3cB0FEA677F9D3103E1";
+const DEFILLAMA_SPCXB = "https://coins.llama.fi/prices/current/bsc:" + SPCXB;
+const feedIface = new Interface([
+  "function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)",
+  "function decimals() view returns (uint8)",
+  "function description() view returns (string)"
+]);
+
+// Pure Chainlink acceptance check. Wrong decimals, a mismatched description, or a
+// stale updatedAt all return null. Exported so the indexer tests can cover those cases.
+export function chainlinkUsdFromRound({ decimals, description, pair, answer, updatedAt, snapshotTs, heartbeat }) {
+  if (Number(decimals) !== 8) return null;
+  if (String(description) !== pair) return null;
+  if (typeof answer !== "bigint" || answer <= 0n) return null;
+  if (!Number.isInteger(updatedAt) || updatedAt <= 0) return null;
+  const age = snapshotTs - updatedAt;
+  if (age < -60 || age > heartbeat + CHAINLINK_STALE_MARGIN_SEC) return null;
+  const usd = Number(answer) / 10 ** 8;
+  return Number.isFinite(usd) && usd > 0 ? usd : null;
+}
+
+async function readChainlinkUsd(feed, snapshotTs, blockTag) {
+  try {
+    const [decimals] = await call(feedIface, feed.address, "decimals", [], blockTag);
+    const [description] = await call(feedIface, feed.address, "description", [], blockTag);
+    const round = await call(feedIface, feed.address, "latestRoundData", [], blockTag);
+    return chainlinkUsdFromRound({
+      decimals,
+      description,
+      pair: feed.pair,
+      answer: round.answer,
+      updatedAt: Number(round.updatedAt),
+      snapshotTs,
+      heartbeat: feed.heartbeat
+    });
+  } catch {
+    return null;
+  }
+}
+
+const SPCXB_CACHE_MAX_AGE_SEC = 24 * 3600;
+const SPCXB_JUMP = 0.5;
+
+function numericField(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function cachedSpcxbRow(prev) {
+  const row = prev && prev.priceCache && prev.priceCache.spcxb;
+  if (!row || !numericField(row.usd) || row.usd <= 0) return null;
+  return row;
+}
+
+// A cached SPCXB price is usable only when confidence is at least 0.9 and the
+// timestamp is at most 24h old. Otherwise the token is unpriced.
+export function usableCachedSpcxb(prev, nowSec) {
+  const row = cachedSpcxbRow(prev);
+  if (!row) return null;
+  if (!numericField(row.confidence) || row.confidence < 0.9) return null;
+  if (!numericField(row.timestamp) || nowSec - row.timestamp > SPCXB_CACHE_MAX_AGE_SEC || row.timestamp - nowSec > 60) return null;
+  return row;
+}
+
+function jumpTooFar(usd, reference) {
+  return numericField(reference) && reference > 0 && Math.abs(usd - reference) / reference > SPCXB_JUMP;
+}
+
+// Fresh DefiLlama quotes need numeric price, confidence, and timestamp.
+// A quote more than 50% away from the last cached price, or from the pool spot
+// when no cache exists, is discarded. Pool spot is never used as the TVL price.
+export function acceptFreshSpcxbQuote(row, nowSec, referenceUsd) {
+  if (!row || !numericField(row.price) || !numericField(row.confidence) || !numericField(row.timestamp)) return null;
+  if (!(row.price > 0) || row.confidence < 0.9) return null;
+  if (nowSec - row.timestamp > 3600 || row.timestamp - nowSec > 60) return null;
+  if (jumpTooFar(row.price, referenceUsd)) return null;
+  return { usd: row.price, source: "defillama", timestamp: row.timestamp, confidence: row.confidence, cached: false };
+}
+
+export async function readSpcxbUsd(prev, nowSec, spotUsd, fetchImpl = fetch) {
+  const cachedRow = cachedSpcxbRow(prev);
+  const referenceUsd = cachedRow ? cachedRow.usd : spotUsd;
+  let timer;
+  try {
+    const ctrl = new AbortController();
+    timer = setTimeout(() => ctrl.abort(), 15000);
+    const res = await fetchImpl(DEFILLAMA_SPCXB, { signal: ctrl.signal, headers: { "user-agent": "sonevibe-v3-stats" } });
+    if (!res.ok) throw new Error("DefiLlama HTTP " + res.status);
+    const body = await res.json();
+    const row = body && body.coins && (body.coins["bsc:" + SPCXB] || body.coins["bsc:" + lc(SPCXB)]);
+    const accepted = acceptFreshSpcxbQuote(row, nowSec, referenceUsd);
+    if (accepted) return accepted;
+  } catch {
+    // Fall through to a still-valid cached value.
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  const cached = usableCachedSpcxb(prev, nowSec);
+  if (cached) return { usd: cached.usd, source: "defillama-cached", timestamp: cached.timestamp, confidence: cached.confidence, cached: true };
+  return null;
+}
+
 function readPrevious() {
   try {
     const prev = JSON.parse(readFileSync(OUT, "utf8"));
@@ -673,7 +790,7 @@ function tvlNote() {
   if (STABLE_ANCHOR) {
     return "TVL uses pool balances and on-chain spots from pools with active liquidity, anchored to that network's stablecoins at an assumed $1. Spot prices can be manipulated; pools without a usable price are omitted from priced TVL.";
   }
-  return "TVL = token balances held by each pool contract, valued with on-chain prices. ETH uses pool 0x60fD05b76425779c134EF7e2A9A8695D957a102e only when its liquidity and sqrtPriceX96 are non-zero and the USDT-per-ETH spot is finite and positive. That spot is not manipulation-proof. When it is not usable, ETH balances stay unpriced.";
+  return "TVL on BNB Chain counts a token only at an independent price: stablecoins at $1, WBNB/ETH/BTCB from Chainlink, SPCXB from DefiLlama. SONEVIBE is excluded by address. A token with no independent price counts $0. feeApr still uses aprBasisUsd, the previous on-chain TVL basis. Other networks keep their previous TVL valuation.";
 }
 
 // Polkadot Hub only. PoolCreated logs miss pools opened through Substrate Revive.call.
@@ -981,6 +1098,22 @@ async function main() {
     return side === 0 ? p0 : p1;
   };
 
+  // Independent TVL prices for BNB. Displayed token usd and aprBasisUsd keep the
+  // previous on-chain derivation above. WBNB TVL no longer uses the V3 pool spot.
+  const prevSnapshot = readPrevious();
+  const tvlPrices = new Map();
+  let spcxbQuote = null;
+  if (!STABLE_ANCHOR) {
+    for (const stable of STABLES) tvlPrices.set(lc(stable), { usd: 1, source: "anchor" });
+    for (const [token, feed] of Object.entries(CHAINLINK_BSC)) {
+      const usd = await readChainlinkUsd(feed, end.timestamp, tag);
+      if (usd != null) tvlPrices.set(token, { usd, source: "chainlink" });
+    }
+    spcxbQuote = await readSpcxbUsd(prevSnapshot, Math.floor(Date.now() / 1000), prices.get(lc(SPCXB))?.usd ?? null);
+    if (spcxbQuote) tvlPrices.set(lc(SPCXB), { usd: spcxbQuote.usd, source: spcxbQuote.source });
+  }
+  const bnbAnchors = STABLES.map(lc);
+
   // 4. Windows over the swaps stored in the checkpoint. Both deltas are kept, so the
   // stablecoin output is available when it was not the input. Nothing here re-reads logs.
   const fromBlock = await windowStartBlock(end, WINDOW_SECONDS);
@@ -1031,7 +1164,7 @@ async function main() {
   // PoolCreated tier / 1_000_000. An unpriced swap increments unpricedSwaps once
   // and adds to neither figure. Its input-token fee is kept in the token amounts.
   const outPools = [];
-  const totals = { tvlUsd: 0, volume24hUsd: 0, fees24hUsd: 0, lpFees24hUsd: 0, swaps24h: 0, pools: states.length, pricedPools: 0 };
+  const totals = { tvlUsd: 0, aprBasisUsd: 0, volume24hUsd: 0, fees24hUsd: 0, lpFees24hUsd: 0, swaps24h: 0, pools: states.length, pricedPools: 0 };
   totals.volume7dUsd = 0;
   totals.fees7dUsd = 0;
   totals.lpFees7dUsd = 0;
@@ -1048,12 +1181,31 @@ async function main() {
     const p0 = priceOf(s, 0);
     const p1 = priceOf(s, 1);
     const priced = p0 != null && p1 != null;
-    const usd = (a0, a1) => (priced ? toFloat(a0, s.t0.decimals) * p0 + toFloat(a1, s.t1.decimals) * p1 : null);
-    const tvlUsd = usd(s.b0, s.b1);
+    const aprBasisUsd = priced ? toFloat(s.b0, s.t0.decimals) * p0 + toFloat(s.b1, s.t1.decimals) * p1 : null;
+    let tvlUsd = aprBasisUsd;
+    let tvlMeta = null;
+    if (!STABLE_ANCHOR) {
+      const q0 = tvlPrices.get(lc(s.token0));
+      const q1 = tvlPrices.get(lc(s.token1));
+      tvlMeta = poolTvl({
+        chainId: CHAIN_ID,
+        token0: s.token0,
+        token1: s.token1,
+        amount0: toFloat(s.b0, s.t0.decimals),
+        amount1: toFloat(s.b1, s.t1.decimals),
+        price0: q0 ? q0.usd : p0,
+        price1: q1 ? q1.usd : p1,
+        source0: q0 ? q0.source : (p0 != null ? "pool-spot" : null),
+        source1: q1 ? q1.source : (p1 != null ? "pool-spot" : null),
+        poolAddress: s.address,
+        anchors: bnbAnchors
+      });
+      tvlUsd = tvlMeta.usd;
+    }
     const volume24hUsd = volumeFigure(day);
     const fees24hUsd = feeFigure(day, day.feeBase);
     const lpFees24hUsd = feeFigure(day, day.lpBase);
-    const feeApr = tvlUsd > 0 && typeof lpFees24hUsd === "number" ? lpFees24hUsd * 365 / tvlUsd * 100 : null;
+    const feeApr = feeAprFromBasis(lpFees24hUsd, aprBasisUsd);
     const fee0w = w.in0 * BigInt(s.fee) / 1000000n;
     const fee1w = w.in1 * BigInt(s.fee) / 1000000n;
     const volume7dUsd = volumeFigure(w);
@@ -1061,8 +1213,10 @@ async function main() {
     const lpFees7dUsd = feeFigure(w, w.lpBase);
     if (priced) {
       totals.pricedPools++;
-      totals.tvlUsd += tvlUsd;
+      totals.aprBasisUsd += aprBasisUsd;
+      if (STABLE_ANCHOR) totals.tvlUsd += tvlUsd;
     }
+    if (!STABLE_ANCHOR) totals.tvlUsd += tvlUsd;
     if (typeof fees24hUsd === "number" && day.priced > 0) {
       totals.fees24hUsd += fees24hUsd;
       totals.lpFees24hUsd += lpFees24hUsd;
@@ -1105,6 +1259,21 @@ async function main() {
       feeProtocol: s.feeProtocol,
       balances: { token0: formatUnits(s.b0, s.t0.decimals), token1: formatUnits(s.b1, s.t1.decimals) },
       tvlUsd: round(tvlUsd, 2),
+      aprBasisUsd: round(aprBasisUsd, 2),
+      ...(!STABLE_ANCHOR ? {
+        tvlMethod: TVL_METHOD,
+        tvlComplete: tvlMeta.complete,
+        unpricedTokens: tvlMeta.unpricedTokens.map((addr) => getAddress(addr)),
+        ...(tvlMeta.excludedOwnToken.length ? {
+          ownToken: {
+            address: getAddress(tvlMeta.excludedOwnToken[0].address),
+            amount: formatUnits(lc(s.token0) === lc(tvlMeta.excludedOwnToken[0].address) ? s.b0 : s.b1, lc(s.token0) === lc(tvlMeta.excludedOwnToken[0].address) ? s.t0.decimals : s.t1.decimals),
+            notionalUsd: round(tvlMeta.excludedOwnToken[0].notionalUsd, 2),
+            priceSource: "pool-spot",
+            includedInTvl: false
+          }
+        } : {})
+      } : {}),
       swaps24h: day.count,
       volume24h: { token0: formatUnits(in0, s.t0.decimals), token1: formatUnits(in1, s.t1.decimals), usd: round(volume24hUsd, 2) },
       fees24h: { token0: formatUnits(fee0, s.t0.decimals), token1: formatUnits(fee1, s.t1.decimals), usd: round(fees24hUsd, 4), lpUsd: round(lpFees24hUsd, 4) },
@@ -1178,16 +1347,22 @@ async function main() {
     window7d: { seconds: WINDOW_7D_SECONDS, fromBlock: fromBlock7d, toBlock, fromTimestamp: start7d.timestamp, toTimestamp: end.timestamp },
     discovery: { deployBlock: FACTORY_DEPLOY_BLOCK, scannedToBlock: toBlock, ...(STABLE_ANCHOR ? { blockHash: end.hash, feeTiers: [...state.feeTiers].sort((a,b) => a.fee-b.fee) } : {}) },
     prices: Object.fromEntries([...prices.entries()].map(([a, v]) => [getAddress(a), { usd: round(v.usd, 8), source: v.source }])),
+    ...(!STABLE_ANCHOR ? {
+      priceCache: spcxbQuote && !spcxbQuote.cached
+        ? { spcxb: { usd: spcxbQuote.usd, timestamp: spcxbQuote.timestamp, confidence: spcxbQuote.confidence, source: "defillama" } }
+        : (prevSnapshot && prevSnapshot.priceCache ? prevSnapshot.priceCache : undefined)
+    } : {}),
     notes,
     history,
     activity24h: fromBlock === FACTORY_DEPLOY_BLOCK && start.timestamp > end.timestamp - WINDOW_SECONDS
       ? null : await recipientActivity(state.swaps.filter(s => s.block >= fromBlock && s.block <= toBlock)),
     totals: {
-      tvlUsd: anyPriced || (STABLE_ANCHOR && states.length === 0) ? round(totals.tvlUsd, 2) : null,
+      tvlUsd: anyPriced || (STABLE_ANCHOR && states.length === 0) || !STABLE_ANCHOR ? round(totals.tvlUsd, 2) : null,
+      aprBasisUsd: anyPriced ? round(totals.aprBasisUsd, 2) : null,
       volume24hUsd: volume24Published,
       fees24hUsd: fees24Published,
       lpFees24hUsd: lp24Published,
-      feeApr: anyPriced && totals.tvlUsd > 0 && typeof lp24Published === "number" ? round(lp24Published * 365 / totals.tvlUsd * 100, 4) : null,
+      feeApr: anyPriced && totals.aprBasisUsd > 0 && typeof lp24Published === "number" ? round(lp24Published * 365 / totals.aprBasisUsd * 100, 4) : null,
       swaps24h: totals.swaps24h,
       pools: totals.pools,
       pricedPools: totals.pricedPools,
