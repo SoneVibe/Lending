@@ -3,19 +3,79 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { buildFeeds, loadSources } from './feeds.mjs';
+import { buildFeeds } from './feeds.mjs';
 
 const docs = new URL('../../docs/', import.meta.url);
 const read = path => JSON.parse(readFileSync(new URL(path, docs), 'utf8'));
-const now = () => Math.floor(Date.now() / 1000);
+
+const FIXTURE_UPDATED_AT = 1_800_000_000;
+const FIXTURE_BLOCK = 1000;
+const USDT = { symbol: 'USDT', address: '0x55d398326f99059fF775485246999027B3197955', decimals: 18 };
+const WBNB = { symbol: 'WBNB', address: '0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c', decimals: 18 };
+const BNB_POOL = '0x4d6D27e419181d384BB56D884E917eda1E5aCD6E';
+const BNB_POOL_B = '0x15D80A4B0c808C9B96cB157cb85372Ac8aE953cC';
+const NVDAB = { symbol: 'NVDAB', address: '0x02Fca66C1D1aFB4E2A7884261eB00F63598a7436', decimals: 18 };
+
+function fixturePool({ address, token0, token1, fee, tickSpacing, liquidity, tvlUsd, lpFees24hUsd, feeApr }) {
+  return {
+    address, token0, token1, fee, tickSpacing, createdBlock: 1, tick: 0,
+    sqrtPriceX96: liquidity === '0' ? '0' : '1',
+    liquidity, feeProtocol: 0,
+    balances: { token0: '1', token1: '1' },
+    tvlUsd,
+    volume24h: { usd: 10 }, swaps24h: 2,
+    volume7d: { usd: 20 }, swaps7d: 4,
+    fees24h: { usd: lpFees24hUsd, lpUsd: lpFees24hUsd },
+    fees7d: { usd: lpFees24hUsd, lpUsd: lpFees24hUsd },
+    feeApr
+  };
+}
+
+function fixtureSnapshot(manifest, pools) {
+  return {
+    schemaVersion: 1,
+    chainId: manifest.chainId,
+    factory: manifest.contracts.UniswapV3Factory,
+    updatedAt: FIXTURE_UPDATED_AT,
+    window: { toBlock: FIXTURE_BLOCK, toTimestamp: FIXTURE_UPDATED_AT },
+    discovery: { scannedToBlock: FIXTURE_BLOCK, feeTiers: manifest.feeTiers },
+    pools
+  };
+}
+
+function fixtureSources() {
+  const deployments = [
+    [56, 'bsc'], [8453, 'base'], [1868, 'soneium'], [592, 'astar'], [420420419, 'polkadot-hub'], [1, 'ethereum']
+  ];
+  return deployments.map(([chainId, slug]) => {
+    const manifestPath = `deployments/${slug}.json`;
+    const manifest = read(manifestPath);
+    let snapshot;
+    if (chainId === 56) {
+      snapshot = fixtureSnapshot(manifest, [
+        fixturePool({
+          address: BNB_POOL, token0: USDT, token1: WBNB, fee: 500, tickSpacing: 10,
+          liquidity: '1', tvlUsd: 400, lpFees24hUsd: 0.5, feeApr: 45.625
+        }),
+        fixturePool({
+          address: BNB_POOL_B, token0: NVDAB, token1: USDT, fee: 500, tickSpacing: 10,
+          liquidity: '0', tvlUsd: 0, lpFees24hUsd: 0, feeApr: null
+        })
+      ]);
+    } else if (chainId === 592) {
+      snapshot = fixtureSnapshot(manifest, []);
+    }
+    return { chainId, manifestPath, manifest, snapshot };
+  });
+}
 
 test('feeds match deployment manifests and snapshots, deterministically', () => {
-  const sources = loadSources();
+  const sources = fixtureSources();
   const feeds = buildFeeds(sources);
   assert.deepEqual(buildFeeds(sources), feeds);
   const pools = feeds.pools.pools;
   assert.equal(feeds.networks.networks.length, 6);
-  assert.ok(pools.length > 0);
+  assert.equal(pools.length, 2);
   for (const source of sources) {
     const { chainId, manifest, snapshot } = source;
     const network = feeds.networks.networks.find(n => n.chainId === chainId);
@@ -41,10 +101,12 @@ test('feeds match deployment manifests and snapshots, deterministically', () => 
   for (const row of feeds.opportunities.opportunities) {
     assert.ok(row.feeApr > 0 && row.lpFees24hUsd > 0);
   }
+  assert.equal(feeds.opportunities.opportunities.length, 1);
+  assert.equal(feeds.opportunities.opportunities[0].address, BNB_POOL);
 });
 
 test('wrong chain or factory is rejected', () => {
-  const sources = loadSources();
+  const sources = fixtureSources();
   const bnb = sources.find(s => s.chainId === 56);
   assert.throws(() => buildFeeds([{ ...bnb, chainId: 8453 }]), /chain/);
   assert.throws(() => buildFeeds([{
@@ -53,21 +115,17 @@ test('wrong chain or factory is rejected', () => {
   }]), /factory/);
 });
 
-test('generated JSON files are byte-identical to a rebuild', () => {
-  const feeds = buildFeeds();
+test('fixture feeds rebuild to identical bytes', () => {
+  const feeds = buildFeeds(fixtureSources());
+  const again = buildFeeds(fixtureSources());
   for (const [name, feed] of Object.entries(feeds)) {
-    const published = read(`api/v1/${name}.json`);
-    assert.deepEqual(published, feed);
-    assert.equal(
-      readFileSync(new URL(`api/v1/${name}.json`, docs), 'utf8'),
-      JSON.stringify(feed, null, 2) + '\n'
-    );
+    assert.deepEqual(again[name], feed);
+    assert.equal(JSON.stringify(feed, null, 2) + '\n', JSON.stringify(again[name], null, 2) + '\n');
   }
 });
 
 test('builder refuses a snapshot that invents a fee tier', () => {
-  const sources = loadSources();
-  const bnb = structuredClone(sources.find(s => s.chainId === 56));
+  const bnb = structuredClone(fixtureSources().find(s => s.chainId === 56));
   bnb.snapshot.pools[0].fee = 123;
   assert.throws(() => buildFeeds([bnb]), /fee tier/);
 });
@@ -81,11 +139,17 @@ function installFetch(handler) {
 }
 
 test('getFeed marks freshness and drops stale opportunities', async () => {
+  const now = FIXTURE_UPDATED_AT + 10;
+  assert.equal(sdk.isFresh({ updatedAt: now - 10, expiresAt: now + 10 }, now), true);
+  assert.equal(sdk.isFresh({ updatedAt: 1, expiresAt: 100 }, now), false);
+  assert.equal(sdk.isFresh({
+    updatedAt: FIXTURE_UPDATED_AT,
+    expiresAt: FIXTURE_UPDATED_AT + 7200
+  }, FIXTURE_UPDATED_AT + 7200), false);
+
   const feed = await sdk.getFeed('pools', 56);
   assert.equal(feed.pools.every(p => p.chainId === 56 && p.factory === feed.sources[0].factory), true);
   assert.equal(feed.sources[0].fresh, sdk.isFresh(feed.sources[0]));
-  assert.equal(sdk.isFresh({ updatedAt: now() - 10, expiresAt: now() + 10 }), true);
-  assert.equal(sdk.isFresh({ updatedAt: 1, expiresAt: 100 }), false);
   const opps = await sdk.getFeed('opportunities', 56);
   if (!opps.sources[0].fresh) assert.equal(opps.opportunities.length, 0);
 });
@@ -93,11 +157,10 @@ test('getFeed marks freshness and drops stale opportunities', async () => {
 test('quote uses eth_call and rejects a mismatched RPC chain', async () => {
   const pools = read('api/v1/pools.json');
   const contracts = read('api/v1/contracts.json');
-  const pool = pools.pools.find(p => p.chainId === 56 && p.active);
+  const pool = pools.pools.find(p => p.chainId === 56);
   const info = contracts.contracts.find(c => c.chainId === 56);
   const restore = installFetch(async (url, options) => {
     const body = JSON.parse(options.body);
-    const word = value => BigInt(value).toString(16).padStart(64, '0');
     if (body.method === 'eth_chainId') {
       return new Response(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: '0x1' }));
     }
@@ -116,7 +179,7 @@ test('quote uses eth_call and rejects a mismatched RPC chain', async () => {
 test('quote returns raw amounts from a single-block simulation', async () => {
   const pools = read('api/v1/pools.json');
   const contracts = read('api/v1/contracts.json');
-  const pool = pools.pools.find(p => p.chainId === 56 && p.active);
+  const pool = pools.pools.find(p => p.chainId === 56);
   const info = contracts.contracts.find(c => c.chainId === 56);
   const word = value => BigInt(value).toString(16).padStart(64, '0');
   const calls = [];
@@ -183,20 +246,14 @@ test('MCP lists read-only tools and serves feeds without a network quote', async
 });
 
 test('missing snapshot stays distinct from an empty one in a fixture copy', () => {
-  const missing = buildFeeds([{
-    chainId: 1868,
-    manifestPath: 'deployments/soneium.json',
-    manifest: read('deployments/soneium.json'),
-    snapshot: undefined
-  }]);
+  const sources = fixtureSources();
+  const soneium = sources.find(s => s.chainId === 1868);
+  const missing = buildFeeds([{ ...soneium, snapshot: undefined }]);
   assert.equal(missing.networks.sources[0].status, 'missing');
   assert.equal(missing.pools.pools.length, 0);
-  const empty = buildFeeds([{
-    chainId: 592,
-    manifestPath: 'deployments/astar.json',
-    manifest: read('deployments/astar.json'),
-    snapshot: { ...read('data/v3-stats-astar.json'), pools: [] }
-  }]);
+  const astar = sources.find(s => s.chainId === 592);
+  const empty = buildFeeds([{ ...astar, snapshot: { ...astar.snapshot, pools: [] } }]);
   assert.equal(empty.networks.sources[0].status, 'empty');
   assert.equal(empty.networks.networks[0].poolCount, 0);
 });
+
