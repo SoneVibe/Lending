@@ -2067,13 +2067,15 @@ import {
         else if (info.liquidity === 0n) tag = "No liquidity";
         else tag = info.tvlUsd != null ? "TVL " + approxUsd(info.tvlUsd) : "Active";
       }
-      row.appendChild(feeButton(tier.label, state.mintFee === tier.fee, () => {
+      const button = feeButton(tier.label, state.mintFee === tier.fee, () => {
         if (state.mintFee === tier.fee) return;
         state.mintFee = tier.fee;
         state.rangeStale = true;
         renderFees();
         scheduleMintPreview();
-      }, tag));
+      }, tag);
+      if (info && info.lockedUsd) button.title = lockedTvlNote(info.lockedUsd);
+      row.appendChild(button);
     });
   }
 
@@ -2467,6 +2469,8 @@ import {
   }
 
   // Pool TVL = the pool contract's own token balances (token0/token1 balanceOf), read live from the chain.
+  // A token counts only when it is a stablecoin or the wrapped native, or when its USD price
+  // comes from a different pool. A token priced only by the pool being valued counts as $0 there.
   const tvlCache = new Map();
 
   function tvlSymbol(meta) {
@@ -2477,6 +2481,7 @@ import {
   // USD prices: read from the chain only. Stablecoins (by known address and decimals) are about $1.
   // The wrapped token is priced from a SoneVibe DEX V3 stablecoin pool, or CHAIN.priceFallback if set.
   // Other tokens go through the most liquid enabled V3 pool against the wrapped token or a stablecoin.
+  // The pool used for that price is kept so pool TVL can ignore a token priced only by itself.
   // ---------------------------------------------------------------------------
   const priceCache = new Map();
 
@@ -2525,15 +2530,15 @@ import {
     return state.wbnbUsd;
   }
 
-  async function tokenUsd(meta) {
-    if (!meta) return null;
-    if (isStableToken(meta)) return 1;
-    if (isWbnbToken(meta)) return wbnbUsdPrice();
+  async function tokenPriceInfo(meta) {
+    if (!meta) return { price: null, source: null };
+    if (isStableToken(meta)) return { price: 1, source: "stablecoin" };
+    if (isWbnbToken(meta)) return { price: await wbnbUsdPrice(), source: "wrapped" };
     const addr = routeAddress(meta);
-    if (!addr || !state.rpc || !contractsReady()) return null;
+    if (!addr || !state.rpc || !contractsReady()) return { price: null, source: null };
     const key = addr.toLowerCase();
     const hit = priceCache.get(key);
-    if (hit && Date.now() - hit.at < USD_CACHE_MS) return hit.price;
+    if (hit && Date.now() - hit.at < USD_CACHE_MS) return { price: hit.price, source: hit.source || null };
     if (hit && hit.task) return hit.task;
     const task = (async () => {
       const wbnbUsd = await wbnbUsdPrice();
@@ -2552,7 +2557,7 @@ import {
           best = { pool, base };
         }
       }
-      if (!best) return null;
+      if (!best) return { price: null, source: null };
       const tokenIs0 = addr.toLowerCase() < best.base.address.toLowerCase();
       const d0 = tokenIs0 ? meta.decimals : best.base.decimals;
       const d1 = tokenIs0 ? best.base.decimals : meta.decimals;
@@ -2560,17 +2565,51 @@ import {
       const raw = priceFloat(best.pool.sqrtPrice, d0, d1, false);
       const basePerToken = tokenIs0 ? raw : 1 / raw;
       const value = basePerToken * best.base.usd;
-      return Number.isFinite(value) && value > 0 ? value : null;
+      const price = Number.isFinite(value) && value > 0 ? value : null;
+      return { price, source: price == null ? null : best.pool.address };
     })();
-    priceCache.set(key, { at: 0, price: null, task });
+    priceCache.set(key, { at: 0, price: null, source: null, task });
     try {
-      const price = await task;
-      priceCache.set(key, { at: Date.now(), price });
-      return price;
+      const info = await task;
+      priceCache.set(key, { at: Date.now(), price: info.price, source: info.source });
+      return info;
     } catch (error) {
       priceCache.delete(key);
-      return null;
+      return { price: null, source: null };
     }
+  }
+
+  async function tokenUsd(meta) {
+    const info = await tokenPriceInfo(meta);
+    return info.price;
+  }
+
+  // Counted TVL price for one side of a pool. known tokens (stablecoin, wrapped native) always count.
+  function tvlSidePrice(price, source, poolAddress, known) {
+    if (price == null || !Number.isFinite(price)) return { usd: null, excluded: false };
+    if (known) return { usd: price, excluded: false };
+    if (source && poolAddress && String(source).toLowerCase() !== String(poolAddress).toLowerCase()) {
+      return { usd: price, excluded: false };
+    }
+    return { usd: 0, excluded: true };
+  }
+
+  function lockedTvlNote(lockedUsd) {
+    if (lockedUsd == null || !Number.isFinite(lockedUsd) || lockedUsd <= 0) return "";
+    return "Locked own-token liquidity (priced from its own pool, not in TVL): ~" + fmtUsd(lockedUsd);
+  }
+
+  // Counted TVL and the self-priced remainder, from already resolved USD prices.
+  function poolTvlFromPrices({ amount0, amount1, price0, price1, source0, source1, known0, known1, poolAddress }) {
+    if (price0 == null || price1 == null || !Number.isFinite(price0) || !Number.isFinite(price1)) {
+      return { usd: null, lockedUsd: 0 };
+    }
+    const side0 = tvlSidePrice(price0, source0, poolAddress, known0);
+    const side1 = tvlSidePrice(price1, source1, poolAddress, known1);
+    const usd = amount0 * side0.usd + amount1 * side1.usd;
+    const lockedUsd = (side0.excluded ? amount0 * price0 : 0) + (side1.excluded ? amount1 * price1 : 0);
+    if (!Number.isFinite(usd) || usd < 0) return { usd: null, lockedUsd: 0 };
+    return { usd, lockedUsd: Number.isFinite(lockedUsd) && lockedUsd > 0 ? lockedUsd : 0 };
   }
 
   function toFloat(amount, decimals) {
@@ -2643,14 +2682,28 @@ import {
     }));
   }
 
-  async function tvlUsd(pair, amount0, amount1, sqrtPrice) {
-    let [p0, p1] = await Promise.all([tokenUsd(pair.meta0).catch(() => null), tokenUsd(pair.meta1).catch(() => null)]);
+  async function tvlUsd(pair, amount0, amount1, sqrtPrice, poolAddress) {
+    let [i0, i1] = await Promise.all([
+      tokenPriceInfo(pair.meta0).catch(() => ({ price: null, source: null })),
+      tokenPriceInfo(pair.meta1).catch(() => ({ price: null, source: null }))
+    ]);
+    let p0 = i0.price;
+    let p1 = i1.price;
+    let s0 = i0.source;
+    let s1 = i1.source;
     const spot = sqrtPrice && sqrtPrice > 0n ? priceFloat(sqrtPrice, pair.meta0.decimals, pair.meta1.decimals, false) : null;
-    if (p0 == null && p1 != null && spot) p0 = spot * p1;
-    if (p1 == null && p0 != null && spot) p1 = p0 / spot;
-    if (p0 == null || p1 == null) return null;
-    const value = toFloat(amount0, pair.meta0.decimals) * p0 + toFloat(amount1, pair.meta1.decimals) * p1;
-    return Number.isFinite(value) && value >= 0 ? value : null;
+    // A missing price filled from this pool's own spot is self-priced, so TVL later counts that side as $0.
+    if (p0 == null && p1 != null && spot) { p0 = spot * p1; s0 = poolAddress; }
+    if (p1 == null && p0 != null && spot) { p1 = p0 / spot; s1 = poolAddress; }
+    if (p0 == null || p1 == null) return { usd: null, lockedUsd: 0 };
+    return poolTvlFromPrices({
+      amount0: toFloat(amount0, pair.meta0.decimals),
+      amount1: toFloat(amount1, pair.meta1.decimals),
+      price0: p0, price1: p1, source0: s0, source1: s1,
+      known0: isStableToken(pair.meta0) || isWbnbToken(pair.meta0),
+      known1: isStableToken(pair.meta1) || isWbnbToken(pair.meta1),
+      poolAddress
+    });
   }
 
   async function readPoolTvl(pool, tokenA, tokenB) {
@@ -2670,7 +2723,8 @@ import {
       bal = { b0: BigInt(b0), b1: BigInt(b1) };
       tvlCache.set(key, { at: Date.now(), bal });
     }
-    return { pair, amount0: bal.b0, amount1: bal.b1, usd: await tvlUsd(pair, bal.b0, bal.b1, pool.sqrtPrice) };
+    const valued = await tvlUsd(pair, bal.b0, bal.b1, pool.sqrtPrice, pool.address);
+    return { pair, amount0: bal.b0, amount1: bal.b1, usd: valued.usd, lockedUsd: valued.lockedUsd };
   }
 
   function tvlText(tvl) {
@@ -2867,7 +2921,12 @@ import {
   function liveTvl() {
     if (!state.poolRows) return null;
     const priced = state.poolRows.filter((row) => row.usd != null);
-    return { usd: priced.reduce((sum, row) => sum + row.usd, 0), priced: priced.length, total: state.poolRows.length };
+    return {
+      usd: priced.reduce((sum, row) => sum + row.usd, 0),
+      lockedUsd: priced.reduce((sum, row) => sum + (row.lockedUsd || 0), 0),
+      priced: priced.length,
+      total: state.poolRows.length
+    };
   }
 
   function renderHero() {
@@ -2930,7 +2989,8 @@ import {
     const live = liveTvl();
     if (live) {
       setMetric("heroTvl", live.priced ? statsUsd(live.usd) : "—", "Live on-chain · " + live.priced + " of " + live.total + " pools priced",
-        "Sum of the priced SoneVibe DEX V3 pools found on-chain for the listed tokens.");
+        "Sum of the priced SoneVibe DEX V3 pools found on-chain for the listed tokens."
+        + (live.lockedUsd ? " " + lockedTvlNote(live.lockedUsd) : ""));
     } else if (contractsReady() && state.rpc && state.fees.length) {
       if (!state.heroScan) {
         state.heroScan = true;
@@ -2987,7 +3047,8 @@ import {
         return;
       }
       el.textContent = tvlText(tvl);
-      el.title = "Token balances held by pool " + pool.address + ". USD value is approximate.";
+      el.title = "Token balances held by pool " + pool.address + ". USD value is approximate."
+        + (tvl.lockedUsd ? " " + lockedTvlNote(tvl.lockedUsd) : "");
       row.hidden = false;
     } catch (error) {
       if (el.dataset.tvlSeq === token) row.hidden = true;
@@ -4431,6 +4492,7 @@ import {
       readPoolTvl(info.pool, pair.meta0, pair.meta1).then((tvl) => {
         if (seq !== state.mintSeq || state.mintFeeInfo !== map) return;
         map[info.fee].tvlUsd = tvl ? tvl.usd : null;
+        map[info.fee].lockedUsd = tvl ? tvl.lockedUsd : 0;
         paintMintFees();
       }).catch(() => {});
     });
@@ -6232,8 +6294,8 @@ import {
       const rows = await Promise.all(found.map(async (f, i) => {
         const b0 = balances[2 * i] ? BigInt(balances[2 * i][0]) : null;
         const b1 = balances[2 * i + 1] ? BigInt(balances[2 * i + 1][0]) : null;
-        const usd = b0 != null && b1 != null ? await tvlUsd(f.pair, b0, b1, f.pool.sqrtPrice) : null;
-        return Object.assign({}, f, { b0, b1, usd });
+        const valued = b0 != null && b1 != null ? await tvlUsd(f.pair, b0, b1, f.pool.sqrtPrice, f.pool.address) : { usd: null, lockedUsd: 0 };
+        return Object.assign({}, f, { b0, b1, usd: valued.usd, lockedUsd: valued.lockedUsd });
       }));
       if (seq !== state.poolsSeq) return;
       sortPoolRows(rows);
@@ -6319,7 +6381,10 @@ import {
       stats.appendChild(d);
     };
     stat("Price", displayPrice(pool.sqrtPrice, pair.meta0.decimals, pair.meta1.decimals, invert) + " " + displaySymbol(quote) + " per " + displaySymbol(base), "On-chain pool price (slot0)");
-    if (row.usd != null) stat("TVL", approxUsd(row.usd), "Tokens held by the pool, valued with on-chain prices");
+    if (row.usd != null) {
+      stat("TVL", approxUsd(row.usd), "Tokens held by the pool, valued with on-chain prices"
+        + (row.lockedUsd ? ". " + lockedTvlNote(row.lockedUsd) : ""));
+    }
     else if (row.b0 != null && row.b1 != null) stat("TVL", "Not priced", "No on-chain USD price for these tokens");
     if (row.b0 != null && row.b1 != null) {
       stat("Pool balances", fmtAmount(row.b0, pair.meta0.decimals, 5) + " " + displaySymbol(pair.meta0) + " + " + fmtAmount(row.b1, pair.meta1.decimals, 5) + " " + displaySymbol(pair.meta1));
