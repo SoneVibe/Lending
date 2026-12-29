@@ -44,7 +44,9 @@ function sectionText(section) {
 function collectText(node, parts) {
   if (node.nodeType === Node.TEXT_NODE) {
     const text = (node.textContent || "").replace(/\s+/g, " ").trim();
-    if (text) parts.push(text);
+    if (!text) return;
+    if (parts.length && /^[,.:;!?)]/.test(text)) parts[parts.length - 1] += text;
+    else parts.push(text);
     return;
   }
   if (node.nodeType !== Node.ELEMENT_NODE) return;
