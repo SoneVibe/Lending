@@ -1692,7 +1692,35 @@ function drawCurve(currentPrice, afterPrice) {
   const maxP = 9.973;
   const xOf = (price) => 36 + (Math.log(price / minP) / Math.log(maxP / minP)) * 568;
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M36 220 C 180 200, 320 120, 604 48");
+  const points = [];
+  if (lastLive && curveTicks.length && lastLive.liquidity) {
+    for (let i = 0; i <= 24; i++) {
+      const spend = 1 + (999 * i) / 24;
+      try {
+        const amountIn = BigInt(Math.round(spend * 1e6)) * 10n ** 12n;
+        const bought = quoteBuyThenSell(
+          { sqrtPriceX96: lastLive.sqrtPriceX96, tick: Number(lastLive.tick), liquidity: lastLive.liquidity, ticks: curveTicks },
+          curveToken0 || cfg.quoteAddress,
+          curveToken1 || cfg.tokenAddress,
+          cfg.tokenAddress,
+          cfg.quoteAddress,
+          amountIn,
+        );
+        const price = usdtPerSone(bought.sqrtPriceX96After, curveToken0 || cfg.quoteAddress, cfg.quoteAddress);
+        if (price > 0) points.push({ spend, price });
+      } catch (error) {
+        break;
+      }
+    }
+  }
+  const plotted = points.map((point) => point.price).filter((price) => price > 0);
+  const yMin = plotted.length ? Math.min(currentPrice || plotted[0], ...plotted) : minP;
+  const yMax = plotted.length ? Math.max(currentPrice || plotted[0], ...plotted) * 1.002 : maxP;
+  const yOf = (price) => 236 - (Math.log(Math.max(price, yMin) / yMin) / Math.log(yMax / yMin)) * 188;
+  const d = points.length
+    ? points.map((point, index) => (index ? "L" : "M") + (36 + (point.spend / 1000) * 568).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ")
+    : "M36 220 L604 48";
+  path.setAttribute("d", d);
   path.setAttribute("fill", "none");
   path.setAttribute("stroke", "#51e7ee");
   path.setAttribute("stroke-width", "2");
@@ -1700,17 +1728,17 @@ function drawCurve(currentPrice, afterPrice) {
   svg.appendChild(path);
   const mark = (price, color, label) => {
     if (!(price > 0)) return;
-    const x = Math.max(36, Math.min(604, xOf(price)));
+    const y = Math.max(28, Math.min(236, yOf(price)));
     const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-    line.setAttribute("x1", String(x));
-    line.setAttribute("x2", String(x));
-    line.setAttribute("y1", "24");
-    line.setAttribute("y2", "236");
+    line.setAttribute("x1", "36");
+    line.setAttribute("x2", "604");
+    line.setAttribute("y1", String(y));
+    line.setAttribute("y2", String(y));
     line.setAttribute("stroke", color);
     svg.appendChild(line);
     const text = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    text.setAttribute("x", String(Math.min(520, x + 6)));
-    text.setAttribute("y", "20");
+    text.setAttribute("x", "42");
+    text.setAttribute("y", String(Math.max(16, y - 6)));
     text.setAttribute("fill", color);
     text.setAttribute("font-size", "12");
     text.textContent = label;
