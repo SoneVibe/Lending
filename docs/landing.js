@@ -1,4 +1,5 @@
 import { CHAINS } from "./js/v3/chains.js";
+import { poolTvl, TVL_METHOD } from "./js/v3/valuation.js";
 import {
   active, eligible, fresh, keyOf, link, listedPools, metric, pairOf, scenarios, spot,
   stablePair, totals, trend, validManifest, validSnapshot
@@ -120,6 +121,32 @@ async function load({key, chain}, tokenList, sources) {
     ...p, key, chain, id:keyOf(chain,p), pairId:pairOf(chain,p), snapshotTime:snapshot.updatedAt,
     recent: p.createdBlock >= snapshot.window7d?.fromBlock
   }));
+  // Fresh stats with tvlMethod publish the TVL the V3 page shows. Otherwise revalue
+  // snapshot balances with poolTvl. Never fall back to the old both-sides sum.
+  if (!snapshot.pools.every(p => p.tvlMethod === TVL_METHOD)) {
+    const anchors = [...chain.stables.map(s => s.address), chain.wrapped.address, ...(chain.tvlAnchors || [])];
+    const anchorSet = new Set(anchors.map(a => a.toLowerCase()));
+    for (const p of result.pools) {
+      if (p.tvlMethod === TVL_METHOD) continue;
+      const src = snapshot.prices || {};
+      const priceOf = token => src[token.address] || src[token.address.toLowerCase()] || {};
+      const p0 = priceOf(p.token0), p1 = priceOf(p.token1);
+      const valued = poolTvl({
+        chainId: chain.chainId,
+        token0: p.token0.address, token1: p.token1.address,
+        amount0: Number(p.balances?.token0), amount1: Number(p.balances?.token1),
+        price0: p0.usd ?? p.token0.usd, price1: p1.usd ?? p.token1.usd,
+        source0: anchorSet.has(p.token0.address.toLowerCase()) ? "anchor" : "pool-spot",
+        source1: anchorSet.has(p.token1.address.toLowerCase()) ? "anchor" : "pool-spot",
+        poolAddress: p.address, anchors
+      });
+      if (valued && typeof valued.usd === "number") p.tvlUsd = valued.usd;
+      p.ownToken = valued?.excludedOwnToken || [];
+    }
+    if (result.snapshot?.totals) {
+      result.snapshot = { ...snapshot, totals: { ...snapshot.totals, tvlUsd: snapshotTvlUsd(result.pools) } };
+    }
+  }
   return result;
 }
 
@@ -296,6 +323,25 @@ const descriptions = {
   assets:"Only assets with a documented issuer, contract and exposure qualify. A token symbol does not establish equity ownership."
 };
 
+function snapshotTvlUsd(pools) {
+  const known = (pools || []).map(p => p && p.tvlUsd).filter(metric);
+  return known.length ? known.reduce((a, b) => a + b, 0) : null;
+}
+
+function ownTokenHome(p) {
+  const rows = Array.isArray(p.ownToken) ? p.ownToken : p.ownToken ? [p.ownToken] : [];
+  if (!rows.length) return "";
+  return rows.map(row => {
+    if (!row || typeof row !== "object") return "";
+    const token = [p.token0, p.token1].find(t => t && t.address && t.address.toLowerCase() === String(row.address || "").toLowerCase());
+    const amount = Number(row.amount);
+    if (!token || !Number.isFinite(amount)) return "";
+    const compact = amount >= 1e6 ? (Math.floor(amount / 1e6 * 100) / 100).toFixed(2) + "M" : (Math.floor(amount * 100) / 100).toFixed(2);
+    const label = compact + " " + token.symbol + " in pool · our own token, not in TVL";
+    return `<details class="own-token"><summary>${esc(label)}</summary><small>Priced only by this pool. The launch LP position is held by 0x…dEaD and can't be withdrawn. Anyone can still trade against it. Not cash or an independent valuation.</small></details>`;
+  }).join("");
+}
+
 function disclosure(t) {
   const e = t.exposure;
   return e ? `<small class="disclosure">Issued by ${esc(e.issuer)}. Contractual exposure to ${esc(e.underlying)}, not shares or voting rights. Eligibility and transfer restrictions apply.
@@ -317,7 +363,7 @@ function renderMarkets() {
     <span>Liquidity</span><span>Volume · 24h</span><span>LP fees · 24h</span><span></span></div>` + rows.map(p =>
     `<article class="market">${pairTitle(p)}
       <span data-label="Spot price">${num(spot(p),7)}<small>${esc(p.token1.symbol)} per ${esc(p.token0.symbol)}</small></span>
-      <span data-label="Liquidity">${usd(p.tvlUsd)}${active(p) ? `<small><button class="text" data-depth="${p.pairId}">Check depth ↓</button></small>` : "<small>No active range</small>"}</span>
+      <span data-label="Liquidity">${usd(p.tvlUsd)}${ownTokenHome(p)}${active(p) ? `<small><button class="text" data-depth="${p.pairId}">Check depth ↓</button></small>` : "<small>No active range</small>"}</span>
       <span data-label="Volume · 24h">${usd(p.volume24h?.usd)}<small>${num(p.swaps24h)} swaps</small></span>
       <span data-label="LP fees · 24h">${usd(p.fees24h?.lpUsd)}</span>
       <div class="row">${active(p) ? `<a href="${poolLink(p,"swap")}">Swap</a>` : ""}

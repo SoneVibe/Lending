@@ -108,6 +108,9 @@ button.btn-primary-pro.is-danger { background: linear-gradient(135deg, #dc2626, 
 .v3-tvl { margin-top: 4px; color: var(--text-main, #e5e7eb); }
 .v3-tvl[hidden], #tvlRow[hidden], #pairStatsRow[hidden] { display: none; }
 .v3-tvl-val { text-align: right; overflow-wrap: anywhere; }
+.v3-own-token { margin-top: 6px; }
+.v3-own-token-btn { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: .75rem; line-height: 1.45; text-align: left; cursor: pointer; }
+.v3-own-token-detail { margin: 4px 0 0; }
 
 /* Range bar */
 .v3-rangebar { position: relative; height: 46px; margin: 8px 4px 4px; }
