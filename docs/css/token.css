@@ -277,7 +277,9 @@
   .tk-open, .tk-block-head, .tk-eco, .tk-split, .tk-live-check, .tk-vision-stages {
     grid-template-columns: minmax(0, 1fr);
   }
-  .tk-curve-out { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tk-curve-out { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+  .tk-curve-out dt { font-size: 0.7rem; }
+  .tk-curve-out dd { font-size: 0.86rem; overflow-wrap: anywhere; }
   .tk-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tk-curve-head { flex-direction: column; align-items: flex-start; }
   .tk-curve-chart { max-height: none; }
@@ -289,9 +291,9 @@
     white-space: normal;
   }
   .tk-contract-row code span { display: block; white-space: nowrap; }
-  html { scroll-padding-bottom: 112px; }
-  .tk-home { padding-bottom: 140px; }
-  .tk-block, .tk-vision, .tk-curve, .tk-facts { scroll-margin-bottom: 112px; }
+  html { scroll-padding-bottom: 128px; }
+  .tk-home { padding-bottom: 160px; }
+  .tk-block, .tk-vision, .tk-curve, .tk-facts { scroll-margin-bottom: 128px; }
   .tk-sticky {
     display: flex;
     position: fixed;
