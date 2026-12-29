@@ -144,6 +144,9 @@ test("token page copy is English and includes the required disclosures", () => {
     "Verifiable foundations",
     "Fixed by the contracts",
     "variable, not guaranteed",
+    "The factory owner can change the protocol fee",
+    "id=\"feeProtocolNote\"",
+    "id=\"launchFeeProtocol\"",
     "Nothing on this page is financial advice",
     "potential loss of principal",
     "our own token, not in TVL",
@@ -182,7 +185,18 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(html.includes('id="priceNote">Price is variable, not guaranteed.'), true);
   assert.equal(pageSource.includes('curveStatus", "Block " + curveBlock + ". Price is variable'), false);
   assert.equal(html.indexOf('id="curveSellNote"') < html.indexOf('id="curveCta"'), true);
-  assert.equal(html.includes("LPs earn a share of the 1% swap fee on in-range liquidity.</p>"), true);
+  assert.equal(html.includes("Each swap pays the 1% pool fee. In-range LPs receive the LP share of that fee.</p>"), true);
+  assert.equal(html.includes("Each swap pays the 1% pool fee. In-range LPs receive the LP share of that fee. Fees are variable, not guaranteed.</p>"), false);
+  assert.equal(html.includes("The factory owner can enable a protocol fee."), false);
+  assert.equal(pageSource.includes("packed % 16"), true);
+  assert.equal(pageSource.includes("packed >> 4"), true);
+  assert.equal(pageSource.includes("Protocol fee: unavailable."), true);
+  assert.equal(pageSource.includes("Protocol fee: on."), false);
+  assert.equal(pageSource.includes("The factory owner can enable a protocol fee later."), false);
+  assert.equal(pageSource.includes("function formatProtocolFee"), true);
+  assert.equal(pageSource.includes("function decodeFeeProtocol"), true);
+  assert.equal(pageSource.includes("In-range LPs receive "), true);
+  assert.equal(pageSource.includes("Read at block "), true);
   assert.equal(html.includes('id="simNote">Simulation only. Fees are variable, not guaranteed.</p>'), true);
   assert.equal(pageSource.includes('Simulation unavailable. Fees are variable, not guaranteed.'), true);
   assert.equal(pageSource.includes('Choose an amount from 1 to 1,000,000 USDT. Fees are variable, not guaranteed.'), true);

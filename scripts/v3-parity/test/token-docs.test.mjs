@@ -58,6 +58,9 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
     "After launch, the team made four purchases from the public pool, receiving about 1,493 SONEVIBE for about 1.52 USDT in total",
     "BNB Chain block 142117631",
     "unmodified Uniswap V3 core and periphery",
+    "feeProtocol",
+    "BNB Chain block 142257026",
+    "75% of that fee goes to in-range LPs and 25% goes to the protocol",
   ];
   for (const text of required) assert.equal(html.includes(text), true, text);
   assert.equal(html.includes("innerHTML"), false);
@@ -65,6 +68,7 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
   assert.equal(html.toLowerCase().includes("locked"), false);
   assert.equal(html.toLowerCase().includes("never withdrawable"), false);
   assert.equal(html.includes("sdk.js"), false);
+  assert.equal(html.includes("The factory owner can later enable a protocol fee on this pool."), false);
   assert.equal(html.includes("$1B TVL"), false);
   assert.equal(html.includes("tk-alert"), true);
   assert.equal(/rgba\(255,\s*85,\s*85/.test(css), false);
@@ -87,6 +91,8 @@ test("token docs markdown follows the HTML section order", () => {
     "about $0.001008 to about $9.973",
     "Fixed: 100,000,000 supply",
     "Can change: price and USDT in the pool",
+    "BNB Chain block 142257026",
+    "75% of that fee goes to in-range LPs, and 25% goes to the protocol",
     "QuoterV2",
     "api/v1/pools.json",
     "Nothing on this page is financial advice",

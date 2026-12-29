@@ -136,6 +136,39 @@ function setText(id, value) {
   if (el) el.textContent = value;
 }
 
+function decodeFeeProtocol(value) {
+  let packed = value;
+  if (typeof packed === "bigint") {
+    if (packed < 0n || packed > 255n) return null;
+    packed = Number(packed);
+  }
+  if (typeof packed !== "number" || !Number.isInteger(packed) || packed < 0 || packed > 255) return null;
+  return { packed: packed, token0: packed % 16, token1: packed >> 4 };
+}
+
+function formatSharePercent(part, whole) {
+  return String(Math.round((part / whole) * 10000) / 100);
+}
+
+function protocolNibbleLabel(nibble) {
+  if (nibble === 0) return "off";
+  if (nibble >= 4 && nibble <= 10) return formatSharePercent(1, nibble) + "%";
+  return "unrecognized (" + nibble + ")";
+}
+
+function formatProtocolFee(value) {
+  const decoded = decodeFeeProtocol(value);
+  if (!decoded) return "Protocol fee: unavailable.";
+  if (decoded.token0 === 0 && decoded.token1 === 0) {
+    return "Protocol fee: off. In-range LPs receive the swap fee.";
+  }
+  if (decoded.token0 === decoded.token1 && decoded.token0 >= 4 && decoded.token0 <= 10) {
+    const share = decoded.token0;
+    return "In-range LPs receive " + formatSharePercent(share - 1, share) + "% of the swap fee and the protocol receives " + formatSharePercent(1, share) + "%.";
+  }
+  return "Protocol fee: token0 " + protocolNibbleLabel(decoded.token0) + ", token1 " + protocolNibbleLabel(decoded.token1) + ".";
+}
+
 function setHidden(id, hidden) {
   const el = $(id);
   if (el) el.hidden = hidden;
@@ -682,6 +715,8 @@ function setMarketUnavailable(message, keepPrice) {
   setHidden("supplySplit", true);
   setHidden("supplyFallback", false);
   clearMarketDetail();
+  setText("feeProtocolNote", "Protocol fee: unavailable.");
+  setText("launchFeeProtocol", "Protocol fee: unavailable.");
   markStatus("marketStatus", message, false);
 }
 
@@ -1180,7 +1215,7 @@ async function runLiveCycle() {
         block: block.number,
         tick: Number(slot0.tick != null ? slot0.tick : slot0[1]),
         sqrtPriceX96: BigInt(slot0.sqrtPriceX96 != null ? slot0.sqrtPriceX96 : slot0[0]),
-        feeProtocol: Number(slot0.feeProtocol != null ? slot0.feeProtocol : slot0[5]),
+        feeProtocol: slot0.feeProtocol != null ? slot0.feeProtocol : slot0[5],
         supply: supply,
         poolSone: poolSone,
         deadSone: deadSone,
@@ -1236,9 +1271,12 @@ async function runLiveCycle() {
     const sellLabel = $("marketSellCap")?.textContent || "Unavailable";
     setText("curveSellers", "Available for sellers: " + sellLabel + ". You can only sell back against the USDT currently in the pool.");
 
-    if (Number.isFinite(live.feeProtocol)) {
-      const feeText = live.feeProtocol === 0 ? "Protocol fee: 0%." : "Protocol fee: on.";
-      setText("feeProtocolNote", feeText + " The factory owner can enable a protocol fee later.");
+    const feeText = formatProtocolFee(live.feeProtocol);
+    if (feeText === "Protocol fee: unavailable.") {
+      setText("feeProtocolNote", feeText);
+      setText("launchFeeProtocol", feeText);
+    } else {
+      setText("feeProtocolNote", feeText + " Read at block " + live.block + ". The factory owner can change this setting.");
       setText("launchFeeProtocol", feeText);
     }
 

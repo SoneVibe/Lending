@@ -17,7 +17,7 @@ Approve only the exact USDT amount. Keep 0.5% slippage. chainId 56.
 If your funds are on another network, [bridge to USDT on BNB Chain](https://sonevibe.github.io/Lending/bridge.html). If you hold another token on BNB Chain, [swap it to USDT on SoneVibe V3](https://sonevibe.github.io/Lending/v3.html?tab=swap&out=USDT); SoneVibe V3 is used when a route exists, and External Aggregator (KyberSwap) is available as a fallback or by choice. Review the route and any interface fee before signing, then return to buy SONEVIBE.
 
 ## Provide liquidity
-Provide liquidity to SONEVIBE / USDT. LPs earn a share of the 1% swap fee on in-range liquidity. Fees are variable, not guaranteed.
+Provide liquidity to SONEVIBE / USDT. Each swap pays the 1% pool fee. In-range LPs receive the LP share of that fee. At BNB Chain block 142257026, slot0().feeProtocol was 68 (4 on each token): the trader still pays 1%, 75% of that fee goes to in-range LPs, and 25% goes to the protocol. Fees are variable, not guaranteed.
 The Earn simulation on the token page is a hypothetical USDT-only bid below the current price. The bottom value is not a sale quote.
 New position: https://sonevibe.github.io/Lending/v3.html?tab=new&in=USDT&out=0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99&fee=10000
 [Simulate a bid on the token page](https://sonevibe.github.io/Lending/token.html#earn) · [Bring USDT from another network](https://sonevibe.github.io/Lending/bridge.html)
@@ -36,7 +36,7 @@ Each swap pays the 1% pool fee. TVL counts USDT in the pool. SONEVIBE in the poo
 
 ## Fixed or can change
 Fixed: 100,000,000 supply, no mint, no owner, pause, blacklist, or token tax. Launch position #19 is held at 0x000000000000000000000000000000000000dEaD.
-Can change: price and USDT in the pool, other providers' liquidity, the factory owner protocol fee, this website and its data feeds.
+Can change: price and USDT in the pool, other providers' liquidity, the factory owner protocol fee, this website and its data feeds. At BNB Chain block 142257026 the SONEVIBE/USDT pool protocol fee was 1/4 on each token.
 
 ## Tokenomics
 100,000,000 SONEVIBE, fixed. 100% fair launch to the public SONEVIBE/USDT pool, apart from 4 wei at the dEaD address.
