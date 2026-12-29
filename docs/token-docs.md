@@ -44,7 +44,7 @@ Can change: price and USDT in the pool, other providers' liquidity, the factory 
 Pool fee tier 10000. Tick spacing 200.
 
 ## Launch liquidity
-Launch liquidity position #19. Manager 0x15E861a0b6f6AD1646a3002cfA924D59b114663C. Owner 0x000000000000000000000000000000000000dEaD. Position #19 stays in the pool, and anyone can trade against it. Fees it earns stay with that position permanently. At BNB Chain block 142257026 a 1/4 protocol fee was enabled on the SONEVIBE/USDT pool. That setting does not change who holds position #19.
+Launch liquidity position #19. Manager 0x15E861a0b6f6AD1646a3002cfA924D59b114663C. Owner 0x000000000000000000000000000000000000dEaD. Position #19 stays in the pool, and anyone can trade against it. Fees it earns stay with that position permanently.
 
 ## Contract and Pool
 Token 0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99
