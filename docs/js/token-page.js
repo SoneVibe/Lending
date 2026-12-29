@@ -368,6 +368,7 @@ function setBuyLinksEnabled(enabled) {
     } else {
       link.hidden = true;
       link.setAttribute("aria-disabled", "true");
+      link.removeAttribute("href");
     }
   }
   const pending = $("buyPending");

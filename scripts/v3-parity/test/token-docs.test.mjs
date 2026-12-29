@@ -68,6 +68,9 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
   assert.equal(html.includes("$1B TVL"), false);
   assert.equal(html.includes("tk-alert"), true);
   assert.equal(/rgba\(255,\s*85,\s*85/.test(css), false);
+  const blockLink = '<a href="https://bscscan.com/block/142117631" target="_blank" rel="noopener noreferrer">BNB Chain block 142117631</a>';
+  assert.equal(html.split(blockLink).length - 1, 2);
+  assert.equal(html.includes('<a href="https://bscscan.com/block/142117631">'), false);
 });
 
 test("token docs markdown follows the HTML section order", () => {

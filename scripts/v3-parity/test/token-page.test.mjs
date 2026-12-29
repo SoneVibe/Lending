@@ -216,6 +216,97 @@ test("token page keeps earn, bots, curve, and swap handoff guards", () => {
   assert.equal(pageSource.includes("Quote cost:"), true);
 });
 
+test("buy links hide, drop hrefs when disabled, and restore the default V3 buy URL", () => {
+  const defaultHref = "v3.html?tab=swap&in=USDT&out=" + LIVE_TOKEN;
+  assert.equal(v3BuyUrl(SONEVIBE_TOKEN_CONFIG), defaultHref);
+  const buyTags = html.match(/<a\b[^>]*\bdata-buy-link\b[^>]*>/g) || [];
+  assert.equal(buyTags.length, 4);
+  for (const tag of buyTags) {
+    const href = (tag.match(/\bhref="([^"]+)"/) || [])[1];
+    assert.equal(String(href || "").replaceAll("&amp;", "&"), defaultHref, tag);
+  }
+  assert.equal(css.includes(".tk-sticky [hidden] { display: none !important; }"), true);
+
+  const start = pageSource.indexOf("function setBuyLinksEnabled(enabled)");
+  const end = pageSource.indexOf("function syncToUsdtLink()");
+  assert.equal(start >= 0 && end > start, true);
+  const source = pageSource.slice(start, end);
+  const links = buyTags.map((tag, index) => {
+    const href = String((tag.match(/\bhref="([^"]+)"/) || [])[1] || "").replaceAll("&amp;", "&");
+    return {
+      id: (tag.match(/\bid="([^"]+)"/) || [])[1] || "buy-" + index,
+      hidden: false,
+      attrs: { href },
+      get href() {
+        return this.attrs.href || "";
+      },
+      set href(value) {
+        this.attrs.href = String(value);
+      },
+      getAttribute(name) {
+        return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+      },
+      setAttribute(name, value) {
+        this.attrs[name] = String(value);
+      },
+      removeAttribute(name) {
+        delete this.attrs[name];
+      },
+    };
+  });
+  const pending = { hidden: true };
+  const state = { buysBlocked: false, actionLinksEnabled: false };
+  const setBuyLinksEnabled = new Function(
+    "document",
+    "$",
+    "v3BuyUrl",
+    "cfg",
+    "state",
+    "syncToUsdtLink",
+    "syncCurveCta",
+    source + "\nreturn setBuyLinksEnabled;",
+  )(
+    { querySelectorAll: (selector) => (selector === "[data-buy-link]" ? links : []) },
+    (id) => (id === "buyPending" ? pending : null),
+    v3BuyUrl,
+    SONEVIBE_TOKEN_CONFIG,
+    state,
+    () => {},
+    () => {},
+  );
+
+  Object.defineProperty(globalThis, "buysBlocked", {
+    configurable: true,
+    get: () => state.buysBlocked,
+    set: (value) => { state.buysBlocked = value; },
+  });
+  Object.defineProperty(globalThis, "actionLinksEnabled", {
+    configurable: true,
+    get: () => state.actionLinksEnabled,
+    set: (value) => { state.actionLinksEnabled = value; },
+  });
+
+  setBuyLinksEnabled(false);
+  for (const link of links) {
+    assert.equal(link.hidden, true, link.id);
+    assert.equal(link.getAttribute("href"), null, link.id);
+    assert.equal(link.getAttribute("aria-disabled"), "true", link.id);
+  }
+
+  setBuyLinksEnabled(true);
+  for (const link of links) {
+    assert.equal(link.hidden, false, link.id);
+    assert.equal(link.getAttribute("href"), defaultHref, link.id);
+    assert.equal(link.getAttribute("aria-disabled"), null, link.id);
+  }
+});
+
+test("BscScan block 142117631 links open with noopener noreferrer", () => {
+  const blockLink = '<a href="https://bscscan.com/block/142117631" target="_blank" rel="noopener noreferrer">BNB Chain block 142117631</a>';
+  assert.equal(html.includes(blockLink), true);
+  assert.equal(html.includes('<a href="https://bscscan.com/block/142117631">'), false);
+});
+
 test("token scripts never use innerHTML, secrets, ellipsis, or forbidden mentions", () => {
   for (const [file, source] of PAGE_FILES) {
     const low = source.toLowerCase();
