@@ -1769,24 +1769,48 @@ function drawCurve(currentPrice, afterPrice, selectedSpend) {
     const d = points.map((point, index) => (index ? "L" : "M") + xOf(point.spend).toFixed(1) + " " + yOf(point.price).toFixed(1)).join(" ");
     svg.appendChild(svgNode("path", { d: d, fill: "none", stroke: "#51e7ee", "stroke-width": "2", class: "tk-curve-line" }));
   }
+  const paintLabel = (text, x, y, fill) => {
+    const width = Math.ceil(text.length * 7.1) + 10;
+    const height = 16;
+    const boxX = Math.max(left, Math.min(x, right - width));
+    const boxY = Math.max(top, Math.min(y - 12, bottom - height));
+    svg.appendChild(svgNode("rect", {
+      x: String(boxX),
+      y: String(boxY),
+      width: String(width),
+      height: String(height),
+      rx: "3",
+      fill: "#070b14",
+    }));
+    svg.appendChild(svgNode("text", {
+      x: String(boxX + 5),
+      y: String(boxY + 12),
+      fill: fill,
+      "font-size": "12",
+    }, text));
+    return { x: boxX, y: boxY, width: width, height: height };
+  };
+  let nowBox = null;
   if (currentPrice > 0) {
     const y = yOf(currentPrice);
     svg.appendChild(svgNode("line", { x1: String(left), x2: String(right), y1: String(y), y2: String(y), stroke: "#f9e061", "stroke-dasharray": "4 4" }));
-    svg.appendChild(svgNode("text", { x: String(left + 6), y: String(Math.max(16, y - 6)), fill: "#f9e061", "font-size": "12" }, "Now " + currentPrice.toFixed(6)));
+    nowBox = paintLabel("Now " + currentPrice.toFixed(6), left + 6, Math.max(top + 14, y - 8), "#f9e061");
   }
   if (afterPrice > 0 && selectedSpend > 0) {
     const x = xOf(selectedSpend);
     const y = yOf(afterPrice);
     svg.appendChild(svgNode("circle", { cx: String(x), cy: String(y), r: "5", fill: "#c4b5fd" }));
     const label = "Selected " + afterPrice.toFixed(6);
-    const labelWidth = 132;
-    let labelX = x + 10;
-    if (labelX + labelWidth > right) labelX = x - labelWidth - 8;
-    let labelY = y - 14;
-    if (labelY < top + 14) labelY = y + 20;
-    if (currentPrice > 0 && Math.abs(labelY - (yOf(currentPrice) - 6)) < 16) labelY = Math.max(top + 14, yOf(currentPrice) - 22);
-    if (labelY > bottom - 6) labelY = y - 14;
-    svg.appendChild(svgNode("text", { x: String(labelX), y: String(labelY), fill: "#c4b5fd", "font-size": "12" }, label));
+    const labelWidth = Math.ceil(label.length * 7.1) + 10;
+    let labelX = x + 12;
+    if (labelX + labelWidth > right) labelX = x - labelWidth - 10;
+    let labelY = y - 22;
+    if (labelY < top + 16) labelY = y + 28;
+    if (nowBox && labelY < nowBox.y + nowBox.height + 4 && labelY + 16 > nowBox.y && labelX < nowBox.x + nowBox.width + 8 && labelX + labelWidth > nowBox.x) {
+      labelY = Math.max(top + 16, nowBox.y - 18);
+      if (labelY < top + 16) labelY = nowBox.y + nowBox.height + 18;
+    }
+    paintLabel(label, labelX, labelY, "#c4b5fd");
   }
 }
 
@@ -1899,25 +1923,56 @@ function downloadShareCard() {
       ? formatAmount(lastCurve.amount, 2) + (lastCurve.side === "sell" ? " SONEVIBE" : " USDT") + " to " + formatAmount(lastCurve.received, 2) + (lastCurve.side === "sell" ? " USDT" : " SONEVIBE")
       : "Live quote unavailable";
     ctx.fillText(headline, 64, 180);
-    ctx.strokeStyle = "#51e7ee";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
     const points = curvePoints();
     const prices = points.map((point) => point.price);
     const minPrice = prices.length ? Math.min.apply(null, prices) : 0;
     const maxPrice = prices.length ? Math.max.apply(null, prices) : 1;
+    const plotLeft = 148;
+    const plotRight = 600;
+    const plotTop = 250;
+    const plotBottom = 520;
+    const xMax = lastCurve && lastCurve.side === "sell" ? 100000 : 1000;
+    const xOf = (spend) => plotLeft + (Math.log10(Math.max(spend, 1)) / Math.log10(xMax)) * (plotRight - plotLeft);
+    const yOf = (price) => {
+      const low = Math.max(minPrice * 0.998, 1e-12);
+      const high = Math.max(maxPrice * 1.002, low * 1.0001);
+      return plotBottom - (Math.log(Math.max(price, low) / low) / Math.log(high / low)) * (plotBottom - plotTop);
+    };
+    ctx.strokeStyle = "#243044";
+    ctx.lineWidth = 1;
+    ctx.fillStyle = "#9aabc0";
+    ctx.font = "16px sans-serif";
+    for (let i = 0; i <= 3; i++) {
+      const price = minPrice * ((Math.max(maxPrice, minPrice * 1.0001) / Math.max(minPrice, 1e-12)) ** (i / 3));
+      const y = yOf(price);
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, y);
+      ctx.lineTo(plotRight, y);
+      ctx.stroke();
+      ctx.fillText(price.toFixed(6), 64, y + 5);
+    }
+    [1, 10, 100, xMax].forEach((tick) => {
+      if (tick > xMax) return;
+      const x = xOf(tick);
+      ctx.beginPath();
+      ctx.moveTo(x, plotTop);
+      ctx.lineTo(x, plotBottom);
+      ctx.stroke();
+      ctx.fillText(formatAmount(tick, 0), x - 8, plotBottom + 22);
+    });
+    ctx.strokeStyle = "#51e7ee";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
     points.forEach((point, index) => {
-      const x = 64 + (Math.log10(Math.max(point.spend, 1)) / 3) * 500;
-      const span = Math.max(maxPrice - minPrice, 0.0000001);
-      const y = 500 - ((point.price - minPrice) / span) * 180;
+      const x = xOf(point.spend);
+      const y = yOf(point.price);
       if (index === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     });
     ctx.stroke();
     if (lastCurve && points.length) {
-      const span = Math.max(maxPrice - minPrice, 0.0000001);
-      const x = 64 + (Math.log10(Math.max(lastCurve.amount, 1)) / 3) * 500;
-      const y = 500 - ((lastCurve.after - minPrice) / span) * 180;
+      const x = xOf(lastCurve.amount);
+      const y = yOf(lastCurve.after);
       ctx.fillStyle = "#c4b5fd";
       ctx.beginPath();
       ctx.arc(x, y, 7, 0, Math.PI * 2);

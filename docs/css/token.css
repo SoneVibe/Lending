@@ -269,7 +269,9 @@
     white-space: normal;
   }
   .tk-contract-row code span { display: block; white-space: nowrap; }
-  .tk-home { padding-bottom: 96px; }
+  html { scroll-padding-bottom: 96px; }
+  .tk-home { padding-bottom: 120px; }
+  .tk-block, .tk-vision, .tk-curve, .tk-facts { scroll-margin-bottom: 96px; }
   .tk-sticky {
     display: flex;
     position: fixed;
