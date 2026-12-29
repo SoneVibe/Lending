@@ -3,6 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { poolTvl, EXCLUDED_TVL_TOKENS, TVL_METHOD } from "../../../docs/js/v3/valuation.js";
 import { feeAprFromBasis, chainlinkUsdFromRound, acceptFreshSpcxbQuote, usableCachedSpcxb, readSpcxbUsd } from "../index.mjs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const SONEVIBE = "0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99";
 const USDT = "0x55d398326f99059fF775485246999027B3197955";
@@ -198,23 +203,46 @@ const publishedApr = (lpFees24hUsd, basisUsd) => {
   return value == null || !Number.isFinite(value) ? null : Number(value.toFixed(4));
 };
 
-test("feeApr on a fixed BNB snapshot uses aprBasisUsd for every pool and the totals", () => {
-  const snapshot = JSON.parse(readFileSync(new URL("./fixtures/bnb-fee-apr.json", import.meta.url), "utf8"));
-  assert.ok(snapshot.pools.length > 0);
-  let sawDivergentBasis = false;
-  for (const pool of snapshot.pools) {
-    const expected = publishedApr(pool.fees24h.lpUsd, pool.aprBasisUsd);
-    assert.equal(pool.feeApr, expected, pool.address);
-    if (pool.tvlUsd !== pool.aprBasisUsd && expected != null) {
-      sawDivergentBasis = true;
-      assert.notEqual(publishedApr(pool.fees24h.lpUsd, pool.tvlUsd), expected, pool.address);
+test("indexer feeApr for every BNB pool and the totals uses aprBasisUsd", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bnb-apr-"));
+  try {
+    const out = join(dir, "v3-stats.json");
+    const run = spawnSync(process.execPath, ["--import", "./test/fixtures/bnb-apr-rpc.mjs", "index.mjs"], {
+      cwd: fileURLToPath(new URL("..", import.meta.url)),
+      env: {
+        ...process.env,
+        V3_STATS_NETWORK: "bnb",
+        V3_STATS_RPCS: "https://bnb-a.test,https://bnb-b.test",
+        V3_STATS_OUT: out,
+        V3_STATS_STATE: join(dir, "checkpoint.json"),
+        V3_STATS_TO_BLOCK: String(137120115 + 30),
+        V3_STATS_BLOCK_HASH: "",
+        GITHUB_OUTPUT: ""
+      },
+      encoding: "utf8",
+      timeout: 30000
+    });
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+    const snapshot = JSON.parse(readFileSync(out, "utf8"));
+    assert.equal(snapshot.chainId, 56);
+    assert.ok(snapshot.pools.length > 0);
+    let sawDivergentBasis = false;
+    for (const pool of snapshot.pools) {
+      const expected = publishedApr(pool.fees24h.lpUsd, pool.aprBasisUsd);
+      assert.equal(pool.feeApr, expected, pool.address);
+      if (pool.tvlUsd !== pool.aprBasisUsd && expected != null) {
+        sawDivergentBasis = true;
+        assert.notEqual(publishedApr(pool.fees24h.lpUsd, pool.tvlUsd), expected, pool.address);
+      }
     }
+    assert.equal(sawDivergentBasis, true);
+    assert.equal(snapshot.totals.feeApr, publishedApr(snapshot.totals.lpFees24hUsd, snapshot.totals.aprBasisUsd));
+    assert.notEqual(
+      publishedApr(snapshot.totals.lpFees24hUsd, snapshot.totals.tvlUsd),
+      snapshot.totals.feeApr
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  assert.equal(sawDivergentBasis, true);
-  assert.equal(snapshot.totals.feeApr, publishedApr(snapshot.totals.lpFees24hUsd, snapshot.totals.aprBasisUsd));
-  assert.notEqual(
-    publishedApr(snapshot.totals.lpFees24hUsd, snapshot.totals.tvlUsd),
-    snapshot.totals.feeApr
-  );
 });
 
