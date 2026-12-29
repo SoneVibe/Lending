@@ -163,7 +163,22 @@
       let p0 = usd[p.t0.address], p1 = usd[p.t1.address];
       if (p0 == null && p1 != null) p0 = p.spot * p1;
       if (p1 == null && p0 != null) p1 = p0 / p.spot;
-      const v = p.a0 * p0 + p.a1 * p1;
+      let v = p.a0 * p0 + p.a1 * p1;
+      if (window.__poolTvl) {
+        const anchors = V3.stables.concat([V3.wbnb]).concat(V3.tvlAnchors || []);
+        const anchorSet = new Set(anchors.map((a) => a.toLowerCase()));
+        const valued = window.__poolTvl({
+          chainId: V3.chainId,
+          token0: p.t0.address, token1: p.t1.address,
+          amount0: p.a0, amount1: p.a1,
+          price0: p0, price1: p1,
+          source0: anchorSet.has(p.t0.address) ? 'anchor' : 'pool-spot',
+          source1: anchorSet.has(p.t1.address) ? 'anchor' : 'pool-spot',
+          poolAddress: p.address, anchors
+        });
+        if (valued && isFinite(valued.usd)) v = valued.usd;
+        p.ownToken = valued && valued.excludedOwnToken;
+      }
       const priced = isFinite(v) && v >= 0;
       if (p.liq === 0n && !(priced && v >= 0.01)) return;
       const quoteIs0 = V3.stables.includes(p.t0.address) && !V3.stables.includes(p.t1.address);
@@ -171,6 +186,7 @@
       out.push({
         address: p.address.toLowerCase(), fee: p.fee, tvl: priced ? v : null, inRange: p.liq > 0n,
         base: b.symbol, quote: q.symbol, icons: [b.logo, q.logo], price: quoteIs0 ? 1 / p.spot : p.spot,
+        ownToken: p.ownToken, tokens: [p.t0, p.t1],
       });
     });
     out.sort((a, b) => (b.tvl || 0) - (a.tvl || 0));
@@ -247,7 +263,7 @@
         </div>
         <dl class="v3p-stats">
           <div><dt>Price</dt><dd>${fmtNum(p.price)} <small>${esc(p.quote)}</small></dd></div>
-          <div><dt>Liquidity</dt><dd>${fmtUsd(p.tvl)}</dd></div>
+          <div><dt>Liquidity</dt><dd>${fmtUsd(p.tvl)}${ownTokenHtml(p)}</dd></div>
           <div><dt>Volume 24h</dt><dd>${vol}</dd></div>
           <div><dt title="${esc(APR_TITLE)}">Fee APR 24h</dt><dd><span title="${esc(APR_TITLE)}">${s ? aprText(s) : '—'}</span>${lowLiq(s) ? `<span class="v3c-low">${LOW_LIQ_TEXT}</span>` : ''}${s ? `<button type="button" class="v3c-btn v3p-calc" data-v3-calc="${esc(p.address)}" aria-label="Estimate fees for ${esc(pair)} ${feeText(p.fee)}">Calculator</button>` : ''}</dd></div>
         </dl>
@@ -256,6 +272,19 @@
           <a class="btn-primary v3p-btn" href="${link({ tab: 'new', ...params })}" aria-label="Add liquidity to ${esc(pair)} ${feeText(p.fee)} on SoneVibe DEX V3">Add liquidity</a>
         </div>
       </article>`;
+    }).join('');
+  }
+
+  function ownTokenHtml(p) {
+    const rows = Array.isArray(p.ownToken) ? p.ownToken : [];
+    return rows.map((row) => {
+      const amount = Number(row.amount);
+      if (!isFinite(amount)) return '';
+      const compact = amount >= 1e6 ? (Math.floor(amount / 1e6 * 100) / 100).toFixed(2) + 'M' : (Math.floor(amount * 100) / 100).toFixed(2);
+      const token = (p.tokens || []).find((t) => t.address === String(row.address || '').toLowerCase());
+      const symbol = token ? token.symbol : '';
+      if (!symbol) return '';
+      return `<br><small>${esc(compact + ' ' + symbol + ' in pool · our own token, not in TVL')}</small>`;
     }).join('');
   }
 
@@ -317,4 +346,8 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
+  Promise.all([import('./v3/valuation.js'), import('./v3/chains.js')]).then(([valuation, chains]) => {
+    window.__poolTvl = valuation.poolTvl;
+    V3.tvlAnchors = (chains.CHAINS.bnb.tvlAnchors || []).map((a) => a.toLowerCase());
+  }).catch(() => {});
 })();

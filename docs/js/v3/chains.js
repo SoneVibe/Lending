@@ -16,6 +16,7 @@
      defaultSwapFee, defaultMintFee   first enabled tier of the list wins; empty means the lowest
      stables                 tokens counted as about $1, matched by address and decimals only
      tvlAnchors              extra tokens whose USD price still counts in the pool that quoted them
+     tvlExclude              tokens that never count in TVL, matched by address
      routes                  intermediate tokens for two-hop routes
      defaultQuote            token selected against the gas token when the page opens
      twins                   the network's USDC and USDT, so the network selector can keep the pair
@@ -42,7 +43,8 @@ const BSC = {
   USDT: "0x55d398326f99059fF775485246999027B3197955",
   USDC: "0x8AC76a51cc950d9822D68b83fE1Ad97B32Cd580d",
   BTCB: "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c",
-  ETH: "0x2170Ed0880ac9A755fd29B2688956BD959F933F8"
+  ETH: "0x2170Ed0880ac9A755fd29B2688956BD959F933F8",
+  SONEVIBE: "0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99"
 };
 const BASE = {
   USDC: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -108,6 +110,7 @@ export const CHAINS = {
     ],
     priceStables: [BSC.USDT],
     tvlAnchors: [BSC.ETH],
+    tvlExclude: [BSC.SONEVIBE],
     routes: [BSC.WBNB, BSC.USDT],
     routeText: "WBNB or USDT",
     defaultQuote: [BSC.USDT],

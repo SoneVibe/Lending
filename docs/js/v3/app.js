@@ -6,6 +6,7 @@
    Every ERC-20 approval is an exact amount. Native value always travels with refundETH() in the same
    multicall. No private keys. */
 import { CHAINS } from "./chains.js";
+import { poolTvl } from "./valuation.js";
 import {
   MIN_TICK, MAX_TICK, MIN_SQRT_RATIO, MAX_SQRT_RATIO,
   getSqrtRatioAtTick, getTickAtSqrtRatio, sqrtPriceFromHuman, preferLabeledTick, usableTicks, roundTicks,
@@ -2074,7 +2075,6 @@ import {
         renderFees();
         scheduleMintPreview();
       }, tag);
-      if (info && info.lockedUsd) button.title = lockedTvlNote(info.lockedUsd);
       row.appendChild(button);
     });
   }
@@ -2468,10 +2468,8 @@ import {
     el.appendChild(routeNodes(quote));
   }
 
-  // Pool TVL = the pool contract's own token balances (token0/token1 balanceOf), read live from the chain.
-  // A token counts only when it is a stablecoin, the wrapped native, or a CHAIN.tvlAnchors token,
-  // or when its USD price comes from a different pool. A token priced only by the pool being
-  // valued counts as $0 there.
+  // Pool TVL prefers the fresh stats file (tvlUsd and ownToken). A live fallback calls poolTvl.
+  // CHAIN.tvlExclude tokens never count. Other tokens count only with an independent price source.
   const tvlCache = new Map();
 
   function tvlSymbol(meta) {
@@ -2502,8 +2500,22 @@ import {
     return CHAIN.tvlAnchors.some((anchor) => anchor.toLowerCase() === addr.toLowerCase());
   }
 
-  function isKnownTvlPrice(meta) {
-    return isStableToken(meta) || isWbnbToken(meta) || isTvlAnchor(meta);
+  function isTvlExcluded(meta) {
+    const addr = meta && routeAddress(meta);
+    if (!addr || !CHAIN.tvlExclude) return false;
+    return CHAIN.tvlExclude.some((token) => token.toLowerCase() === addr.toLowerCase());
+  }
+
+  function tvlAnchorList() {
+    const list = (CHAIN.stables || []).map((spec) => spec.address);
+    if (isSet(V3_CONFIG.WETH9)) list.push(V3_CONFIG.WETH9);
+    (CHAIN.tvlAnchors || []).forEach((addr) => list.push(addr));
+    return list;
+  }
+
+  // Live fallback: anchors are independent; every other price is treated as this pool's spot.
+  function liveTvlSource(meta) {
+    return isStableToken(meta) || isWbnbToken(meta) || isTvlAnchor(meta) ? "anchor" : "pool-spot";
   }
 
   // Synchronous lookup: only what has already been read from the chain.
@@ -2595,32 +2607,62 @@ import {
     return info.price;
   }
 
-  // Counted TVL price for one side of a pool. known tokens (stablecoin, wrapped native, TVL anchor) always count.
-  function tvlSidePrice(price, source, poolAddress, known) {
-    if (price == null || !Number.isFinite(price)) return { usd: null, excluded: false };
-    if (known) return { usd: price, excluded: false };
-    if (source && poolAddress && String(source).toLowerCase() !== String(poolAddress).toLowerCase()) {
-      return { usd: price, excluded: false };
+  const OWN_TOKEN_DETAIL = "Priced only by this pool. The launch LP position is held by 0x…dEaD and can't be withdrawn. Anyone can still trade against it. Not cash or an independent valuation.";
+
+  // Compact amount, truncated toward zero to 2 decimals. Never rounds up.
+  function formatOwnAmount(amount) {
+    if (!Number.isFinite(amount) || amount < 0) return "";
+    const units = [[1e9, "B"], [1e6, "M"], [1e3, "K"]];
+    for (const [div, suffix] of units) {
+      if (amount >= div) return (Math.floor(amount / div * 100) / 100).toFixed(2) + suffix;
     }
-    return { usd: 0, excluded: true };
+    return (Math.floor(amount * 100) / 100).toFixed(2);
   }
 
-  function lockedTvlNote(lockedUsd) {
-    if (lockedUsd == null || !Number.isFinite(lockedUsd) || lockedUsd <= 0) return "";
-    return "Locked own-token liquidity (priced from its own pool, not in TVL): ~" + fmtUsd(lockedUsd);
+  function ownTokenLabel(amount, symbol) {
+    return formatOwnAmount(amount) + " " + symbol + " in pool · our own token, not in TVL";
   }
 
-  // Counted TVL and the self-priced remainder, from already resolved USD prices.
-  function poolTvlFromPrices({ amount0, amount1, price0, price1, source0, source1, known0, known1, poolAddress }) {
-    if (price0 == null || price1 == null || !Number.isFinite(price0) || !Number.isFinite(price1)) {
-      return { usd: null, lockedUsd: 0 };
-    }
-    const side0 = tvlSidePrice(price0, source0, poolAddress, known0);
-    const side1 = tvlSidePrice(price1, source1, poolAddress, known1);
-    const usd = amount0 * side0.usd + amount1 * side1.usd;
-    const lockedUsd = (side0.excluded ? amount0 * price0 : 0) + (side1.excluded ? amount1 * price1 : 0);
-    if (!Number.isFinite(usd) || usd < 0) return { usd: null, lockedUsd: 0 };
-    return { usd, lockedUsd: Number.isFinite(lockedUsd) && lockedUsd > 0 ? lockedUsd : 0 };
+  function ownTokenNote(entries) {
+    if (!entries || !entries.length) return null;
+    const wrap = document.createElement("div");
+    wrap.className = "v3-own-token";
+    entries.forEach((entry) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "v3-own-token-btn";
+      button.setAttribute("aria-expanded", "false");
+      button.textContent = ownTokenLabel(entry.amount, entry.symbol);
+      const detail = document.createElement("p");
+      detail.className = "v3-note v3-own-token-detail";
+      detail.hidden = true;
+      detail.textContent = OWN_TOKEN_DETAIL;
+      button.onclick = () => {
+        const open = button.getAttribute("aria-expanded") !== "true";
+        button.setAttribute("aria-expanded", open ? "true" : "false");
+        detail.hidden = !open;
+      };
+      wrap.appendChild(button);
+      wrap.appendChild(detail);
+    });
+    return wrap;
+  }
+
+  function ownTokensFromBalances(pair, amount0, amount1) {
+    const out = [];
+    [[pair.meta0, amount0], [pair.meta1, amount1]].forEach(([meta, amount]) => {
+      if (!isTvlExcluded(meta) || amount == null) return;
+      out.push({ address: routeAddress(meta), amount: toFloat(amount, meta.decimals), symbol: displaySymbol(meta) });
+    });
+    return out;
+  }
+
+  function statsPoolTvl(address) {
+    if (!address || !statsFresh()) return null;
+    const entry = poolStatsEntry(address);
+    if (!entry || !Object.prototype.hasOwnProperty.call(entry, "ownToken")) return null;
+    if (entry.tvlUsd != null && !(typeof entry.tvlUsd === "number" && Number.isFinite(entry.tvlUsd))) return null;
+    return entry;
   }
 
   function toFloat(amount, decimals) {
@@ -2694,27 +2736,40 @@ import {
   }
 
   async function tvlUsd(pair, amount0, amount1, sqrtPrice, poolAddress) {
+    const published = statsPoolTvl(poolAddress);
+    if (published) {
+      return { usd: published.tvlUsd, ownTokens: ownTokensFromStats(published, pair, amount0, amount1) };
+    }
     let [i0, i1] = await Promise.all([
       tokenPriceInfo(pair.meta0).catch(() => ({ price: null, source: null })),
       tokenPriceInfo(pair.meta1).catch(() => ({ price: null, source: null }))
     ]);
-    let p0 = i0.price;
-    let p1 = i1.price;
-    let s0 = i0.source;
-    let s1 = i1.source;
-    const spot = sqrtPrice && sqrtPrice > 0n ? priceFloat(sqrtPrice, pair.meta0.decimals, pair.meta1.decimals, false) : null;
-    // A missing price filled from this pool's own spot is self-priced, so TVL later counts that side as $0.
-    if (p0 == null && p1 != null && spot) { p0 = spot * p1; s0 = poolAddress; }
-    if (p1 == null && p0 != null && spot) { p1 = p0 / spot; s1 = poolAddress; }
-    if (p0 == null || p1 == null) return { usd: null, lockedUsd: 0 };
-    return poolTvlFromPrices({
+    const valued = poolTvl({
+      chainId: CHAIN.chainId,
+      token0: routeAddress(pair.meta0),
+      token1: routeAddress(pair.meta1),
       amount0: toFloat(amount0, pair.meta0.decimals),
       amount1: toFloat(amount1, pair.meta1.decimals),
-      price0: p0, price1: p1, source0: s0, source1: s1,
-      known0: isKnownTvlPrice(pair.meta0),
-      known1: isKnownTvlPrice(pair.meta1),
-      poolAddress
+      price0: i0.price,
+      price1: i1.price,
+      source0: liveTvlSource(pair.meta0),
+      source1: liveTvlSource(pair.meta1),
+      poolAddress,
+      anchors: tvlAnchorList()
     });
+    const usd = valued && typeof valued.usd === "number" && Number.isFinite(valued.usd) ? valued.usd : null;
+    return { usd, ownTokens: ownTokensFromBalances(pair, amount0, amount1) };
+  }
+
+  function ownTokensFromStats(entry, pair, amount0, amount1) {
+    const live = ownTokensFromBalances(pair, amount0, amount1);
+    if (live.length) return live;
+    const rows = Array.isArray(entry.ownToken) ? entry.ownToken : entry.ownToken ? [entry.ownToken] : [];
+    return rows.map((row) => {
+      const address = String(row.address || "").toLowerCase();
+      const meta = [pair.meta0, pair.meta1].find((token) => (routeAddress(token) || "").toLowerCase() === address);
+      return { address, amount: Number(row.amount), symbol: meta ? displaySymbol(meta) : (row.symbol || "") };
+    }).filter((row) => row.symbol && Number.isFinite(row.amount));
   }
 
   async function readPoolTvl(pool, tokenA, tokenB) {
@@ -2735,7 +2790,7 @@ import {
       tvlCache.set(key, { at: Date.now(), bal });
     }
     const valued = await tvlUsd(pair, bal.b0, bal.b1, pool.sqrtPrice, pool.address);
-    return { pair, amount0: bal.b0, amount1: bal.b1, usd: valued.usd, lockedUsd: valued.lockedUsd };
+    return { pair, amount0: bal.b0, amount1: bal.b1, usd: valued.usd, ownTokens: valued.ownTokens };
   }
 
   function tvlText(tvl) {
@@ -2934,7 +2989,6 @@ import {
     const priced = state.poolRows.filter((row) => row.usd != null);
     return {
       usd: priced.reduce((sum, row) => sum + row.usd, 0),
-      lockedUsd: priced.reduce((sum, row) => sum + (row.lockedUsd || 0), 0),
       priced: priced.length,
       total: state.poolRows.length
     };
@@ -2959,49 +3013,52 @@ import {
     });
     if (statsFresh()) {
       const t = st.data.totals;
+      const publishedTvl = st.data.pools.every((p) => Object.prototype.hasOwnProperty.call(p, "ownToken"));
       age.textContent = statsAgeText();
       age.title = "Built from " + CHAIN.name + " swap logs about every 15 minutes.";
       note.hidden = t.pools !== 0;
       if (!note.hidden) note.textContent = "No " + CHAIN.name + " pools in this snapshot. Swaps require active liquidity; fee APR requires priced liquidity.";
-      setMetric("heroTvl", statsUsd(t.tvlUsd), t.pricedPools + " of " + t.pools + " pool" + (t.pools === 1 ? "" : "s") + " priced",
-        "Tokens held by the pool contracts, valued with on-chain prices.");
+      if (publishedTvl) {
+        setMetric("heroTvl", statsUsd(t.tvlUsd), t.pricedPools + " of " + t.pools + " pool" + (t.pools === 1 ? "" : "s") + " priced",
+          "Tokens held by the pool contracts, valued with on-chain prices.");
+      }
       setMetric("heroVol", statsUsd(t.volume24hUsd), t.swaps24h + " swap" + (t.swaps24h === 1 ? "" : "s"),
         "V" + CHAIN.valueText.slice(1) + ".");
       setMetric("heroFees", statsUsd(t.fees24hUsd), "LP share " + statsUsd(t.lpFees24hUsd), "Swap volume × fee tier.");
       setMetric("heroApr", aprText(t), aprLowLiq(t) ? LOW_LIQ_TEXT : "Variable, not guaranteed", APR_TITLE);
       renderWeekHero(true);
-      return;
-    }
-    // Not fresh. A valid but old updatedAt still shows last 24h volume and fees, marked delayed.
-    // A missing or invalid updatedAt shows no figures. Fee APR stays hidden either way.
-    // TVL falls back to a live on-chain scan.
-    age.textContent = "";
-    age.removeAttribute("title");
-    note.hidden = false;
-    if (statsDelayed()) {
-      const t = st.data.totals;
-      const label = statsDelayedLabel();
-      note.textContent = label + ". Fee APR is hidden while this data is delayed. Variable, not guaranteed. TVL is read live from " + CHAIN.name + ".";
-      setMetric("heroVol", statsUsd(t.volume24hUsd), label,
-        "Last good 24h volume from the stats file. " + t.swaps24h + " swaps. " + label + ".");
-      setMetric("heroFees", statsUsd(t.fees24hUsd), label,
-        "Last good 24h fees from the stats file. LP share " + statsUsd(t.lpFees24hUsd) + ". " + label + ".");
-      ["heroVol", "heroFees"].forEach((id) => {
-        const el = $(id);
-        if (el) el.classList.add("v3-muted");
-      });
+      if (publishedTvl) return;
     } else {
-      note.textContent = "Data unavailable. 24h volume, fees and APR are hidden. TVL is read live from " + CHAIN.name + ".";
-      setMetric("heroVol", "—", "Data unavailable");
-      setMetric("heroFees", "—", "Data unavailable");
+      // Not fresh. A valid but old updatedAt still shows last 24h volume and fees, marked delayed.
+      // A missing or invalid updatedAt shows no figures. Fee APR stays hidden either way.
+      // TVL falls back to a live on-chain scan.
+      age.textContent = "";
+      age.removeAttribute("title");
+      note.hidden = false;
+      if (statsDelayed()) {
+        const t = st.data.totals;
+        const label = statsDelayedLabel();
+        note.textContent = label + ". Fee APR is hidden while this data is delayed. Variable, not guaranteed. TVL is read live from " + CHAIN.name + ".";
+        setMetric("heroVol", statsUsd(t.volume24hUsd), label,
+          "Last good 24h volume from the stats file. " + t.swaps24h + " swaps. " + label + ".");
+        setMetric("heroFees", statsUsd(t.fees24hUsd), label,
+          "Last good 24h fees from the stats file. LP share " + statsUsd(t.lpFees24hUsd) + ". " + label + ".");
+        ["heroVol", "heroFees"].forEach((id) => {
+          const el = $(id);
+          if (el) el.classList.add("v3-muted");
+        });
+      } else {
+        note.textContent = "Data unavailable. 24h volume, fees and APR are hidden. TVL is read live from " + CHAIN.name + ".";
+        setMetric("heroVol", "—", "Data unavailable");
+        setMetric("heroFees", "—", "Data unavailable");
+      }
+      setMetric("heroApr", "—", "Variable, not guaranteed", APR_TITLE);
+      renderWeekHero(false);
     }
-    setMetric("heroApr", "—", "Variable, not guaranteed", APR_TITLE);
-    renderWeekHero(false);
     const live = liveTvl();
     if (live) {
       setMetric("heroTvl", live.priced ? statsUsd(live.usd) : "—", "Live on-chain · " + live.priced + " of " + live.total + " pools priced",
-        "Sum of the priced SoneVibe DEX V3 pools found on-chain for the listed tokens."
-        + (live.lockedUsd ? " " + lockedTvlNote(live.lockedUsd) : ""));
+        "Sum of the priced SoneVibe DEX V3 pools found on-chain for the listed tokens.");
     } else if (contractsReady() && state.rpc && state.fees.length) {
       if (!state.heroScan) {
         state.heroScan = true;
@@ -3058,8 +3115,11 @@ import {
         return;
       }
       el.textContent = tvlText(tvl);
-      el.title = "Token balances held by pool " + pool.address + ". USD value is approximate."
-        + (tvl.lockedUsd ? " " + lockedTvlNote(tvl.lockedUsd) : "");
+      el.title = "Token balances held by pool " + pool.address + ". USD value is approximate.";
+      const oldNote = row.querySelector(".v3-own-token");
+      if (oldNote) oldNote.remove();
+      const note = ownTokenNote(tvl.ownTokens);
+      if (note) row.appendChild(note);
       row.hidden = false;
     } catch (error) {
       if (el.dataset.tvlSeq === token) row.hidden = true;
@@ -4503,7 +4563,6 @@ import {
       readPoolTvl(info.pool, pair.meta0, pair.meta1).then((tvl) => {
         if (seq !== state.mintSeq || state.mintFeeInfo !== map) return;
         map[info.fee].tvlUsd = tvl ? tvl.usd : null;
-        map[info.fee].lockedUsd = tvl ? tvl.lockedUsd : 0;
         paintMintFees();
       }).catch(() => {});
     });
@@ -6305,8 +6364,8 @@ import {
       const rows = await Promise.all(found.map(async (f, i) => {
         const b0 = balances[2 * i] ? BigInt(balances[2 * i][0]) : null;
         const b1 = balances[2 * i + 1] ? BigInt(balances[2 * i + 1][0]) : null;
-        const valued = b0 != null && b1 != null ? await tvlUsd(f.pair, b0, b1, f.pool.sqrtPrice, f.pool.address) : { usd: null, lockedUsd: 0 };
-        return Object.assign({}, f, { b0, b1, usd: valued.usd, lockedUsd: valued.lockedUsd });
+        const valued = b0 != null && b1 != null ? await tvlUsd(f.pair, b0, b1, f.pool.sqrtPrice, f.pool.address) : { usd: null, ownTokens: [] };
+        return Object.assign({}, f, { b0, b1, usd: valued.usd, ownTokens: valued.ownTokens || [] });
       }));
       if (seq !== state.poolsSeq) return;
       sortPoolRows(rows);
@@ -6393,8 +6452,7 @@ import {
     };
     stat("Price", displayPrice(pool.sqrtPrice, pair.meta0.decimals, pair.meta1.decimals, invert) + " " + displaySymbol(quote) + " per " + displaySymbol(base), "On-chain pool price (slot0)");
     if (row.usd != null) {
-      stat("TVL", approxUsd(row.usd), "Tokens held by the pool, valued with on-chain prices"
-        + (row.lockedUsd ? ". " + lockedTvlNote(row.lockedUsd) : ""));
+      stat("TVL", approxUsd(row.usd), "Tokens held by the pool, valued with on-chain prices");
     }
     else if (row.b0 != null && row.b1 != null) stat("TVL", "Not priced", "No on-chain USD price for these tokens");
     if (row.b0 != null && row.b1 != null) {
@@ -6422,6 +6480,8 @@ import {
       }
     }
     card.appendChild(stats);
+    const ownNote = ownTokenNote(row.ownTokens);
+    if (ownNote) card.appendChild(ownNote);
     [pair.meta0, pair.meta1].forEach((token) => {
       const exposure = exposureFor(token);
       if (exposure) card.appendChild(exposureParagraph(token, exposure));
