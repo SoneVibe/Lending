@@ -61,7 +61,8 @@ function extractFn(src, name) {
 }
 
 test("the page imports the shared poolTvl rule and does not keep a second copy", () => {
-  assert.match(app, /import \{ poolTvl \} from "\.\/valuation\.js"/);
+  assert.match(app, /import \{ poolTvl, TVL_METHOD \} from "\.\/valuation\.js"/);
+  assert.match(app, /tvlMethod !== TVL_METHOD/);
   assert.equal(app.includes("function tvlSidePrice"), false);
   assert.equal(app.includes("function poolTvlFromPrices"), false);
   assert.equal(app.includes("Locked"), false);
@@ -79,7 +80,8 @@ test("own-token amount is truncated, never rounded up, and the label has no USD 
   assert.equal(ownTokenLabel(99998619.75550176, "SONEVIBE").includes("$"), false);
 });
 
-test("shared poolTvl excludes SONEVIBE, counts anchors and stables", { skip: !valuation }, () => {
+test("shared poolTvl excludes SONEVIBE, counts anchors and stables", () => {
+  assert.ok(valuation, "docs/js/v3/valuation.js is required");
   const { poolTvl, EXCLUDED_TVL_TOKENS } = valuation;
   assert.equal(typeof poolTvl, "function");
   const excluded = (EXCLUDED_TVL_TOKENS[56] || EXCLUDED_TVL_TOKENS["56"] || []).map((a) => String(a).toLowerCase());

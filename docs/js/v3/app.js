@@ -6,7 +6,7 @@
    Every ERC-20 approval is an exact amount. Native value always travels with refundETH() in the same
    multicall. No private keys. */
 import { CHAINS } from "./chains.js";
-import { poolTvl } from "./valuation.js";
+import { poolTvl, TVL_METHOD } from "./valuation.js";
 import {
   MIN_TICK, MAX_TICK, MIN_SQRT_RATIO, MAX_SQRT_RATIO,
   getSqrtRatioAtTick, getTickAtSqrtRatio, sqrtPriceFromHuman, preferLabeledTick, usableTicks, roundTicks,
@@ -2660,7 +2660,7 @@ import {
   function statsPoolTvl(address) {
     if (!address || !statsFresh()) return null;
     const entry = poolStatsEntry(address);
-    if (!entry || !Object.prototype.hasOwnProperty.call(entry, "ownToken")) return null;
+    if (!entry || entry.tvlMethod !== TVL_METHOD) return null;
     if (entry.tvlUsd != null && !(typeof entry.tvlUsd === "number" && Number.isFinite(entry.tvlUsd))) return null;
     return entry;
   }
@@ -3013,7 +3013,7 @@ import {
     });
     if (statsFresh()) {
       const t = st.data.totals;
-      const publishedTvl = st.data.pools.every((p) => Object.prototype.hasOwnProperty.call(p, "ownToken"));
+      const publishedTvl = st.data.pools.every((p) => p.tvlMethod === TVL_METHOD);
       age.textContent = statsAgeText();
       age.title = "Built from " + CHAIN.name + " swap logs about every 15 minutes.";
       note.hidden = t.pools !== 0;

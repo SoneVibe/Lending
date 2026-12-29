@@ -29,6 +29,11 @@
     ],
   };
 
+  const valuationReady = Promise.all([import('./v3/valuation.js'), import('./v3/chains.js')]).then(([valuation, chains]) => {
+    window.__poolTvl = valuation.poolTvl;
+    V3.tvlAnchors = (chains.CHAINS.bnb.tvlAnchors || []).map((a) => a.toLowerCase());
+  }).catch(() => {});
+
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isAddr = (a) => /^0x[0-9a-fA-F]{40}$/.test(a || '');
@@ -163,7 +168,7 @@
       let p0 = usd[p.t0.address], p1 = usd[p.t1.address];
       if (p0 == null && p1 != null) p0 = p.spot * p1;
       if (p1 == null && p0 != null) p1 = p0 / p.spot;
-      let v = p.a0 * p0 + p.a1 * p1;
+      let v = null;
       if (window.__poolTvl) {
         const anchors = V3.stables.concat([V3.wbnb]).concat(V3.tvlAnchors || []);
         const anchorSet = new Set(anchors.map((a) => a.toLowerCase()));
@@ -232,6 +237,14 @@
   function renderPools(pools, stats) {
     const fresh = stats.status === 'ok' && Date.now() - stats.updatedAt <= STATS_MAX_AGE;
     const delayed = stats.status === 'ok' && !fresh;
+    if (fresh) {
+      pools.forEach((p) => {
+        const published = stats.pools[p.address];
+        if (!published || !published.tvlMethod) return;
+        if (typeof published.tvlUsd === 'number' && Number.isFinite(published.tvlUsd)) p.tvl = published.tvlUsd;
+        if (published.ownToken) p.ownToken = published.ownToken;
+      });
+    }
     const note = $('v3pNote');
     note.classList.toggle('stale', !fresh);
     note.textContent = fresh
@@ -276,7 +289,7 @@
   }
 
   function ownTokenHtml(p) {
-    const rows = Array.isArray(p.ownToken) ? p.ownToken : [];
+    const rows = Array.isArray(p.ownToken) ? p.ownToken : p.ownToken ? [p.ownToken] : [];
     return rows.map((row) => {
       const amount = Number(row.amount);
       if (!isFinite(amount)) return '';
@@ -284,7 +297,7 @@
       const token = (p.tokens || []).find((t) => t.address === String(row.address || '').toLowerCase());
       const symbol = token ? token.symbol : '';
       if (!symbol) return '';
-      return `<br><small>${esc(compact + ' ' + symbol + ' in pool · our own token, not in TVL')}</small>`;
+      return `<details><summary>${esc(compact + ' ' + symbol + ' in pool · our own token, not in TVL')}</summary><small>Priced only by this pool. The launch LP position is held by 0x…dEaD and can't be withdrawn. Anyone can still trade against it. Not cash or an independent valuation.</small></details>`;
     }).join('');
   }
 
@@ -292,7 +305,7 @@
     if (loaded || loading) return loading;
     const body = $('v3pList');
     body.innerHTML = '<div class="v3p-empty" role="status">Reading SoneVibe DEX V3 pools from BNB Chain…</div>';
-    loading = Promise.all([scanPools(), loadStats()])
+    loading = valuationReady.then(() => Promise.all([scanPools(), loadStats()]))
       .then(([pools, stats]) => { renderPools(pools, stats); loaded = true; })
       .catch((e) => {
         console.warn('[pools] SoneVibe DEX V3 pools unavailable', e);
@@ -346,8 +359,4 @@
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
   else init();
-  Promise.all([import('./v3/valuation.js'), import('./v3/chains.js')]).then(([valuation, chains]) => {
-    window.__poolTvl = valuation.poolTvl;
-    V3.tvlAnchors = (chains.CHAINS.bnb.tvlAnchors || []).map((a) => a.toLowerCase());
-  }).catch(() => {});
 })();

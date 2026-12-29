@@ -1,5 +1,5 @@
 import { CHAINS } from "./js/v3/chains.js";
-import { poolTvl } from "./js/v3/valuation.js";
+import { poolTvl, TVL_METHOD } from "./js/v3/valuation.js";
 import {
   active, eligible, fresh, keyOf, link, listedPools, metric, pairOf, scenarios, spot,
   stablePair, totals, trend, validManifest, validSnapshot
@@ -121,12 +121,13 @@ async function load({key, chain}, tokenList, sources) {
     ...p, key, chain, id:keyOf(chain,p), pairId:pairOf(chain,p), snapshotTime:snapshot.updatedAt,
     recent: p.createdBlock >= snapshot.window7d?.fromBlock
   }));
-  // Prefer the published pool TVL once the snapshot carries ownToken. Until then, revalue
-  // the snapshot balances with the shared rule so Home matches the V3 page.
-  if (!snapshot.pools.every(p => Object.prototype.hasOwnProperty.call(p, "ownToken"))) {
+  // Fresh stats with tvlMethod publish the TVL the V3 page shows. Otherwise revalue
+  // snapshot balances with poolTvl. Never fall back to the old both-sides sum.
+  if (!snapshot.pools.every(p => p.tvlMethod === TVL_METHOD)) {
     const anchors = [...chain.stables.map(s => s.address), chain.wrapped.address, ...(chain.tvlAnchors || [])];
     const anchorSet = new Set(anchors.map(a => a.toLowerCase()));
     for (const p of result.pools) {
+      if (p.tvlMethod === TVL_METHOD) continue;
       const src = snapshot.prices || {};
       const priceOf = token => src[token.address] || src[token.address.toLowerCase()] || {};
       const p0 = priceOf(p.token0), p1 = priceOf(p.token1);
@@ -322,14 +323,15 @@ const descriptions = {
 };
 
 function ownTokenHome(p) {
-  const rows = Array.isArray(p.ownToken) ? p.ownToken : [];
+  const rows = Array.isArray(p.ownToken) ? p.ownToken : p.ownToken ? [p.ownToken] : [];
   if (!rows.length) return "";
   return rows.map(row => {
     const token = [p.token0, p.token1].find(t => t.address.toLowerCase() === String(row.address || "").toLowerCase());
     const amount = Number(row.amount);
     if (!token || !Number.isFinite(amount)) return "";
     const compact = amount >= 1e6 ? (Math.floor(amount / 1e6 * 100) / 100).toFixed(2) + "M" : (Math.floor(amount * 100) / 100).toFixed(2);
-    return `<small>${esc(compact + " " + token.symbol + " in pool · our own token, not in TVL")}</small>`;
+    const label = compact + " " + token.symbol + " in pool · our own token, not in TVL";
+    return `<details class="own-token"><summary>${esc(label)}</summary><small>Priced only by this pool. The launch LP position is held by 0x…dEaD and can't be withdrawn. Anyone can still trade against it. Not cash or an independent valuation.</small></details>`;
   }).join("");
 }
 
