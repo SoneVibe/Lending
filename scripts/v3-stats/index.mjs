@@ -618,50 +618,95 @@ const feedIface = new Interface([
   "function description() view returns (string)"
 ]);
 
+// Pure Chainlink acceptance check. Wrong decimals, a mismatched description, or a
+// stale updatedAt all return null. Exported so the indexer tests can cover those cases.
+export function chainlinkUsdFromRound({ decimals, description, pair, answer, updatedAt, snapshotTs, heartbeat }) {
+  if (Number(decimals) !== 8) return null;
+  if (String(description) !== pair) return null;
+  if (typeof answer !== "bigint" || answer <= 0n) return null;
+  if (!Number.isInteger(updatedAt) || updatedAt <= 0) return null;
+  const age = snapshotTs - updatedAt;
+  if (age < -60 || age > heartbeat + CHAINLINK_STALE_MARGIN_SEC) return null;
+  const usd = Number(answer) / 10 ** 8;
+  return Number.isFinite(usd) && usd > 0 ? usd : null;
+}
+
 async function readChainlinkUsd(feed, snapshotTs, blockTag) {
   try {
     const [decimals] = await call(feedIface, feed.address, "decimals", [], blockTag);
     const [description] = await call(feedIface, feed.address, "description", [], blockTag);
     const round = await call(feedIface, feed.address, "latestRoundData", [], blockTag);
-    if (String(description) !== feed.pair) return null;
-    const answer = round.answer;
-    const updatedAt = Number(round.updatedAt);
-    if (typeof answer !== "bigint" || answer <= 0n) return null;
-    if (!Number.isInteger(updatedAt) || updatedAt <= 0) return null;
-    const age = snapshotTs - updatedAt;
-    if (age < -60 || age > feed.heartbeat + CHAINLINK_STALE_MARGIN_SEC) return null;
-    const usd = Number(answer) / 10 ** Number(decimals);
-    return Number.isFinite(usd) && usd > 0 ? usd : null;
+    return chainlinkUsdFromRound({
+      decimals,
+      description,
+      pair: feed.pair,
+      answer: round.answer,
+      updatedAt: Number(round.updatedAt),
+      snapshotTs,
+      heartbeat: feed.heartbeat
+    });
   } catch {
     return null;
   }
 }
 
-function cachedSpcxb(prev) {
+const SPCXB_CACHE_MAX_AGE_SEC = 24 * 3600;
+const SPCXB_JUMP = 0.5;
+
+function numericField(value) {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function cachedSpcxbRow(prev) {
   const row = prev && prev.priceCache && prev.priceCache.spcxb;
-  if (!row || !(row.usd > 0) || !Number.isFinite(row.usd)) return null;
+  if (!row || !numericField(row.usd) || row.usd <= 0) return null;
   return row;
 }
 
-async function readSpcxbUsd(prev, nowSec) {
+// A cached SPCXB price is usable only when confidence is at least 0.9 and the
+// timestamp is at most 24h old. Otherwise the token is unpriced.
+export function usableCachedSpcxb(prev, nowSec) {
+  const row = cachedSpcxbRow(prev);
+  if (!row) return null;
+  if (!numericField(row.confidence) || row.confidence < 0.9) return null;
+  if (!numericField(row.timestamp) || nowSec - row.timestamp > SPCXB_CACHE_MAX_AGE_SEC || row.timestamp - nowSec > 60) return null;
+  return row;
+}
+
+function jumpTooFar(usd, reference) {
+  return numericField(reference) && reference > 0 && Math.abs(usd - reference) / reference > SPCXB_JUMP;
+}
+
+// Fresh DefiLlama quotes need numeric price, confidence, and timestamp.
+// A quote more than 50% away from the last cached price, or from the pool spot
+// when no cache exists, is discarded. Pool spot is never used as the TVL price.
+export function acceptFreshSpcxbQuote(row, nowSec, referenceUsd) {
+  if (!row || !numericField(row.price) || !numericField(row.confidence) || !numericField(row.timestamp)) return null;
+  if (!(row.price > 0) || row.confidence < 0.9) return null;
+  if (nowSec - row.timestamp > 3600 || row.timestamp - nowSec > 60) return null;
+  if (jumpTooFar(row.price, referenceUsd)) return null;
+  return { usd: row.price, source: "defillama", timestamp: row.timestamp, confidence: row.confidence, cached: false };
+}
+
+export async function readSpcxbUsd(prev, nowSec, spotUsd, fetchImpl = fetch) {
+  const cachedRow = cachedSpcxbRow(prev);
+  const referenceUsd = cachedRow ? cachedRow.usd : spotUsd;
+  let timer;
   try {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
-    const res = await fetch(DEFILLAMA_SPCXB, { signal: ctrl.signal, headers: { "user-agent": "sonevibe-v3-stats" } });
-    clearTimeout(timer);
+    timer = setTimeout(() => ctrl.abort(), 15000);
+    const res = await fetchImpl(DEFILLAMA_SPCXB, { signal: ctrl.signal, headers: { "user-agent": "sonevibe-v3-stats" } });
     if (!res.ok) throw new Error("DefiLlama HTTP " + res.status);
     const body = await res.json();
     const row = body && body.coins && (body.coins["bsc:" + SPCXB] || body.coins["bsc:" + lc(SPCXB)]);
-    const usd = row && Number(row.price);
-    const confidence = row && Number(row.confidence);
-    const timestamp = row && Number(row.timestamp);
-    if (Number.isFinite(usd) && usd > 0 && confidence >= 0.9 && Number.isFinite(timestamp) && nowSec - timestamp <= 3600 && timestamp - nowSec <= 60) {
-      return { usd, source: "defillama", timestamp, confidence, cached: false };
-    }
+    const accepted = acceptFreshSpcxbQuote(row, nowSec, referenceUsd);
+    if (accepted) return accepted;
   } catch {
-    // Fall through to the last good cached value.
+    // Fall through to a still-valid cached value.
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  const cached = cachedSpcxb(prev);
+  const cached = usableCachedSpcxb(prev, nowSec);
   if (cached) return { usd: cached.usd, source: "defillama-cached", timestamp: cached.timestamp, confidence: cached.confidence, cached: true };
   return null;
 }
@@ -1064,7 +1109,7 @@ async function main() {
       const usd = await readChainlinkUsd(feed, end.timestamp, tag);
       if (usd != null) tvlPrices.set(token, { usd, source: "chainlink" });
     }
-    spcxbQuote = await readSpcxbUsd(prevSnapshot, Math.floor(Date.now() / 1000));
+    spcxbQuote = await readSpcxbUsd(prevSnapshot, Math.floor(Date.now() / 1000), prices.get(lc(SPCXB))?.usd ?? null);
     if (spcxbQuote) tvlPrices.set(lc(SPCXB), { usd: spcxbQuote.usd, source: spcxbQuote.source });
   }
   const bnbAnchors = STABLES.map(lc);
