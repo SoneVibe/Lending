@@ -1,0 +1,54 @@
+// Run: node --test scripts/v3-parity/test/*.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+const docs = path.join(root, "docs");
+const html = fs.readFileSync(path.join(docs, "token-docs.html"), "utf8");
+const css = fs.readFileSync(path.join(docs, "css/token-docs.css"), "utf8");
+const js = fs.readFileSync(path.join(docs, "js/token-docs.js"), "utf8");
+
+const LIVE_TOKEN = "0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99";
+const LIVE_POOL = "0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8";
+
+test("token docs keep the required guides, addresses, and safety copy", () => {
+  const required = [
+    "How to Buy SONEVIBE",
+    "Add SONEVIBE to Your Wallet",
+    "How to Sell SONEVIBE",
+    LIVE_TOKEN,
+    LIVE_POOL,
+    "0xfb1c199B8C6F906F86961E9b6943edE918Bf454c",
+    "Only trust this address. Ignore look-alike tokens using the SONEVIBE name.",
+    "We never ask for your seed phrase or private key.",
+    "There is no airdrop, migration, or claim.",
+    "LP NFT #19 is held by 0x000000000000000000000000000000000000dEaD",
+    "Nobody can remove the liquidity position, and anyone can buy from or sell into it.",
+    "independent-price-v1",
+    "tvlMethod",
+    "variable, not guaranteed",
+    "Nothing on this page is financial advice",
+    "id=\"agent-guide\"",
+    "id=\"tokenomics\"",
+    "docsSearch",
+  ];
+  for (const text of required) assert.equal(html.includes(text), true, text);
+  assert.equal(html.includes("innerHTML"), false);
+  assert.equal(html.toLowerCase().includes("burned"), false);
+  assert.equal(html.toLowerCase().includes("locked"), false);
+  assert.equal(html.includes("sdk.js"), false);
+  assert.equal(html.includes("tk-alert"), true);
+  assert.equal(/rgba\(255,\s*85,\s*85/.test(css), false);
+});
+
+test("token docs search renders with textContent and does not read addresses from the URL", () => {
+  assert.equal(js.includes("innerHTML"), false);
+  assert.equal(js.includes("textContent"), true);
+  assert.equal(js.includes("createElement"), true);
+  assert.equal(js.includes("location.search"), false);
+  assert.equal(js.includes("wallet_"), false);
+  assert.equal(js.includes("eth_send"), false);
+});
