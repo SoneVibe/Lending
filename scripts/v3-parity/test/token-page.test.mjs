@@ -183,6 +183,11 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(pageSource.includes('curveStatus", "Block " + curveBlock + ". Price is variable'), false);
   assert.equal(html.indexOf('id="curveSellNote"') < html.indexOf('id="curveCta"'), true);
   assert.equal(html.includes("LPs earn a share of the 1% swap fee on in-range liquidity.</p>"), true);
+  assert.equal(html.includes('id="simNote">Simulation only. Fees are variable, not guaranteed.</p>'), true);
+  assert.equal(pageSource.includes('Simulation unavailable. Fees are variable, not guaranteed.'), true);
+  assert.equal(pageSource.includes('Choose an amount from 1 to 1,000,000 USDT. Fees are variable, not guaranteed.'), true);
+  assert.equal(pageSource.includes('ctx.fillText("Range end"'), true);
+  assert.equal(pageSource.includes('500 16px "JetBrains Mono"'), true);
   assert.equal(pageSource.includes("positions(uint256 tokenId)"), true);
   assert.equal(html.includes("Immediately after launch, the deployer held 0 SONEVIBE."), false);
   assert.equal(html.includes("deployer balance 0"), false);

@@ -1772,11 +1772,11 @@ function bindRound2() {
       setText("bidFilled", "Unavailable");
       setText("bidFall", "Unavailable");
       setText("bidAmount", "Unavailable");
-      setText("simNote", "Simulation unavailable.");
+      setText("simNote", "Simulation unavailable. Fees are variable, not guaranteed.");
       return;
     }
     if (!lastLive || lastLive.sqrtPriceX96 === 0n) {
-      setText("simNote", "Simulation unavailable.");
+      setText("simNote", "Simulation unavailable. Fees are variable, not guaranteed.");
       return;
     }
     const amount = parseTypedAmount($("simAmount")?.value || "10000");
@@ -1785,7 +1785,7 @@ function bindRound2() {
       setText("bidFilled", "");
       setText("bidFall", "");
       setText("bidAmount", "");
-      setText("simNote", "Choose an amount from 1 to 1,000,000 USDT.");
+      setText("simNote", "Choose an amount from 1 to 1,000,000 USDT. Fees are variable, not guaranteed.");
       return;
     }
     const spacing = Number(cfg.tickSpacing);
@@ -1796,7 +1796,7 @@ function bindRound2() {
     const a = Number(getSqrtRatioAtTick(lo)) / 2 ** 96;
     const b = Number(getSqrtRatioAtTick(hi)) / 2 ** 96;
     if (!(b > a) || !(s > 0)) {
-      setText("simNote", "Simulation unavailable.");
+      setText("simNote", "Simulation unavailable. Fees are variable, not guaranteed.");
       return;
     }
     const liquidity = amount / (1 / a - 1 / b);
@@ -2288,6 +2288,8 @@ async function downloadShareCard() {
     ctx.fillStyle = "#9aabc0";
     ctx.font = '500 14px "JetBrains Mono", monospace';
     ctx.fillText("Cumulative USDT, incl. fees", plotLeft, plotBottom + 78);
+    ctx.fillStyle = "#d5deea";
+    ctx.font = '500 16px "JetBrains Mono", monospace';
     ctx.textAlign = "right";
     ctx.fillText("Range end", plotRight, plotTop - 10);
     ctx.textAlign = "left";
