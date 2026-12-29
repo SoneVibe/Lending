@@ -8,11 +8,14 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const app = fs.readFileSync(path.join(root, "docs/js/v3/app.js"), "utf8");
+const { CHAINS } = await import("data:text/javascript;base64," + Buffer.from(fs.readFileSync(path.join(root, "docs/js/v3/chains.js"))).toString("base64"));
 
 const LAUNCH_POOL = "0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8";
 const WBNB_POOL = "0x4d6D27e419181d384BB56D884E917eda1E5aCD6E";
+const ETH_USDT_POOL = "0x60fD05b76425779c134EF7e2A9A8695D957a102e";
 const SPCXB_USDT_POOL = "0xB84c12089AD2010Aad23C0eE8F4c51b53cBdd285";
 const SPCXB_DAI_POOL = "0x2FB3E328293fa50b943CEB61Bd15Fb4BB67FBd13";
+const BSC_ETH = "0x2170Ed0880ac9A755fd29B2688956BD959F933F8";
 
 function extractFn(src, name) {
   const starts = ["async function " + name + "(", "function " + name + "("]
@@ -135,6 +138,51 @@ test("the same self-priced token is excluded only from the pool that priced it",
   });
   assert.ok(Math.abs(self.usd - 1.9096) < 1e-12);
   assert.ok(self.lockedUsd > 1);
+});
+
+test("an anchor token counts at its price even when priced from the pool being valued", () => {
+  assert.deepEqual((CHAINS.bnb.tvlAnchors || []).map((a) => a.toLowerCase()), [BSC_ETH.toLowerCase()]);
+  for (const [key, chain] of Object.entries(CHAINS)) {
+    if (key === "bnb") continue;
+    assert.equal(chain.tvlAnchors, undefined, key + " must not inherit the BNB TVL anchor");
+  }
+  assert.equal(app.includes(BSC_ETH), false, "app.js must not hardcode the BNB ETH address");
+  assert.match(app, /isKnownTvlPrice\(pair\.meta0\)/);
+  assert.match(app, /CHAIN\.tvlAnchors/);
+
+  const amountEth = 0.2164;
+  const amountUsdt = 521.3;
+  const ethUsd = 1575.0;
+  const valued = poolTvlFromPrices({
+    amount0: amountEth,
+    amount1: amountUsdt,
+    price0: ethUsd,
+    price1: 1,
+    source0: ETH_USDT_POOL,
+    source1: "stablecoin",
+    known0: true,
+    known1: true,
+    poolAddress: ETH_USDT_POOL
+  });
+  const previous = amountEth * ethUsd + amountUsdt;
+  assert.equal(tvlSidePrice(ethUsd, ETH_USDT_POOL, ETH_USDT_POOL, true).usd, ethUsd);
+  assert.equal(tvlSidePrice(ethUsd, ETH_USDT_POOL, ETH_USDT_POOL, true).excluded, false);
+  assert.equal(valued.lockedUsd, 0);
+  assert.ok(Math.abs(valued.usd - previous) < 1e-12);
+
+  const selfPriced = poolTvlFromPrices({
+    amount0: 1.405544696106822944,
+    amount1: 99998619.75550176,
+    price0: 1,
+    price1: 0.00100816,
+    source0: "stablecoin",
+    source1: LAUNCH_POOL,
+    known0: true,
+    known1: false,
+    poolAddress: LAUNCH_POOL
+  });
+  assert.ok(Math.abs(selfPriced.usd - 1.405544696106822944) < 1e-12);
+  assert.ok(selfPriced.lockedUsd > 100000);
 });
 
 test("hover text names the excluded own-token liquidity", () => {

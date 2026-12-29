@@ -15,6 +15,7 @@
      feeCandidates           tiers to probe. The factory decides which ones exist.
      defaultSwapFee, defaultMintFee   first enabled tier of the list wins; empty means the lowest
      stables                 tokens counted as about $1, matched by address and decimals only
+     tvlAnchors              extra tokens whose USD price still counts in the pool that quoted them
      routes                  intermediate tokens for two-hop routes
      defaultQuote            token selected against the gas token when the page opens
      twins                   the network's USDC and USDT, so the network selector can keep the pair
@@ -106,6 +107,7 @@ export const CHAINS = {
       { address: "0x1AF3F329e8BE154074D8769D1FFa4eE058B1DBc3", decimals: 18 } // DAI (Binance-Peg)
     ],
     priceStables: [BSC.USDT],
+    tvlAnchors: [BSC.ETH],
     routes: [BSC.WBNB, BSC.USDT],
     routeText: "WBNB or USDT",
     defaultQuote: [BSC.USDT],

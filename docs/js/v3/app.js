@@ -2469,8 +2469,9 @@ import {
   }
 
   // Pool TVL = the pool contract's own token balances (token0/token1 balanceOf), read live from the chain.
-  // A token counts only when it is a stablecoin or the wrapped native, or when its USD price
-  // comes from a different pool. A token priced only by the pool being valued counts as $0 there.
+  // A token counts only when it is a stablecoin, the wrapped native, or a CHAIN.tvlAnchors token,
+  // or when its USD price comes from a different pool. A token priced only by the pool being
+  // valued counts as $0 there.
   const tvlCache = new Map();
 
   function tvlSymbol(meta) {
@@ -2493,6 +2494,16 @@ import {
   function isWbnbToken(meta) {
     const addr = meta && routeAddress(meta);
     return !!addr && isSet(V3_CONFIG.WETH9) && addr.toLowerCase() === V3_CONFIG.WETH9.toLowerCase();
+  }
+
+  function isTvlAnchor(meta) {
+    const addr = meta && routeAddress(meta);
+    if (!addr || !CHAIN.tvlAnchors) return false;
+    return CHAIN.tvlAnchors.some((anchor) => anchor.toLowerCase() === addr.toLowerCase());
+  }
+
+  function isKnownTvlPrice(meta) {
+    return isStableToken(meta) || isWbnbToken(meta) || isTvlAnchor(meta);
   }
 
   // Synchronous lookup: only what has already been read from the chain.
@@ -2584,7 +2595,7 @@ import {
     return info.price;
   }
 
-  // Counted TVL price for one side of a pool. known tokens (stablecoin, wrapped native) always count.
+  // Counted TVL price for one side of a pool. known tokens (stablecoin, wrapped native, TVL anchor) always count.
   function tvlSidePrice(price, source, poolAddress, known) {
     if (price == null || !Number.isFinite(price)) return { usd: null, excluded: false };
     if (known) return { usd: price, excluded: false };
@@ -2700,8 +2711,8 @@ import {
       amount0: toFloat(amount0, pair.meta0.decimals),
       amount1: toFloat(amount1, pair.meta1.decimals),
       price0: p0, price1: p1, source0: s0, source1: s1,
-      known0: isStableToken(pair.meta0) || isWbnbToken(pair.meta0),
-      known1: isStableToken(pair.meta1) || isWbnbToken(pair.meta1),
+      known0: isKnownTvlPrice(pair.meta0),
+      known1: isKnownTvlPrice(pair.meta1),
       poolAddress
     });
   }
