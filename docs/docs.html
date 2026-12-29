@@ -303,7 +303,7 @@ APY     = (1 + APR / 365)^365 − 1</pre>
             <tr><td class="num"><b>1%</b></td><td class="num">200</td><td>Volatile or exotic pairs</td></tr>
           </tbody>
         </table></div>
-        <p>Today <b>100% of the swap fee goes to liquidity providers</b> in range, in proportion to their active liquidity. The protocol share is switched off on every pool (<code>feeProtocol = 0</code>). The factory owner can switch on a protocol share of at most 1/4 of the fee per pool; see <a href="#security">Security</a>.</p>
+        <p>The trader pays the pool fee tier on the swap input. In-range liquidity providers receive the LP share of that fee, in proportion to their active liquidity. Each pool stores the protocol share in <code>slot0().feeProtocol</code> as two 4-bit values, one per token: 0 is off, and 4 to 10 is 1/4 to 1/10 of the swap fee. At BNB Chain block 142257026, the SONEVIBE/USDT 1% pool <code>0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8</code> had <code>feeProtocol = 68</code> (4 on each token). The trader still pays 1%; 75% of that fee goes to in-range LPs and 25% goes to the protocol. The same packed value was read at block 142256136. The other SoneVibe V3 pools checked at BNB Chain block 142257026, Base block 76967406, Soneium block 32724552, Polkadot Hub block 25045381, and Ethereum block 26738995 had <code>feeProtocol = 0</code>. Astar block 16108063 had no SoneVibe V3 pools. The factory owner can set a protocol share of 1/10 to 1/4 of a pool's fee, or leave it off; see <a href="#security">Security</a>. Fee APR is variable, not guaranteed.</p>
         <h3>Swap</h3>
         <ol>
           <li>Open <a href="v3.html">SoneVibe DEX V3</a> and connect your wallet on BNB Chain.</li>
@@ -395,7 +395,7 @@ APY     = (1 + APR / 365)^365 − 1</pre>
           <thead><tr><th>Action</th><th>Fee</th><th>Goes to</th></tr></thead>
           <tbody>
             <tr><td>Swap (DEX V2)</td><td class="num"><b>0.25%</b></td><td>0.2083% liquidity providers · 0.0417% treasury</td></tr>
-            <tr><td>Swap (DEX V3)</td><td class="num"><b>0.001% to 1%</b></td><td>Fee tier of the pool. 100% to in-range liquidity providers (protocol share off)</td></tr>
+            <tr><td>Swap (DEX V3)</td><td class="num"><b>0.001% to 1%</b></td><td>Fee tier of the pool. In-range LPs receive the LP share. At BNB Chain block 142257026 the SONEVIBE/USDT 1% pool sent 75% of the fee to in-range LPs and 25% to the protocol; the other checked V3 pools had the protocol share off</td></tr>
             <tr><td>Wrap / unwrap</td><td class="num">0%</td><td>—</td></tr>
             <tr><td>Add / remove liquidity</td><td class="num">0%</td><td>—</td></tr>
             <tr><td>Collect V3 fees</td><td class="num">0%</td><td>—</td></tr>

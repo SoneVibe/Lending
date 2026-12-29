@@ -128,8 +128,8 @@
           <section id="liquidity" aria-labelledby="liquidityTitle">
             <h2 id="liquidityTitle">Provide liquidity to SONEVIBE / USDT</h2>
             <ul class="td-list">
-              <li><strong>Fees.</strong> Each swap pays the 1% pool fee. It is shared among the positions whose price range covers the current price, in proportion to their liquidity. Fees are variable, not guaranteed.</li>
-              <li><strong>Protocol share.</strong> <code>Pool.slot0().feeProtocol</code> shows whether part of that fee goes to the protocol. The factory owner can change it.</li>
+              <li><strong>Fees.</strong> Each swap pays the 1% pool fee. In-range positions receive the LP share of that fee, in proportion to their liquidity. Fees are variable, not guaranteed.</li>
+              <li><strong>Protocol share.</strong> At BNB Chain block 142257026, <code>Pool.slot0().feeProtocol</code> was 68 (4 on USDT and 4 on SONEVIBE). The trader still pays 1%. 75% of that fee goes to in-range LPs and 25% goes to the protocol. The factory owner can change this setting.</li>
               <li><strong>USDT-only position.</strong> Set both range limits below the current price to deposit only USDT. As sellers trade into your range, your position converts USDT into SONEVIBE and collects fees in SONEVIBE.</li>
               <li><strong>Two-sided position.</strong> Set a range that includes the current price and deposit both tokens.</li>
               <li><strong>How to add.</strong> Open New position, check that the pair is USDT and SONEVIBE with the 1% fee, set your range, enter the amounts and confirm from your wallet. Manage or collect fees from Positions.</li>
@@ -176,7 +176,7 @@
                 <tbody>
                   <tr><td>SONEVIBE token</td><td>No one</td><td>Ownerless contract with fixed supply.</td></tr>
                   <tr><td>Launch LP position #19</td><td>No one</td><td>Held by the dEaD address.</td></tr>
-                  <tr><td>Pool protocol fee</td><td>Factory owner</td><td>Can set a protocol share of the 1% swap fee between 1/10 and 1/4, or leave it off.</td></tr>
+                  <tr><td>Pool protocol fee</td><td>Factory owner</td><td>Can set a protocol share of the 1% swap fee between 1/10 and 1/4, or leave it off. At BNB Chain block 142257026 this pool used 1/4 on each token.</td></tr>
                   <tr><td>Liquidity in the pool</td><td>Each position owner only</td><td>The factory owner cannot move anyone's liquidity.</td></tr>
                 </tbody>
               </table>
@@ -224,7 +224,7 @@
             <p>At launch, the SONEVIBE/USDT liquidity was added as position NFT #19 on the SoneVibe V3 NonfungiblePositionManager. LP NFT #19 is held by 0x000000000000000000000000000000000000dEaD. The NFT was minted directly to that address in the pool launch transaction.</p>
             <p>The dead address has no known private key, so position #19 stays in place and its liquidity remains in the pool. Swaps against the pool continue as normal, and the token amounts inside the position change as trades happen.</p>
             <p>Fees earned by position #19 stay with that position permanently, because the dead address holds it. Other liquidity positions are separate and their owners collect their own fees. Liquidity provider fees on SoneVibe V3 are variable, not guaranteed.</p>
-            <p>The USDT available for sells is limited to the USDT in the pool. The factory owner can later enable a protocol fee on this pool. Enabling it does not change who holds position #19.</p>
+            <p>The USDT available for sells is limited to the USDT in the pool. At BNB Chain block 142257026 a 1/4 protocol fee was enabled on this pool. That setting does not change who holds position #19. The factory owner can change the protocol fee later.</p>
             <ul class="td-list">
               <li>NPM.ownerOf(19) returns 0x000000000000000000000000000000000000dEaD.</li>
               <li>NPM.positions(19): token0 USDT, token1 SONEVIBE, fee 10000, tickLower -23000, tickUpper 69000.</li>

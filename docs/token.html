@@ -258,7 +258,8 @@
         <div class="tk-path" id="panelEarn" role="tabpanel" aria-labelledby="pathEarn" hidden>
           <p class="tk-audience">Liquidity providers of every size</p>
           <h3>Provide liquidity to SONEVIBE / USDT</h3>
-          <p>LPs earn a share of the 1% swap fee on in-range liquidity.</p>
+          <p>Each swap pays the 1% pool fee. In-range LPs receive the LP share of that fee. Fees are variable, not guaranteed.</p>
+          <p class="tk-muted" id="feeProtocolNote">Protocol fee: pending read.</p>
           <div id="earn">
             <div class="tk-hero-actions">
               <button type="button" class="tk-btn-secondary" data-sim-amount="1000" aria-pressed="false">1,000 USDT</button>
@@ -339,7 +340,7 @@
         </table>
         <div class="tk-split">
           <div><h3>Fixed by the contracts</h3><p>100,000,000 supply, no mint, no owner, pause, blacklist, or token tax. Launch position #19 is held at <code>0x000000000000000000000000000000000000dEaD</code>. 100% fair-launch to market. Launch range about $0.001008 to about $9.973.</p></div>
-          <div><h3>Can change</h3><p>Price and USDT in the pool. Other providers' liquidity. The factory owner can enable a protocol fee. This website and its data feeds.</p></div>
+          <div><h3>Can change</h3><p>Price and USDT in the pool. Other providers' liquidity. The factory owner can change the protocol fee. This website and its data feeds.</p><p class="tk-muted" id="launchFeeProtocol">Protocol fee: pending read.</p></div>
         </div>
         <div class="tk-live-check">
           <div>
@@ -398,7 +399,7 @@
         <details class="tk-faq"><summary>What is the utility of SONEVIBE?</summary><p>SONEVIBE is the native token of the SoneVibe V3 market. Today, people, AI agents, and bots can verify, trade, and transfer it, or use it to provide liquidity on BNB Chain. Holding SONEVIBE gives no yield and no revenue rights. Liquidity provider fees are variable, not guaranteed.</p></details>
         <details class="tk-faq"><summary>What can an AI agent do today?</summary><p>It can verify the contract, read on-chain details, find the SONEVIBE/USDT pool in the public feeds, quote with QuoterV2, and prepare its own swaps.</p></details>
         <details class="tk-faq"><summary>Is the SONEVIBE supply fixed?</summary><p>Yes. All 100,000,000 SONEVIBE were created at deployment, and the supply stays fixed.</p></details>
-        <details class="tk-faq"><summary>What about liquidity provider fees?</summary><p>LPs earn a share of the 1% swap fee on in-range liquidity. Fees are variable, not guaranteed. Fees earned by launch position #19 stay with that position.</p></details>
+        <details class="tk-faq"><summary>What about liquidity provider fees?</summary><p>Each swap pays the 1% pool fee. In-range LPs receive the LP share of that fee. Fees are variable, not guaranteed. Fees earned by launch position #19 stay with that position.</p></details>
         <details class="tk-faq"><summary>How can I verify the fair launch?</summary><p>At launch the supply went to the public pool, apart from 4 base units at the dEaD address. <a href="token-docs.html#tokenomics">Launch distribution</a></p></details>
         <details class="tk-faq" id="faq-team"><summary>What did the team buy after launch?</summary><p>0% founder and team allocation at launch. After launch, the team made four purchases from the public pool, receiving about 1,493 SONEVIBE for about 1.52 USDT in total (data as of <a href="https://bscscan.com/block/142117631" target="_blank" rel="noopener noreferrer">BNB Chain block 142117631</a>).</p></details>
         <details class="tk-faq"><summary>Does holding SONEVIBE pay a yield?</summary><p>Holding SONEVIBE gives no yield and no revenue rights.</p></details>

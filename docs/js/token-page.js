@@ -136,6 +136,31 @@ function setText(id, value) {
   if (el) el.textContent = value;
 }
 
+function decodeFeeProtocol(value) {
+  const packed = Number(value);
+  if (!Number.isInteger(packed) || packed < 0 || packed > 255) return null;
+  return { packed: packed, token0: packed % 16, token1: packed >> 4 };
+}
+
+function protocolNibbleLabel(nibble) {
+  if (nibble === 0) return "off";
+  if (nibble >= 4 && nibble <= 10) return "1/" + nibble;
+  return "unrecognized (" + nibble + ")";
+}
+
+function formatProtocolFee(value) {
+  const decoded = decodeFeeProtocol(value);
+  if (!decoded) return "Protocol fee: unavailable.";
+  if (decoded.token0 === 0 && decoded.token1 === 0) {
+    return "Protocol fee: off. In-range liquidity providers receive the swap fee.";
+  }
+  if (decoded.token0 === decoded.token1 && decoded.token0 >= 4 && decoded.token0 <= 10) {
+    const share = decoded.token0;
+    return "Protocol fee: 1/" + share + " of the swap fee. In-range liquidity providers receive " + (share - 1) + "/" + share + " of the fee; the protocol receives 1/" + share + ".";
+  }
+  return "Protocol fee: token0 " + protocolNibbleLabel(decoded.token0) + ", token1 " + protocolNibbleLabel(decoded.token1) + ".";
+}
+
 function setHidden(id, hidden) {
   const el = $(id);
   if (el) el.hidden = hidden;
@@ -1236,9 +1261,12 @@ async function runLiveCycle() {
     const sellLabel = $("marketSellCap")?.textContent || "Unavailable";
     setText("curveSellers", "Available for sellers: " + sellLabel + ". You can only sell back against the USDT currently in the pool.");
 
-    if (Number.isFinite(live.feeProtocol)) {
-      const feeText = live.feeProtocol === 0 ? "Protocol fee: 0%." : "Protocol fee: on.";
-      setText("feeProtocolNote", feeText + " The factory owner can enable a protocol fee later.");
+    const feeText = formatProtocolFee(live.feeProtocol);
+    if (feeText === "Protocol fee: unavailable.") {
+      setText("feeProtocolNote", feeText);
+      setText("launchFeeProtocol", feeText);
+    } else {
+      setText("feeProtocolNote", feeText + " Read at block " + live.block + ". The factory owner can change this setting. Fees are variable, not guaranteed.");
       setText("launchFeeProtocol", feeText);
     }
 
