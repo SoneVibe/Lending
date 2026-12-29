@@ -122,20 +122,24 @@
 }
 
 .tk-contract-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 10px;
   align-items: center;
   margin-top: 16px;
 }
+.tk-contract-row > span { grid-column: 1 / -1; color: #9aabc0; font-size: 0.82rem; }
 .tk-contract-row code {
   color: #fff;
-  overflow-wrap: anywhere;
+  font-size: 0.78rem;
+  white-space: nowrap;
 }
 .tk-contract-row code span { display: inline; }
-@media (max-width: 900px) {
-  .tk-contract-row code { display: grid; }
-  .tk-contract-row code span { display: block; }
+.tk-home .tk-split code, .tk-home .tk-live-check code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 .tk-safety-note {
   margin-top: 10px;
@@ -147,7 +151,6 @@
 .tk-curve { min-width: 0; }
 .tk-curve-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .tk-curve-chart { width: 100%; height: auto; max-height: 280px; display: block; }
-.tk-home .tk-split p, .tk-home .tk-live-check p { overflow-wrap: anywhere; }
 .tk-curve-label { display: block; margin-top: 8px; color: #9aabc0; font-size: 0.82rem; }
 #curveAmount { width: 100%; accent-color: #51e7ee; }
 #curveAmountInput, #simAmount {
@@ -260,12 +263,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .tk-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tk-contract-row { flex-wrap: nowrap; align-items: center; }
+  .tk-curve-head { flex-direction: column; align-items: flex-start; }
   .tk-contract-row code {
-    flex: 1 1 auto;
-    font-size: 0.78rem;
+    font-size: 0.72rem;
     line-height: 1.35;
+    white-space: normal;
   }
+  .tk-contract-row code span { display: block; white-space: nowrap; }
   .tk-home { padding-bottom: 96px; }
   .tk-sticky {
     display: flex;
