@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -43,21 +43,25 @@ jobs:
 
       # Fails the job (and keeps the last good file) on any RPC or validation error.
       # index-bnb.mjs is BNB-only. An empty V3_STATS_RPCS secret uses the public
-      # endpoints checked on 2026-12-16: bsc.api.pocket.network and
-      # bsc.mytokenpocket.vip confirm logs (5000-block pages from 139658402 to
-      # the head). bsc-rpc.publicnode.com, bsc.publicnode.com,
-      # bsc-dataseed.binance.org, and bsc-dataseed1.defibit.io answer headers.
+      # endpoints checked on 2026-12-29: bsc.mytokenpocket.vip serves 1000-block
+      # pages, 25-address Swap filters, and older blocks. bsc.api.pocket.network
+      # is queried in 500-block / 10-address pages and the merged logs are
+      # confirmed against TokenPocket. 1000-block pages keep each confirmed
+      # request inside the 25s RPC timeout. Pocket spans over 5000 are refused
+      # immediately so the factory scan does not start a 40-page fetch.
+      # bsc-rpc.publicnode.com, bsc.publicnode.com, bsc-dataseed.binance.org,
+      # and bsc-dataseed1.defibit.io answer headers.
       # A missing header is filled from a dataseed, so one pruned node does not stop the run.
-      # V3_STATS_STEP caps the scan. The checkpoint is saved, and commit=true is
-      # set, even when the scan stops short of the head. The public JSON is
-      # written only once that scan reaches the snapshot.
+      # V3_STATS_STEP caps the scan at 50000 blocks. The checkpoint is saved
+      # even when the scan stops short of the head. The public JSON is written
+      # only once that scan reaches the snapshot.
       - name: Build stats
         id: stats
         working-directory: scripts/v3-stats
         env:
           V3_STATS_RPCS: ${{ secrets.V3_STATS_RPCS }}
-          V3_STATS_LOG_RANGE: "5000"
-          V3_STATS_STEP: "100000"
+          V3_STATS_LOG_RANGE: "1000"
+          V3_STATS_STEP: "50000"
         run: node index-bnb.mjs
 
       - name: Commit
