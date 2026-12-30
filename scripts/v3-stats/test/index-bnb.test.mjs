@@ -8,9 +8,9 @@ import { NETWORKS } from "../network.mjs";
 import {
   BNB_DEPLOY_BLOCK, BNB_HEADER_FALLBACKS, BNB_STATS_LOG_RANGE, BNB_STATS_RPCS, BNB_STATS_STEP, FALLBACK_BLOCK_TIME_SEC,
   HEADER_TIMEOUT_MS, MAX_FALSE_RANGE_ATTEMPTS, MAX_POCKET_LOG_ATTEMPTS, MAX_TOTAL_BACKOFF_MS, POCKET_FALSE_RANGE_LIMIT,
-  MAX_STATE_ATTEMPTS, POCKET_LOG_ADDRESSES, POCKET_LOG_CONCURRENCY, POCKET_LOG_RANGE, POCKET_LOG_UNAVAILABLE, POCKET_MAX_SPAN, REQUEST_PACE_MS,
+  POCKET_LOG_ADDRESSES, POCKET_LOG_CONCURRENCY, POCKET_LOG_RANGE, POCKET_LOG_UNAVAILABLE, POCKET_MAX_SPAN, REQUEST_PACE_MS,
   bnbFetch, bnbHeaderBody, confirmHeaderOnTwo, getLogsBlockSpan, headerFallbackOrder, headerNumberMatches,
-  isFalsePocketRangeError, isMissingHistoricalState, isPocketLogEndpoint, isRetryablePocketLogError, isRetryableStatus, isRetryableThrown,
+  isFalsePocketRangeError, isPocketLogEndpoint, isRetryablePocketLogError, isRetryableStatus, isRetryableThrown,
   measuredBlockTime, parseRetryAfter, readHeaderFromRpc, requestedBlock, resetBnbRequestPace, resetBnbRetryBudget,
   resolveBnbBoundary, retryDelayMs, rotatingHeaderFetch, splitPocketLogFilter
 } from "../index-bnb.mjs";
@@ -76,10 +76,6 @@ test("the BNB fallback list is the pair that served historical logs, plus header
   assert.equal(BNB_STATS_LOG_RANGE, "1000");
   assert.equal(POCKET_LOG_RANGE, 500);
   assert.equal(POCKET_MAX_SPAN, 5000);
-  assert.equal(MAX_STATE_ATTEMPTS, 6);
-  assert.equal(isMissingHistoricalState(JSON.stringify({ error: { message: "missing trie node" } })), true);
-  assert.equal(isMissingHistoricalState(JSON.stringify({ error: { message: "historical state abc is not available" } })), true);
-  assert.equal(isMissingHistoricalState(JSON.stringify({ result: "0x1" })), false);
   assert.equal(POCKET_LOG_ADDRESSES, 10);
   assert.equal(POCKET_LOG_CONCURRENCY, 4);
   assert.equal(MAX_POCKET_LOG_ATTEMPTS, 5);
@@ -105,8 +101,8 @@ test("the BNB workflow is the only stats workflow that runs the BNB entrypoint",
   assert.match(bnb, /V3_STATS_STEP: "50000"/);
   assert.match(bnb, /timeout-minutes: 30/);
   const entry = readFileSync(new URL("../index-bnb.mjs", import.meta.url), "utf8");
-  assert.match(entry, /BNB_STATS_STEP_ONCE/);
-  assert.match(entry, /BACKFILL/);
+  assert.equal(entry.includes("BNB_STATS_STEP_ONCE"), false);
+  assert.equal(entry.includes("child_process"), false);
   assert.equal(bnb.includes("index-polkadot-hub"), false);
   for (const name of ["v3-stats-base.yml", "v3-stats-soneium.yml", "v3-stats-astar.yml", "v3-stats-polkadot-hub.yml"]) {
     const text = readFileSync(join(root, ".github/workflows", name), "utf8");
@@ -117,7 +113,7 @@ test("the BNB workflow is the only stats workflow that runs the BNB entrypoint",
 test("the BNB entrypoint refuses the other networks", () => {
   const run = spawnSync(process.execPath, ["index-bnb.mjs"], {
     cwd,
-    env: { ...process.env, V3_STATS_NETWORK: "base", BNB_STATS_STEP_ONCE: "1" },
+    env: { ...process.env, V3_STATS_NETWORK: "base" },
     encoding: "utf8",
     timeout: 15000
   });
@@ -647,6 +643,11 @@ test("Pocket log filters split into 500-block pages and 10-address groups", () =
   assert.equal(isRetryablePocketLogError(JSON.stringify(FALSE_RANGE)), true);
   assert.equal(isRetryablePocketLogError(JSON.stringify(POCKET_NARROW)), true);
   assert.equal(isRetryablePocketLogError(JSON.stringify({ error: { message: "invalid argument 0: 'address' filter exceeds the maximum of 10 addresses per request" } })), true);
+  assert.equal(splitPocketLogFilter({
+    address: Array.from({ length: 11 }, (_, i) => "0x" + (i + 1).toString(16).padStart(40, "0")),
+    fromBlock: "0x10",
+    toBlock: "0x20"
+  }).map((part) => part.address.length).join(","), "10,1");
   assert.equal(isRetryablePocketLogError(JSON.stringify(REAL_RANGE)), false);
   assert.equal(isRetryablePocketLogError(JSON.stringify({ error: { message: "header not found" } })), true);
   assert.equal(isRetryablePocketLogError(""), true);
@@ -799,26 +800,6 @@ test("a Pocket span over 5000 is refused without fetching 40 pages", async () =>
   });
   assert.equal(calls, 10);
   assert.equal((await kept.json()).result.length, 0);
-});
-
-test("bnbFetch retries a missing historical eth_call and then returns the state", async () => {
-  const call = JSON.stringify({
-    jsonrpc: "2.0",
-    id: 3,
-    method: "eth_call",
-    params: [{ to: "0x4d6D27e419181d384BB56D884E917eda1E5aCD6E", data: "0x3850c7bd" }, "0x10"]
-  });
-  let attempts = 0;
-  const recovered = await bnbFetch(async () => {
-    attempts += 1;
-    if (attempts < 3) return Response.json({ jsonrpc: "2.0", id: 3, error: { code: -32000, message: "missing trie node" } });
-    return Response.json({ jsonrpc: "2.0", id: 3, result: "0xabc" });
-  }, "https://bsc.mytokenpocket.vip", { body: call }, [], {
-    sleep: async () => {},
-    budget: { remainingMs: 480_000 }
-  });
-  assert.equal((await recovered.json()).result, "0xabc");
-  assert.equal(attempts, 3);
 });
 
 test("an exhausted Pocket refusal is not a range error", async () => {

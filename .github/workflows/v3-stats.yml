@@ -52,9 +52,9 @@ jobs:
       # bsc-rpc.publicnode.com, bsc.publicnode.com, bsc-dataseed.binance.org,
       # and bsc-dataseed1.defibit.io answer headers.
       # A missing header is filled from a dataseed, so one pruned node does not stop the run.
-      # Each 50000-block step saves the checkpoint. The job repeats that step
-      # until the public JSON is written or 24 minutes of scanning have passed,
-      # so a larger backlog still keeps the blocks already confirmed.
+      # V3_STATS_STEP caps the scan at 50000 blocks. The checkpoint is saved
+      # even when the scan stops short of the head. The public JSON is written
+      # only once that scan reaches the snapshot.
       - name: Build stats
         id: stats
         working-directory: scripts/v3-stats
