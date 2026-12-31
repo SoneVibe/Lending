@@ -8,6 +8,9 @@
 import { CHAINS } from "./chains.js";
 import { poolTvl, TVL_METHOD } from "./valuation.js";
 import {
+  RPC_BATCH_MAX, POSITION_CONCURRENCY, mapLimit, readWithRetry, settlePositionReads
+} from "./positions-load.js";
+import {
   MIN_TICK, MAX_TICK, MIN_SQRT_RATIO, MAX_SQRT_RATIO,
   getSqrtRatioAtTick, getTickAtSqrtRatio, sqrtPriceFromHuman, preferLabeledTick, usableTicks, roundTicks,
   alignTick, clampRange, formatSig, formatPriceInput, priceFloat, tickFloat, isqrt,
@@ -730,7 +733,7 @@ import {
     let lastError = null;
     for (const url of V3_CONFIG.rpcUrls) {
       try {
-        const provider = new ethers.JsonRpcProvider(url, V3_CONFIG.chainId, { staticNetwork: true });
+        const provider = new ethers.JsonRpcProvider(url, V3_CONFIG.chainId, { staticNetwork: true, batchMaxCount: RPC_BATCH_MAX });
         const hex = await withTimeout(provider.send("eth_chainId", []), RPC_TIMEOUT_MS, "RPC timed out.");
         if (parseInt(hex, 16) !== V3_CONFIG.chainId) throw new Error("RPC is not " + CHAIN.name + ".");
         await withTimeout(provider.getBlockNumber(), RPC_TIMEOUT_MS, "RPC timed out.");
@@ -2728,12 +2731,14 @@ import {
 
   async function primePrices(metas) {
     const seen = new Set();
-    await Promise.all(metas.filter(Boolean).map((meta) => {
+    const unique = [];
+    metas.filter(Boolean).forEach((meta) => {
       const addr = routeAddress(meta);
-      if (!addr || seen.has(addr.toLowerCase())) return null;
+      if (!addr || seen.has(addr.toLowerCase())) return;
       seen.add(addr.toLowerCase());
-      return tokenUsd(meta).catch(() => null);
-    }));
+      unique.push(meta);
+    });
+    await mapLimit(unique, POSITION_CONCURRENCY, (meta) => tokenUsd(meta).catch(() => null));
   }
 
   async function tvlUsd(pair, amount0, amount1, sqrtPrice, poolAddress) {
@@ -4952,14 +4957,33 @@ import {
       const cap = total > 50n ? 50n : total;
       const indexes = [];
       for (let i = 0n; i < cap; i++) indexes.push(i);
-      const ids = await Promise.all(indexes.map((i) => (
-        withTimeout(npm.tokenOfOwnerByIndex(owner, i), RPC_TIMEOUT_MS, "Timed out reading position list.")
-      )));
-      const rows = await Promise.all(ids.map((id) => (
-        readPosition(npm, id, owner).catch((error) => ({ tokenId: BigInt(id), refused: explain(error) }))
-      )));
+      const idRows = await mapLimit(indexes, POSITION_CONCURRENCY, async (i) => {
+        try {
+          const id = await readWithRetry(() => withTimeout(
+            npm.tokenOfOwnerByIndex(owner, i), RPC_TIMEOUT_MS, "Timed out reading position list."
+          ));
+          return { id };
+        } catch (error) {
+          return { tokenId: "index " + i.toString(), refused: explain(error) };
+        }
+      });
+      const loaded = await settlePositionReads(
+        idRows.filter((item) => !item.refused).map((item) => item.id),
+        (id) => readPosition(npm, id, owner),
+        { formatError: explain }
+      );
+      const rows = idRows.map((item) => {
+        if (item.refused) return item;
+        return loaded.find((row) => String(row.tokenId) === String(item.id)) || {
+          tokenId: item.id, refused: "Position unavailable"
+        };
+      });
       if (seq !== state.posSeq) return;
-      await primePrices(rows.filter((r) => !r.refused).flatMap((r) => [r.meta0, r.meta1]));
+      try {
+        await primePrices(rows.filter((r) => !r.refused).flatMap((r) => [r.meta0, r.meta1]));
+      } catch (error) {
+        // A price lookup failure must not hide positions that already loaded.
+      }
       if (seq !== state.posSeq) return;
       state.positions = rows;
       state.positionsOwner = owner;
@@ -5043,12 +5067,22 @@ import {
       summary.className = "v3-pos-summary";
       const cell = (label, text, tip) => '<div class="v3-pstat"><span>' + esc(label) + '</span><strong title="' + esc(tip) + '">' + esc(text) + "</strong></div>";
       summary.innerHTML = cell("Positions", String(live.length), "")
-        + cell("Liquidity value", liqOk ? approxUsd(liq) : "—", "From on-chain prices")
-        + cell("Unclaimed fees", feesOk ? approxUsd(fees) : "—", "From on-chain prices. Fees are variable, not guaranteed.");
+        + cell("Liquidity value", liqOk ? approxUsd(liq) : "Price unavailable", "From on-chain prices")
+        + cell("Unclaimed fees", feesOk ? approxUsd(fees) : "Price unavailable", "From on-chain prices. Fees are variable, not guaranteed.");
       summary.className = "v3-pstats v3-pos-summary";
       list.appendChild(summary);
     }
-    state.positions.forEach((position) => list.appendChild(positionCard(position)));
+    state.positions.forEach((position) => {
+      try {
+        list.appendChild(positionCard(position));
+      } catch (error) {
+        const card = document.createElement("article");
+        card.className = "glass-panel v3-pcard";
+        const id = position && position.tokenId != null ? position.tokenId.toString() : "?";
+        card.textContent = "#" + id + ": Price unavailable";
+        list.appendChild(card);
+      }
+    });
   }
 
   function feeLabel(fee) {
@@ -5061,7 +5095,9 @@ import {
       + esc(fmtAmount(amount, meta.decimals, 4)) + " " + esc(displaySymbol(meta)) + "</span>";
     const usd = pairUsd(position.meta0, a0, position.meta1, a1);
     return '<span class="v3-amt-lines">' + line(a0, position.meta0) + '<span class="v3-plus">+</span>' + line(a1, position.meta1) + "</span>"
-      + (usd == null ? "" : '<span class="v3-amt-usd" title="From on-chain prices">' + esc(approxUsd(usd)) + "</span>");
+      + (usd == null
+        ? '<span class="v3-amt-usd">Price unavailable</span>'
+        : '<span class="v3-amt-usd" title="From on-chain prices">' + esc(approxUsd(usd)) + "</span>");
   }
 
   function compactInt(value) {
@@ -5147,7 +5183,7 @@ import {
       + '<div class="v3-rangebar slim" data-bar aria-hidden="true"></div>'
       + '<div class="v3-pstats">'
       + '<div class="v3-pstat"><span>Min</span><strong>' + esc(view.minIsZero ? "0" : fmtPrice(view.min)) + "</strong></div>"
-      + '<div class="v3-pstat cur"><span>Current</span><strong>' + esc(view.cur != null ? fmtPrice(view.cur) : "—") + "</strong></div>"
+      + '<div class="v3-pstat cur"><span>Current</span><strong>' + esc(view.cur != null ? fmtPrice(view.cur) : "Price unavailable") + "</strong></div>"
       + '<div class="v3-pstat"><span>Max</span><strong>' + esc(view.maxIsInf ? "∞" : fmtPrice(view.max)) + "</strong></div>"
       + "</div>"
       + '<div class="detail-row"><span>Your liquidity</span><span class="v3-amt">' + amountHtml + "</span></div>"
