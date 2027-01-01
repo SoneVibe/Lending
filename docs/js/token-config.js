@@ -150,6 +150,7 @@ export function v3BuyUrl(cfg) {
   params.set("tab", "swap");
   params.set("in", cfg.quoteSymbol || "USDT");
   params.set("out", cfg.tokenAddress.trim());
+  params.set("fee", String(cfg.fee));
   return "v3.html?" + params.toString();
 }
 
@@ -169,6 +170,7 @@ export function v3SellUrl(cfg) {
   params.set("tab", "swap");
   params.set("in", cfg.tokenAddress.trim());
   params.set("out", cfg.quoteSymbol || "USDT");
+  params.set("fee", String(cfg.fee));
   return "v3.html?" + params.toString();
 }
 

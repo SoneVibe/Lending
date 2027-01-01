@@ -82,8 +82,8 @@ test("address validation rejects empty, zero, and malformed values", () => {
 });
 
 test("live URL helpers use the verified token and pool addresses", () => {
-  assert.equal(v3BuyUrl(SONEVIBE_TOKEN_CONFIG), "v3.html?tab=swap&in=USDT&out=" + LIVE_TOKEN);
-  assert.equal(v3SellUrl(SONEVIBE_TOKEN_CONFIG), "v3.html?tab=swap&in=" + LIVE_TOKEN + "&out=USDT");
+  assert.equal(v3BuyUrl(SONEVIBE_TOKEN_CONFIG), "v3.html?tab=swap&in=USDT&out=" + LIVE_TOKEN + "&fee=10000");
+  assert.equal(v3SellUrl(SONEVIBE_TOKEN_CONFIG), "v3.html?tab=swap&in=" + LIVE_TOKEN + "&out=USDT&fee=10000");
   assert.equal(bscScanTokenUrl(SONEVIBE_TOKEN_CONFIG), "https://bscscan.com/token/" + LIVE_TOKEN);
   assert.equal(dexScreenerPoolUrl(SONEVIBE_TOKEN_CONFIG), "https://dexscreener.com/bsc/" + LIVE_POOL);
   assert.equal(
@@ -101,34 +101,34 @@ test("live URL helpers use the verified token and pool addresses", () => {
 test("token page copy is English and includes the required disclosures", () => {
   const required = [
     "Live on BNB Chain",
-    "The Open Market for the Machine Economy.",
-    "SONEVIBE · The native token of the agent economy · BNB Chain",
+    "One open market.",
+    "SONEVIBE is the native token of SoneVibe on BNB Chain",
     LIVE_TOKEN,
     LIVE_POOL,
     "Only trust the SONEVIBE contract address published on this page and on official SoneVibe channels.",
     "Only trust this address. Ignore look-alike tokens using the SONEVIBE name.",
     "We never ask for your seed phrase or private key.",
     "There is no airdrop, migration, or claim. Ignore DMs offering them or asking for signatures.",
-    "Buy SONEVIBE",
+    "Get a quote",
     "Add SONEVIBE to Wallet",
-    "One market. Four ways in.",
+    "Market tools",
     "You pay shows USDT and You receive shows SONEVIBE",
     "100,000,000 SONEVIBE",
-    "100% fair-launch to market",
+    "Four launch transactions",
     "0% founder and team allocation at launch",
-    "Machines are already trading on SoneVibe V3.",
-    "Your agent. Our liquidity.",
+    "Liquidity bots",
+    "Trading bots",
     "The Economic Infrastructure of the Autonomous Internet.",
-    "0% token tax",
+    "No token transfer tax",
     "SONEVIBE's value is excluded from TVL",
     "token-docs.html#starter-block",
     "v3.html?tab=pools",
     "1% fee tier",
-    "$9.973",
+    "142041319",
     "LP NFT #19",
     DEAD,
-    "0% token tax",
-    "Permanent launch LP position",
+    "1% swap fee included",
+    "Permanent position, not a promise of sell liquidity",
     "token-docs.html#launch-liquidity",
     "Outside the pool",
     "No yield for holders",
@@ -156,7 +156,7 @@ test("token page copy is English and includes the required disclosures", () => {
     "View the pool on DexScreener",
     "id=\"curveCta\"",
     "How to buy SONEVIBE",
-    "100% fair launch",
+    "142061945",
     "v3.html?tab=new",
     "icons/og-sonevibe.png",
     "tvlMethod",
@@ -174,8 +174,8 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(html.toLowerCase().includes("never withdrawable"), false);
   assert.equal(html.toLowerCase().includes("tax-free"), false);
   assert.equal(html.includes("sdk.js"), false);
-  assert.equal(html.includes("$1B TVL"), false);
-  assert.equal(pageSource.includes("sdk.js"), false);
+  assert.doesNotMatch(html, /\$1B|\$9\.97|0% token tax/);
+  assert.ok(pageSource.includes('import { quoteExactInputSingle } from "../api/v1/sdk.js"'));
   assert.equal(html.includes('role="tablist"'), true);
   assert.equal(html.includes('id="pathBots"'), true);
   assert.equal(pageSource.includes("Range start"), true);
@@ -199,7 +199,7 @@ test("token page copy is English and includes the required disclosures", () => {
   assert.equal(pageSource.includes("Read at block "), true);
   assert.equal(html.includes('id="simNote">Simulation only. Fees are variable, not guaranteed.</p>'), true);
   assert.equal(pageSource.includes('Simulation unavailable. Fees are variable, not guaranteed.'), true);
-  assert.equal(pageSource.includes('Choose an amount from 1 to 1,000,000 USDT. Fees are variable, not guaranteed.'), true);
+  assert.equal(pageSource.includes('Choose an amount from 1 to 1,000,000 USDT.'), true);
   assert.equal(pageSource.includes('ctx.fillText("Range end"'), true);
   assert.equal(pageSource.includes('500 16px "JetBrains Mono"'), true);
   assert.equal(pageSource.includes("positions(uint256 tokenId)"), true);
@@ -224,94 +224,113 @@ test("token page keeps earn, bots, curve, and swap handoff guards", () => {
   assert.equal(pageSource.includes("verifiedBuys"), true);
   assert.equal(pageSource.includes("syncCurveCta"), true);
   assert.equal(pageSource.includes("curveCta"), true);
-  assert.equal(html.includes('id="curveCta" class="tk-btn-secondary"'), true);
+  assert.equal(html.includes('id="curveCta" class="btn-primary"'), true);
   assert.equal(html.includes('id="curveCta"') && !html.includes('id="curveCta" data-buy-link'), true);
-  assert.equal(pageSource.includes("AbortSignal.timeout(RPC_TIMEOUT_MS)"), true);
+  assert.ok(pageSource.includes("withTimeout(run(provider), RPC_TIMEOUT_MS"));
   assert.equal(pageSource.includes("Quote cost:"), true);
 });
 
-test("buy links hide, drop hrefs when disabled, and restore the default V3 buy URL", () => {
-  const defaultHref = "v3.html?tab=swap&in=USDT&out=" + LIVE_TOKEN;
-  assert.equal(v3BuyUrl(SONEVIBE_TOKEN_CONFIG), defaultHref);
-  const buyTags = html.match(/<a\b[^>]*\bdata-buy-link\b[^>]*>/g) || [];
-  assert.equal(buyTags.length, 4);
-  for (const tag of buyTags) {
-    const href = (tag.match(/\bhref="([^"]+)"/) || [])[1];
-    assert.equal(String(href || "").replaceAll("&amp;", "&"), defaultHref, tag);
+function functionsBetween(first, next) {
+  const start = pageSource.indexOf("function " + first + "(");
+  const end = pageSource.indexOf("function " + next + "(", start);
+  assert.ok(start >= 0 && end > start);
+  return pageSource.slice(start, end);
+}
+
+const parseAmount = new Function(functionsBetween("parseTypedAmount", "curveBuyCap") + "return parseTypedAmount;")();
+
+test("BNB activity expires at two hours and never substitutes zero or partial TVL for missing metrics", async () => {
+  const { metric } = await import("../../../docs/js/v3/markets.js");
+  const { TVL_METHOD } = await import("../../../docs/js/v3/valuation.js");
+  const rows = [];
+  const elements = {
+    poolRows: {
+      replaceChildren() { rows.length = 0; },
+      insertRow() {
+        const cells = [];
+        rows.push(cells);
+        return { insertCell() {
+          const cell = { appendChild(link) { this.textContent = link.textContent; } };
+          cells.push(cell);
+          return cell;
+        } };
+      },
+    },
+  };
+  const render = new Function("cfg", "metric", "TVL_METHOD", "elements", `
+    let snapshotExpiry;
+    const $ = id => elements[id] ??= {};
+    const setText = (id, value) => $(id).textContent = value;
+    const setHidden = (id, value) => $(id).hidden = value;
+    const window = {clearTimeout() {}, setTimeout() {}}, document = {createElement: () => ({})};
+    ${functionsBetween("formatAmount", "formatSmall")}
+    ${functionsBetween("statsFresh", "selectText")}
+    ${functionsBetween("usd", "findStatsPool")}
+    return renderActivity;`)(SONEVIBE_TOKEN_CONFIG, metric, TVL_METHOD, elements);
+  const snapshot = JSON.parse(read("data/v3-stats.json"));
+  const now = Math.floor(Date.now() / 1000);
+  const pool = snapshot.pools[0];
+  snapshot.updatedAt = now;
+  snapshot.pools = [
+    { ...pool, tvlMethod: TVL_METHOD, tvlComplete: true, tvlUsd: 10, volume24h: {usd: 30}, fees24h: {lpUsd: null} },
+    { ...pool, tvlMethod: TVL_METHOD, tvlComplete: false, tvlUsd: 5, volume24h: {usd: 20} },
+    { ...pool, tvlMethod: null, volume24h: {usd: null} },
+  ];
+  render(snapshot);
+  assert.equal(elements.bnbSummary.hidden, false);
+  assert.equal(elements.bnbTvl.textContent, "—");
+  assert.equal(rows[0][3].textContent, "—");
+  assert.equal(rows[0][4].textContent, "3×");
+  assert.equal(rows[1][2].textContent, "$5.00*");
+  assert.equal(rows[1][4].textContent, "—");
+  assert.equal(rows[2][1].textContent, "—");
+  assert.equal(rows[2][2].textContent, "—");
+  for (const bad of [null, { ...snapshot, updatedAt: now - 7200 }, { ...snapshot, updatedAt: now + 60 }]) {
+    render(bad);
+    assert.ok(elements.bnbSummary.hidden && elements.poolActivity.hidden);
+    assert.equal(rows.length, 0);
   }
-  assert.equal(css.includes(".tk-sticky [hidden] { display: none !important; }"), true);
+});
 
-  const start = pageSource.indexOf("function setBuyLinksEnabled(enabled)");
-  const end = pageSource.indexOf("function syncToUsdtLink()");
-  assert.equal(start >= 0 && end > start, true);
-  const source = pageSource.slice(start, end);
-  const links = buyTags.map((tag, index) => {
-    const href = String((tag.match(/\bhref="([^"]+)"/) || [])[1] || "").replaceAll("&amp;", "&");
-    return {
-      id: (tag.match(/\bid="([^"]+)"/) || [])[1] || "buy-" + index,
-      hidden: false,
-      attrs: { href },
-      get href() {
-        return this.attrs.href || "";
-      },
-      set href(value) {
-        this.attrs.href = String(value);
-      },
-      getAttribute(name) {
-        return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
-      },
-      setAttribute(name, value) {
-        this.attrs[name] = String(value);
-      },
-      removeAttribute(name) {
-        delete this.attrs[name];
-      },
-    };
-  });
-  const pending = { hidden: true };
-  const state = { buysBlocked: false, actionLinksEnabled: false };
-  const setBuyLinksEnabled = new Function(
-    "document",
-    "$",
-    "v3BuyUrl",
-    "cfg",
-    "state",
-    "syncToUsdtLink",
-    "syncCurveCta",
-    source + "\nreturn setBuyLinksEnabled;",
-  )(
-    { querySelectorAll: (selector) => (selector === "[data-buy-link]" ? links : []) },
-    (id) => (id === "buyPending" ? pending : null),
-    v3BuyUrl,
-    SONEVIBE_TOKEN_CONFIG,
-    state,
-    () => {},
-    () => {},
-  );
-
-  Object.defineProperty(globalThis, "buysBlocked", {
-    configurable: true,
-    get: () => state.buysBlocked,
-    set: (value) => { state.buysBlocked = value; },
-  });
-  Object.defineProperty(globalThis, "actionLinksEnabled", {
-    configurable: true,
-    get: () => state.actionLinksEnabled,
-    set: (value) => { state.actionLinksEnabled = value; },
-  });
-
-  setBuyLinksEnabled(false);
-  for (const link of links) {
-    assert.equal(link.hidden, true, link.id);
-    assert.equal(link.getAttribute("href"), null, link.id);
-    assert.equal(link.getAttribute("aria-disabled"), "true", link.id);
+test("quote and bid inputs accept decimal commas without guessing grouping or rounding", () => {
+  assert.equal(parseAmount("1,5"), 1.5);
+  assert.equal(parseAmount("2,50"), 2.5);
+  assert.equal(parseAmount("1.000001"), 1.000001);
+  for (const bad of ["", "1,000", "1,234.56", "1.234,56", "1,2,3", "1 000", "1e2", "1.0000001", "-1", "2,"]) {
+    assert.ok(Number.isNaN(parseAmount(bad)), bad);
   }
+});
 
-  setBuyLinksEnabled(true);
-  for (const link of links) {
-    assert.equal(link.hidden, false, link.id);
-    assert.equal(link.getAttribute("href"), defaultHref, link.id);
-    assert.equal(link.getAttribute("aria-disabled"), null, link.id);
+test("all swap links require the current confirmed quote, including sticky sell handoff", () => {
+  const tags = html.match(/<a\b[^>]*\bdata-swap-link\b[^>]*>/g);
+  assert.ok(tags.some(tag => tag.includes("buyLiveSticky")));
+  assert.ok(tags.every(tag => tag.includes("hidden") && !tag.includes("href=")));
+  assert.ok(css.includes(".tk-sticky [hidden] { display: none !important; }"));
+  const links = tags.map(() => ({
+    removeAttribute(key) { delete this[key]; },
+    setAttribute(key, value) { this[key] = value; },
+  }));
+  const sync = new Function("document", "cfg", "v3BuyUrl", "v3SellUrl", "isTokenLive", `
+    const setShareCardEnabled = () => {}, syncSticky = () => {};
+    return ({lastCurve, curveSide, input, verifiedBuys = true, marketUnavailable = false, buysBlocked = false, expiresAt = Date.now() + 10000}) => {
+      const lastLive = {block: 12, expiresAt}, curveAmount = () => input;
+      ${functionsBetween("curveCtaReady", "syncSticky")}
+      syncCurveCta();
+    };`)({ querySelectorAll: s => s === "[data-swap-link]" ? links : [] }, SONEVIBE_TOKEN_CONFIG, v3BuyUrl, v3SellUrl, isTokenLive);
+  for (const side of ["buy", "sell"]) {
+    const amount = parseAmount(side === "sell" ? "2,50" : "1.000001");
+    const quote = { amount, side, block: 12, confirmed: true, received: 1 };
+    const state = { curveSide: side, input: amount, lastCurve: quote };
+    for (const change of [{ verifiedBuys: false }, { marketUnavailable: true }, { expiresAt: 0 },
+      { input: 2 }, { lastCurve: { ...quote, confirmed: false } }, { lastCurve: { ...quote, block: 11 } }, { lastCurve: null }]) {
+      sync(state);
+      for (const link of links) {
+        assert.equal(link.hidden, false);
+        assert.equal(link.href, (side === "sell" ? v3SellUrl : v3BuyUrl)(SONEVIBE_TOKEN_CONFIG) + "&amount=" + amount);
+      }
+      sync({ ...state, ...change });
+      assert.ok(links.every(link => link.hidden && !link.href && link["aria-disabled"] === "true"));
+    }
   }
 });
 

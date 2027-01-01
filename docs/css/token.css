@@ -42,8 +42,16 @@
 .tk-home {
   color: #d5deea;
   font-variant-numeric: tabular-nums;
+  gap: 0;
+  overflow-wrap: anywhere;
   padding-bottom: 48px;
 }
+.tk-home [id] { scroll-margin-top: 76px; }
+.tk-home :is(a:not([class]), summary):hover { text-decoration: underline; }
+.tk-home summary { cursor: pointer; padding: 10px 0; color: #dfe9ff; }
+.tk-home .tk-status:empty { display: none; }
+.tk-home .tk-status { font-size: 0.84rem; }
+.tk-home .tk-muted, .tk-home .tk-source { color: #adbed3; }
 
 .tk-home h1,
 .tk-home h2,
@@ -55,7 +63,8 @@
   color: #fff;
 }
 
-.tk-home h1 { margin: 8px 0 12px; font-size: clamp(2.4rem, 5vw, 4.4rem); line-height: 0.95; }
+.tk-home h1 { margin: 22px 0 16px; font-size: clamp(2.4rem, 4vw, 3.42rem); line-height: 1.02; text-wrap: balance; }
+.tk-home h1 em { display: block; font-style: normal; color: #75e9ee; }
 .tk-home h2 { margin: 0 0 12px; font-size: clamp(1.6rem, 3vw, 2.3rem); line-height: 1.05; }
 .tk-home h3 { margin: 0 0 8px; font-size: 1.15rem; }
 .tk-home p { margin: 0 0 10px; line-height: 1.5; }
@@ -67,13 +76,13 @@
 
 .tk-open {
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(320px, 1.08fr);
-  gap: 36px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: 28px;
   align-items: start;
   padding: 8px 0 22px;
 }
 
-.tk-badge, .tk-eyebrow, .tk-audience, .tk-forecast {
+.tk-badge, .tk-eyebrow, .tk-audience {
   margin: 0;
   color: #51e7ee;
   font-size: 0.78rem;
@@ -83,12 +92,37 @@
 }
 
 .tk-sub { color: #c5d0e0; font-size: 1.05rem; max-width: 36rem; }
-.tk-token-line { color: #51e7ee; font-weight: 700; }
+.tk-brand { display: flex; align-items: center; gap: 10px; font: 700 1.25rem "Space Grotesk", sans-serif; color: white; }
+.tk-brand img { border-radius: 50%; }
+.tk-brand .tk-badge { font-size: 0.68rem; letter-spacing: 0.04em; }
+.tk-routes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 20px 0 12px;
+}
+.tk-home .tk-routes a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #171d30;
+  border: 1px solid #354260;
+  color: #fff;
+  font: 600 1rem "Space Grotesk", sans-serif;
+}
+.tk-routes a::after { content: "↘"; color: #72eaee; }
+.tk-home .tk-routes a:hover, .tk-home .tk-btn-secondary:hover { border-color: #72eaee; background: #193048; }
+.tk-resources { font-size: 0.92rem; }
+.tk-proof { border-block: 1px solid #30384c; padding: 12px 0; margin-top: 20px; font-size: 0.88rem; line-height: 1.5; }
+.tk-proof li + li { margin-top: 6px; }
 .tk-hero-price { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin: 8px 0 0; }
 .tk-hero-price .tk-price { margin: 0; color: #fff; font-weight: 700; }
 .tk-hero-price .tk-price-note { margin: 0; color: #9aabc0; font-size: 0.86rem; }
 .tk-addr { overflow-wrap: anywhere; }
-#curveCta { margin: 4px 0 8px; }
+#curveCta { margin: 4px 0 12px; width: 100%; border-radius: 12px; box-shadow: none; }
 #add-wallet, #faq-team { scroll-margin-top: 88px; }
 
 .tk-hero-actions, .tk-curve-controls, .tk-curve-modes {
@@ -139,7 +173,7 @@
 .tk-contract-row code {
   color: #fff;
   font-size: 0.78rem;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .tk-contract-row code span { display: inline; }
 .tk-home .tk-split code, .tk-home .tk-live-check code {
@@ -153,12 +187,48 @@
   max-width: 38rem;
 }
 
-.tk-curve { min-width: 0; }
+.tk-curve, .tk-path {
+  min-width: 0;
+  border: 1px solid #354562;
+  border-radius: 22px;
+  padding: 22px;
+  background: linear-gradient(145deg, #182238, #0e1220 70%);
+  box-shadow: 0 16px 36px #02071430;
+}
+.tk-curve h2 { font-size: 1.42rem; margin-bottom: 6px; }
+.tk-refresh { border: 0; background: transparent; color: #9be7f5; cursor: pointer; font: inherit; font-size: 0.88rem; padding: 8px 0; }
+.tk-sides { background: #090e1c; border-radius: 14px; padding: 4px; }
+.tk-sides .tk-btn-secondary { flex: 1; border-color: transparent; border-radius: 10px; }
+.tk-sides [aria-pressed="true"] { background: #153541; }
+.tk-curve-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  color: #b5c8dc;
+  font-weight: 600;
+}
+.tk-curve-controls .tk-btn-secondary { flex: 1; min-height: 36px; border-radius: 10px; }
+.tk-chart { border-top: 1px solid #354562; }
+.tk-chart summary { color: #9be7f5; }
+.tk-home #curveReceive { color: #75e9ee; font-weight: bold; }
+.tk-home #curveStatus { color: #d3c7ff; }
+.tk-home #curveSellers { font-size: 0.9rem; color: #e7efff; }
 .tk-curve-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .tk-curve-chart { width: 100%; height: auto; max-height: 400px; display: block; }
 .tk-curve-chart text { font-family: "JetBrains Mono", monospace; }
-.tk-curve-label { display: block; margin-top: 8px; color: #9aabc0; font-size: 0.82rem; }
-#curveAmount { width: 100%; accent-color: #51e7ee; }
+#curveAmount {
+  appearance: auto;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent !important;
+  accent-color: #51e7ee;
+  cursor: pointer;
+}
+.tk-home input:focus-visible { outline: 2px solid #75e9ee; outline-offset: 2px; }
 #curveAmountInput, #simAmount {
   width: 7.5rem;
   min-height: 40px;
@@ -166,23 +236,27 @@
   background: #0b1020;
   color: #fff;
   padding: 0 8px;
+  border-radius: 10px;
+  font: 500 1rem "JetBrains Mono", monospace;
   font-variant-numeric: tabular-nums;
 }
+.tk-home #curveAmountInput { flex: 1; min-width: 0; min-height: 50px; font-size: 1.3rem; }
 .tk-curve-out {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 16px;
-  margin: 8px 0;
+  margin: 12px 0;
+  padding: 14px 0;
+  border-block: 1px solid #354562;
 }
 .tk-curve-out dt { color: #9aabc0; font-size: 0.78rem; }
 .tk-curve-out .tk-unit { display: block; color: #9aabc0; font-size: 0.72rem; }
 .tk-curve-out dd { margin: 2px 0 0; color: #fff; font-variant-numeric: tabular-nums; }
 .tk-source { color: #9aabc0; font-size: 0.84rem; }
-#curve .tk-price-note, #curve #marketStatus { position: absolute; width: 1px; height: 1px; overflow: hidden; }
 
 .tk-facts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0;
   margin: 0 0 8px;
   border-top: 1px solid #272d41;
@@ -190,7 +264,19 @@
 }
 .tk-facts div { padding: 14px 12px 14px 0; }
 .tk-facts dt { color: #9aabc0; font-size: 0.75rem; }
-.tk-facts dd { margin: 4px 0 0; color: #fff; font-weight: 700; }
+.tk-facts dd { margin: 4px 0 0; color: #fff; font: 600 clamp(1rem, 1.55vw, 1.35rem) "Space Grotesk", sans-serif; }
+#bnbSummary { padding: 15px; background: #151c30; border: 1px solid #354562; border-radius: 14px; margin-top: 16px; }
+#bnbSummary .tk-facts { border: 0; margin: 0; }
+#bnbSummary .tk-source { margin: 0; font-size: 0.76rem; }
+#poolRows:not(.is-expanded) tr:nth-child(n+5) { display: none; }
+#showPools { margin-bottom: 14px; }
+.tk-pools { width: 100%; min-width: 0; border-collapse: collapse; margin: 14px 0; font-size: 0.92rem; }
+.tk-pools caption, .tk-pools th { color: #adbed3; font-size: 0.82rem; }
+.tk-pools caption { text-align: left; padding-bottom: 4px; }
+.tk-pools :is(th,td) { padding: 12px 4px; text-align: right; border-bottom: 1px solid #263146; }
+.tk-pools tr > :first-child { text-align: left; }
+.tk-pools tbody tr:hover { background: #171d30; }
+.tk-pools tbody td:last-child { color: #c7b9ff; }
 
 .tk-block, .tk-vision {
   padding: 28px 0;
@@ -200,7 +286,8 @@
   display: grid;
   gap: 24px;
 }
-.tk-block-head { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.tk-block-head { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: 14px; }
+.tk-block-head h2 { margin: 0; }
 .tk-eco, .tk-split, .tk-live-check { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
 .tk-seg { display: flex; gap: 6px; }
 .tk-seg button {
@@ -216,22 +303,28 @@
 }
 .tk-snippet, .tk-meta {
   max-width: 100%;
-  max-height: 9rem;
+  max-height: 18rem;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: #d5deea;
-  background: transparent;
-  padding: 0;
+  background: #090e1c;
+  padding: 14px;
+  border-radius: 12px;
+  line-height: 1.55;
 }
 .tk-steps { padding-left: 1.1rem; }
 .tk-steps li { margin: 0 0 8px; }
+.tk-quote-table { min-width: 0; table-layout: fixed; margin-bottom: 16px; }
+.tk-quote-table :is(td,th) { padding: 8px 4px; font-size: 0.8rem; }
+.tk-fold { margin-bottom: 12px; }
 .tk-ecosystem { width: 100%; height: auto; }
 .tk-figure { margin: 0; display: grid; gap: 10px; align-content: start; }
 .tk-figure-value { margin: 0; font-size: clamp(3rem, 6vw, 5rem); line-height: 0.9; color: #51e7ee; }
 .tk-figure-note { margin: 0; color: #d5deea; font-size: 0.92rem; }
 .tk-anchor { display: block; height: 0; scroll-margin-top: 24px; }
-.tk-proof-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; }
+.tk-proof-table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; margin-bottom: 22px; }
+.tk-live-check { margin-top: 16px; }
 .tk-proof-table th, .tk-proof-table td { overflow-wrap: anywhere; }
 .tk-proof-table th, .tk-proof-table td {
   text-align: left;
@@ -252,7 +345,7 @@
 .tk-vision-note { margin: 14px 0 0; color: #9aabc0; font-size: 0.86rem; }
 .tk-vision-stages {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px;
   margin: 8px 0 0;
   padding: 0;
@@ -276,7 +369,6 @@
 }
 .tk-vision-stages li:nth-child(2)::before,
 .tk-vision-stages li:nth-child(3)::before { background: #7c5cff; }
-.tk-vision-stages li:nth-child(4)::before { background: #f9e061; }
 .tk-vision-stages strong {
   display: block;
   margin-bottom: 6px;
@@ -294,18 +386,19 @@
   display: none;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .tk-open, .tk-block-head, .tk-eco, .tk-split, .tk-live-check, .tk-vision-stages {
     grid-template-columns: minmax(0, 1fr);
   }
+  .tk-block-head { gap: 10px; }
+}
+
+@media (max-width: 900px) {
   .tk-curve-out { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
   .tk-curve-out dt { font-size: 0.7rem; }
   .tk-curve-out .tk-unit { font-size: 0.66rem; }
   .tk-curve-out dd { font-size: 0.86rem; overflow-wrap: anywhere; }
-  #curve { padding-bottom: 28px; }
   .tk-curve-out { scroll-margin-bottom: 140px; }
-  .tk-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .tk-curve-head { flex-direction: column; align-items: flex-start; }
   .tk-curve-chart { max-height: none; }
   .tk-vision-stages li { min-height: 0; }
   #narrative, #ecosystem { scroll-margin-top: 88px; }
@@ -332,7 +425,8 @@
     background: rgba(7, 10, 18, 0.94);
     border-top: 1px solid #272d41;
   }
-  .tk-sticky-price { margin: 0; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tk-sticky-price { margin: 0; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.84rem; }
+  .tk-sticky .btn-primary { overflow-wrap: anywhere; text-align: center; }
   .tk-sticky .btn-primary {
     display: inline-flex;
     align-items: center;
@@ -347,6 +441,40 @@
     font: inherit;
     font-weight: 700;
     text-decoration: none;
+  }
+
+  @media (max-width: 600px) {
+    .tk-open { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+    .tk-open-copy { display: contents; }
+    .tk-brand { order: -5; font-size: 1.06rem; }
+    .tk-home h1 { order: -4; margin: 0; font-size: clamp(1.86rem, 8.5vw, 2.45rem); }
+    .tk-home .tk-sub { order: -3; margin: 0; font-size: 0.94rem; }
+    .tk-routes { order: -2; margin: 0; }
+    .tk-home .tk-routes a { font-size: 0.91rem; padding: 8px 10px; min-height: 44px; }
+    .tk-curve { order: -1; }
+    .tk-curve, .tk-path { padding: 14px; border-radius: 16px; }
+    .tk-curve h2 { font-size: 1.16rem; }
+    .tk-curve-controls, .tk-sides { margin: 8px 0; }
+    .tk-curve-out { margin: 6px 0 12px; padding: 10px 0; }
+    .tk-home .btn-primary { text-align: center; }
+    .tk-proof, .tk-contract-row { margin: 0; }
+    #bnbSummary { margin: 0; padding: 10px; }
+    .tk-seg { display: grid; grid-template-columns: 1fr 1fr; }
+    .tk-seg button { font-size: 0.92rem; padding: 0 4px; }
+    .tk-facts div { padding-right: 4px; }
+    .tk-facts dd { font-size: 0.92rem; }
+    .tk-pools, .tk-pools tbody { display: block; }
+    .tk-pools caption { display: block; }
+    .tk-pools thead { position: absolute; width: 1px; height: 1px; overflow: hidden; }
+    .tk-pools tr { display: grid; grid-template-columns: 1fr 1fr; padding: 10px 0; border-bottom: 1px solid #30384c; }
+    .tk-pools td { border: 0; padding: 4px 0; text-align: left; }
+    .tk-pools td:first-child { grid-column: 1 / -1; font-weight: bold; }
+    .tk-pools td:not(:first-child)::before { display: block; color: #adbed3; font-size: 0.76rem; }
+    .tk-pools td:nth-child(2)::before { content: "24h volume"; }
+    .tk-pools td:nth-child(3)::before { content: "Snapshot TVL"; }
+    .tk-pools td:nth-child(4)::before { content: "24h LP fees"; }
+    .tk-pools td:nth-child(5)::before { content: "Vol / TVL"; }
+    .tk-sticky .btn-primary { font-size: 0.85rem; padding: 0 10px; }
   }
 }
 

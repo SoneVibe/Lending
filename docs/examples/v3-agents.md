@@ -52,11 +52,13 @@ Unversioned `/pools.json`, `/networks.json` and the older viem examples are **le
 
 ```js
 const { quoteExactInputSingle, getPools } = await import('https://sonevibe.github.io/Lending/api/v1/sdk.js');
-const pool = (await getPools(56)).find(p => p.active && p.token0.symbol === 'USDT' && p.token1.symbol === 'WBNB');
+const pool = (await getPools(56)).find(p => p.snapshot.fresh && p.fee === 500 &&
+  p.address.toLowerCase() === '0x4d6d27e419181d384bb56d884e917eda1e5acd6e');
+if (!pool) throw new Error('USDT/WBNB 0.05% not in a fresh BNB snapshot');
 const quote = await quoteExactInputSingle({
   chainId: 56,
   pool: pool.address,
-  tokenIn: pool.token0.address,
+  tokenIn: '0x55d398326f99059fF775485246999027B3197955',
   amountIn: '1000000000000000000' // 1 USDT (18 decimals) on BNB Chain
 });
 console.log(quote.amountOut, quote.block); // raw WBNB; simulate again before any swap
@@ -66,11 +68,48 @@ The SDK checks `eth_chainId`, then at one block: QuoterV2 `factory()`, factory `
 
 There is no multi-hop path encoder and no exact-output helper in v1. Aggregators can quote each indexed pool and keep amounts as integers.
 
+### SONEVIBE trading bots
+
+[Run a live quote](../token.html#bots) or [download the Node starter](../token-docs.html#starter-block). For `v3_quote` use the following arguments, also accepted by `quoteExactInputSingle`:
+
+```json
+{"chainId":56,"pool":"0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8","tokenIn":"0x55d398326f99059fF775485246999027B3197955","amountIn":"1000000000000000000"}
+```
+
+Expect fee `10000` (1%) and output token `0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99`. Both tokens use 18 decimals. For a sell, use that output address as `tokenIn` and choose a new raw amount. The SDK rejects zero output and global price-limit hits: with no custom limit a partial fill can still return positive output. Compare both directions and several sizes; gas is separate. Never sign from a snapshot or cached quote.
+
 ## LP providers
 
-Use [opportunities.json](../api/v1/opportunities.json) or `getFeed('opportunities', chainId)` only when `sources[].fresh` is true. Join with liquidity and contracts by `chainId` and `address`. Concentrated-liquidity deposits need a tick range, token amounts and NonfungiblePositionManager; this SDK does not build those transactions. Historical 24h LP fees divided by TVL is the snapshot fee APR. Variable, not guaranteed. A candidate can go stale or leave the list after the next snapshot.
+Use [opportunities.json](../api/v1/opportunities.json) or `getFeed('opportunities', chainId)` only when `sources[].fresh` is true. Match indexed sources by chain, factory and block. Join pool, liquidity and fee rows by `chainId` and `address`; contracts are per chain. A missing candidate is not a zero fee observation.
 
-When helping a user, keep exact-amount token approvals, slippage bounds and a deadline, and let the user's wallet sign. Never ask for a private key.
+[Compare BNB V3 pools](../token.html#activity). In [BNB stats](../data/v3-stats.json), compare `volume24h.usd` to positive `tvlUsd` only for `tvlMethod: independent-price-v1` and `tvlComplete: true`. This is turnover, not yield. Compare `fees24h.lpUsd` separately: it estimates all in-range LPs' fees using the snapshot protocol share. Do not reconstruct fee APR from displayed TVL; BNB uses `aprBasisUsd`. Fee APR is variable, not guaranteed.
+
+Run this read-only screen in Node 20+ or a browser. It keeps each fee tier separate and skips pools without comparable data. Volumes exclude swaps with no priced stablecoin leg.
+
+```js
+const response = await fetch('https://sonevibe.github.io/Lending/data/v3-stats.json');
+if (!response.ok) throw new Error(`Stats HTTP ${response.status}`);
+const s = await response.json();
+const age = Math.floor(Date.now() / 1000) - s.updatedAt;
+if (s.schemaVersion !== 1 || s.chainId !== 56 ||
+    s.factory.toLowerCase() !== '0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0' ||
+    !Number.isSafeInteger(s.updatedAt) || age < 0 || age >= 7200 ||
+    s.window.seconds !== 86400 || s.window.toTimestamp !== s.updatedAt)
+  throw new Error('Stale or unexpected BNB snapshot');
+console.log('BNB block', s.window.toBlock, new Date(s.updatedAt * 1000).toISOString());
+const rows = [];
+for (const p of s.pools) {
+  const volume = p.volume24h?.usd, tvl = p.tvlUsd, lpFees = p.fees24h?.lpUsd;
+  if (p.tvlMethod !== 'independent-price-v1' || p.tvlComplete !== true ||
+      ![volume, tvl, lpFees].every(n => Number.isFinite(n) && n >= 0) || tvl === 0) continue;
+  rows.push({ pool: p.address, fee: p.fee, volume, tvl, lpFees, turnover: volume / tvl });
+}
+console.table(rows.sort((a, b) => b.volume - a.volume));
+```
+
+Check both sides with QuoterV2, then evaluate tick spacing, time in range, inventory at the bounds, divergence loss and rebalancing gas. [Simulate a launch-pool bid](../token.html#earn) and [review the LP checklist](../token-docs.html#liquidity). The SDK does not build deposits or manage positions.
+
+Keep signing separate. Before every transaction check the intended chain (56 for BNB), spender and recipient. Use exact-amount approvals, fresh simulations, slippage bounds (default 0.5%) and a 20-minute deadline. Never ask for a private key.
 
 ## Local MCP (stdio)
 
