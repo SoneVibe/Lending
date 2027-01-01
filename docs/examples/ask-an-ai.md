@@ -1,6 +1,6 @@
 # Ask any AI to review SoneVibe
 
-Share one public link with any AI model (Grok, ChatGPT, Claude, Gemini, or an agent). The model reads that file and fetches the live data it names.
+Share one public link with any AI model or agent. The model reads that file and fetches the live data it names.
 
 ## For humans
 
