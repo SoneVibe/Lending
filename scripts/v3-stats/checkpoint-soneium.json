@@ -1,28 +1,28 @@
 {
-  "checksum": "79cf40f7a1944567559cff8961a0398c51ec6c62e26fec6591be849d0dbccc5c",
+  "checksum": "9b4395622c3949b5c1a290d3cd51e4c49fc9bacce4fd46da54b497da341de70e",
   "body": {
     "version": 4,
     "chainId": 1868,
     "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
     "deployBlock": 31935876,
-    "cursor": 32825227,
+    "cursor": 32826617,
     "anchor": {
-      "number": 32825163,
-      "hash": "0x3b3225166ba62a232773001948b751658d69e9e76c8eb96a19893b43cdb6bce6"
+      "number": 32826553,
+      "hash": "0xae782beb30b46343ab3a0be5137f2c7dc7f2e38beccb8ad9f633779e2a7a037e"
     },
     "counts": {
       "pools": 3,
-      "swaps": 32
+      "swaps": 31
     },
     "aggregates": {
-      "aggregatedThroughBlock": 32517826,
+      "aggregatedThroughBlock": 32519216,
       "volume1e18": "3696000000000000",
       "fees1e18": "184800000000",
-      "swaps": 2,
-      "unpricedSwaps": 1,
+      "swaps": 3,
+      "unpricedSwaps": 2,
       "unpricedFeesByToken": {
         "0x2CAE934a1e84F693fbb78CA5ED3B0A6893259441": {
-          "amount": "50000000000000",
+          "amount": "100000000000000",
           "decimals": 18
         }
       }
@@ -76,16 +76,6 @@
       }
     ],
     "swaps": [
-      {
-        "block": 32517862,
-        "pool": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
-        "tx": "0x3620c3f6bc4994c6f73200702d76735128a42c09463ee0612ad61b3fe20c1532",
-        "logIndex": 2,
-        "amount0": "1000000000000000000",
-        "amount1": "-2370387308589",
-        "stable0": "0",
-        "stable1": "0"
-      },
       {
         "block": 32530091,
         "pool": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
