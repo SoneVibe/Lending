@@ -26,7 +26,8 @@ function observe({ block, venues }, name, index) {
   let best = null;
   const details = venue.tiers.map(tier => {
     const quote = tier.quotes?.[index];
-    const failure = tier.error || quote?.error || (tier.quotes && !quote?.amountOut ? 'Missing quote' : undefined);
+    const expected = tier.quotes || tier.status === 'active' || tier.status === 'no active liquidity';
+    const failure = tier.error || quote?.error || (expected && !quote?.amountOut ? 'Missing quote' : undefined);
     const amountOut = failure ? undefined : quote?.amountOut;
     const detail = { fee: tier.fee, pool: tier.pool, amountOut, failure, status: failure || tier.status,
       liquidity: tier.liquidity, shallow: shallow(tier, quote) };
@@ -34,6 +35,19 @@ function observe({ block, venues }, name, index) {
     return detail;
   });
   return { block, best, details };
+}
+
+function commonStatus(statuses) {
+  return statuses.length && statuses.every(s => s === statuses[0]) ? statuses[0] : 'Incomplete comparison';
+}
+
+function blockStatus({ error, details }) {
+  const reasons = error ? [error] : details.filter(d => d.failure).map(d => d.failure);
+  return commonStatus(reasons.map(reason => {
+    if (reason === 'Partial fill') return 'Insufficient liquidity';
+    if (['Quote failed', 'Pool check failed', 'Venue check failed'].includes(reason)) return 'Quote unavailable';
+    return 'Incomplete comparison';
+  }));
 }
 
 export function summarize(blocks, index) {
@@ -52,18 +66,22 @@ export function summarize(blocks, index) {
       return x < y ? -1 : x > y ? 1 : 0;
     });
     const best = full.length === 3 ? { ...full[1].best, block: full[1].block } : null;
-    return { name, observations, best };
+    // A failed tier cannot explain a missing median if another tier filled that block.
+    const status = best ? null : commonStatus(observations.filter(o => !o.best).map(blockStatus));
+    return { name, observations, best, status };
   });
   const own = results[0].best;
   for (const peer of results.slice(1)) {
     if (own && peer.best) peer.delta = String(BigInt(peer.best.amountOut) - BigInt(own.amountOut));
   }
   const eligible = results.filter(r => r.best);
-  let verdict = 'Incomplete · not ranked';
+  let verdict;
   if (eligible.length === results.length) {
     const highest = eligible.reduce((max, r) => BigInt(r.best.amountOut) > max ? BigInt(r.best.amountOut) : max, 0n);
     const leaders = eligible.filter(r => BigInt(r.best.amountOut) === highest).map(r => r.name);
     verdict = leaders.length > 1 ? `Tie: ${leaders.join(' / ')}` : `Highest: ${leaders[0]}`;
+  } else {
+    verdict = `${commonStatus(results.filter(r => !r.best).map(r => r.status))} · not ranked`;
   }
   return { results, verdict, excluded, venueCount: eligible.length };
 }

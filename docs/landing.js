@@ -216,12 +216,12 @@ async function compare() {
     $("comparisonStatus").textContent = `BNB blocks ${blocks[0].block}–${blocks[2].block} · ${new Date(blocks[2].timestamp * 1000).toUTCString()} · Median gross output`;
     $("comparison").innerHTML = rows.map(({tokenIn, tokenOut, amountIn, results, verdict, excluded, venueCount}) => {
       const output = symbol(tokenOut);
-      const lines = results.map(({name, best, observations, delta}) => {
+      const lines = results.map(({name, best, status, observations, delta}) => {
         const failures = new Set(observations.flatMap(o => o.error ? [esc(o.error)] :
-          o.details.filter(d => d.failure).map(d => `${tier(d.fee)}: ${failureLabel(d.failure)}`)));
+          o.details.filter(d => d.failure).map(d => `${tier(d.fee)}: ${esc(d.failure)}`)));
         const diff = delta == null ? "" : delta === "0" ? " · Tied with SoneVibe" :
           ` · ${BigInt(delta) > 0n ? "+" : ""}${amount(delta)} vs SoneVibe`;
-        const value = best ? `${amount(best.amountOut)}<small>${tier(best.fee)} pool${best.shallow ? " · Shallow" : ""}${diff}</small>` : "No three-block median";
+        const value = best ? `${amount(best.amountOut)}<small>${tier(best.fee)} pool${best.shallow ? " · Shallow" : ""}${diff}</small>` : esc(status);
         return [name, value + (failures.size ? `<small class="warn">${[...failures].join(" · ")}</small>` : "")];
       });
       const detail = blocks.map(({block}, i) => `<p>Block ${block}</p>` + results.map(v => {
