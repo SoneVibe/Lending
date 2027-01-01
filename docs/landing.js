@@ -1,8 +1,8 @@
-import { CHAINS } from "./js/v3/chains.js";
+import { briefingText, copyText, json, listedNetworks, protocolContext, publishedNetworks } from "./js/v3/briefing.js";
 import { poolTvl, TVL_METHOD } from "./js/v3/valuation.js";
 import {
   active, briefing, eligible, fresh, keyOf, link, listedPools, metric, pairOf, scenarios, spot,
-  stablePair, totals, trend, validManifest, validSnapshot
+  stablePair, totals, trend
 } from "./js/v3/markets.js";
 import { activitySummary } from "./js/v3/activity.js";
 import { quote, radar } from "./js/v3/pulse-quotes.js";
@@ -21,7 +21,7 @@ const facts = rows => `<dl class="facts">${rows.map(([label, value]) =>
 const poolLink = (p, tab) => link(p.chain, tab, p.token0, p.token1, {fee: p.fee});
 const analytics = key => `analytics.html#${key === "bnb" ? "v3" : "v3-" + key}`;
 const mainRoles = {UniswapV3Factory:"Factory", SwapRouter:"Router", QuoterV2:"QuoterV2", NonfungiblePositionManager:"Position manager", WETH9:"Wrapped native"};
-const networks = new Map(Object.entries(CHAINS).filter(([, chain]) => chain.listed !== false).map(([key, chain]) => [key, {key, chain, pools: []}]));
+const networks = new Map(listedNetworks.map(n => [n.key, {...n, pools: []}]));
 const current = () => networks.get($("network").value);
 let markets = [], opportunities = [], pairs = [];
 let sort = "trending", mode = "trade";
@@ -101,27 +101,10 @@ function setup() {
     .map(name => `<a href="api/v1/${name}.json">api/v1/${name}.json <span>↗</span></a>`).join("");
 }
 
-async function json(path) {
-  try {
-    const res = await fetch(path, {cache:"no-cache", signal:AbortSignal.timeout(12000)});
-    return res.ok ? await res.json() : null;
-  } catch { return null; }
-}
-
-async function load({key, chain}, tokenList, sources) {
-  // A deployment can precede the first successful index. The catalog only hints
-  // at file availability; the deployment and actual snapshot are still validated.
-  // A listed chain that is absent from a loaded catalog has no snapshot yet.
-  const catalogReady = Array.isArray(sources) && sources.length > 0;
-  const source = catalogReady ? sources.find(s => s.chainId === chain.chainId) : null;
-  const pending = catalogReady && (!source || source.status === "missing");
-  const [deployment, snapshot] = await Promise.all([json(chain.manifest), pending ? null : json(chain.stats)]);
-  const result = {key, chain, pools: []};
-  if (!validManifest(chain, deployment)) return result;
-  result.deployment = deployment;
-  if (!validSnapshot(chain, deployment, snapshot)) return result;
+async function load(result, tokenList) {
+  const {key, chain, deployment, published: snapshot} = result;
+  if (!snapshot) return result;
   result.snapshot = snapshot;
-  result.published = snapshot;
   const listed = deployment.tokens || (await tokenList)?.tokens || [];
   result.pools = listedPools(chain, snapshot, listed).map(p => ({
     ...p, key, chain, id:keyOf(chain,p), pairId:pairOf(chain,p), snapshotTime:snapshot.updatedAt,
@@ -181,26 +164,15 @@ function renderBrief() {
 async function copyBrief() {
   $("manualCopy").hidden = true;
   $("copyStatus").textContent = "Loading context…";
-  let text;
+  let context;
   try {
-    const response = await fetch("context.md", {signal:AbortSignal.timeout(12000)});
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const context = await response.text();
-    if (!context.startsWith("# SoneVibe DEX V3")) throw new Error("Unexpected context file");
-    renderBrief();
-    text = `${context.trim()}\n\n## Published V3 metrics (USD)\n\n${$("metrics").textContent}`;
-    await navigator.clipboard.writeText(text);
-    $("copyStatus").textContent = "Briefing copied.";
+    context = await protocolContext();
   } catch (error) {
-    if (!text) {
-      $("copyStatus").textContent = `Context unavailable: ${error.message}`;
-      return;
-    }
-    $("copyStatus").textContent = "Clipboard unavailable. Copy the selected text below.";
-    $("manualCopy").value = text;
-    $("manualCopy").hidden = false;
-    $("manualCopy").select();
+    $("copyStatus").textContent = `Context unavailable: ${error.message}`;
+    return;
   }
+  renderBrief();
+  await copyText(briefingText(context, networks.values()), $("copyStatus"), $("manualCopy"), "Briefing copied.");
 }
 
 async function compare() {
@@ -537,9 +509,8 @@ function render() {
 }
 async function refresh() {
   const tokens = json("token-list.json");
-  const catalog = await json("api/v1/networks.json");
-  const sources = Array.isArray(catalog?.sources) ? catalog.sources : [];
-  const results = await Promise.all([...networks.values()].map(n => load(n,tokens,sources)));
+  const published = await publishedNetworks();
+  const results = await Promise.all(published.map(n => load(n, tokens)));
   for (const n of results) {
     n.tokens = networks.get(n.key).tokens;
     networks.set(n.key,n);
