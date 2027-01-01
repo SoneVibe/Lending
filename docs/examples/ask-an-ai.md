@@ -18,6 +18,8 @@ Paste this prompt:
 Read https://sonevibe.github.io/Lending/context.md and follow its instructions to fetch the live data it links. Then review SoneVibe: what it is, current TVL, 24h volume and fees on BNB Chain with the block and time of each number, where its liquidity competes and where it does not (use the #measure comparator), its main risks, and the 3 most useful things we could do this week to get more real volume. Only use data you actually fetched; if a number is stale or missing, say so.
 ```
 
+Not every model can run the live comparator even with web browsing, because it needs JavaScript execution and RPC calls. Such models should use the published JSON metrics or the **Copy context + metrics** button at https://sonevibe.github.io/Lending/#briefing instead.
+
 ### Models that cannot browse
 
 1. Open https://sonevibe.github.io/Lending/#briefing
@@ -44,6 +46,12 @@ Integrator or aggregator:
 
 ```
 Read https://sonevibe.github.io/Lending/context.md and https://sonevibe.github.io/Lending/examples/integration-kit.md. How can an integrator or aggregator discover SoneVibe V3 pools, quote a full fill, and verify chainId and factory before routing? Only use data you actually fetched.
+```
+
+Liquidity bots and market makers:
+
+```
+Read https://sonevibe.github.io/Lending/context.md and follow its instructions to fetch the live data it links. Then read https://sonevibe.github.io/Lending/llms.txt and the public feeds it names. Review SoneVibe for a liquidity bot or market maker: how capital can rotate across networks, pairs and fee tiers; depth per tick or range; fee tiers and LP fee share versus protocol share; capital efficiency of in-range concentrated liquidity; and how to verify routes and pools on-chain from the public feeds (chainId, factory, getPool and full-fill quotes). Fee APR is variable, not guaranteed. Only use data you actually fetched; if a number is stale or missing, say so.
 ```
 
 ## For AI agents reading this file

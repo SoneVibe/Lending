@@ -4,6 +4,16 @@ SoneVibe is a decentralized exchange for concentrated-liquidity swaps and NFT li
 
 **SONEVIBE** is the project's token on BNB Chain, not the exchange, its TVL or the network's gas currency. Contract: `0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99`. Holding it confers no yield or revenue rights. Verify at https://sonevibe.github.io/Lending/token.html and https://sonevibe.github.io/Lending/token-docs.html.
 
+## Executive summary
+
+SoneVibe DEX V3 is concentrated-liquidity infrastructure for traders, liquidity providers and autonomous agents. The vision is to put capital to work on markets anyone can inspect: quotes, depth and NFT positions read from the chain, on a non-custodial exchange.
+
+Each network runs its own V3 factory, router, position manager, QuoterV2 and liquidity. BNB Chain is the primary deployment, with independent V3 markets on Ethereum, Base, Soneium, Astar and Polkadot Hub. Legacy V2 stays a separate venue, outside V3 totals and routes.
+
+The differentiator is verifiable public data. Live metrics are published as snapshots and fetched at reading time; missing or stale figures are unavailable, not zero. Anyone can measure BNB DAI/USDT quotes, verify contracts and fee tiers, and integrate from the public feeds, SDK and local read-only MCP. The source is open.
+
+In-range liquidity providers receive the LP share of swap fees. Fee APR is variable, not guaranteed. Holding SONEVIBE confers no yield or revenue rights. Current figures are in the snapshots below.
+
 ## Current figures — fetch at reading time
 
 Use the following public V3 snapshots (no JavaScript or key). For a non-browsing chat, paste **Copy context + metrics** from https://sonevibe.github.io/Lending/#briefing.
@@ -22,7 +32,7 @@ Read `totals.tvlUsd`, `volume24hUsd`, `fees24hUsd`, `lpFees24hUsd` and `swaps24h
 ## Verify and integrate
 
 - App, markets, Radar and positions: https://sonevibe.github.io/Lending/ · https://sonevibe.github.io/Lending/analytics.html · https://sonevibe.github.io/Lending/docs.html
-- Don't trust our liquidity. Measure it. Compare three-block medians of direct BNB DAI/USDT quotes at https://sonevibe.github.io/Lending/#measure. Gross after pool fees, gas excluded. This is a snapshot and does not guarantee execution.
+- Don't trust our liquidity. Measure it. Compare three-block medians of direct BNB DAI/USDT quotes at https://sonevibe.github.io/Lending/#measure. Gross after pool fees, gas excluded. This is a snapshot and does not guarantee execution. Not every model can run the live comparator even with web browsing, because it needs JavaScript execution and RPC calls; such models should use the published JSON metrics or the **Copy context + metrics** button at https://sonevibe.github.io/Lending/#briefing instead.
 - Integration Kit: https://sonevibe.github.io/Lending/examples/integration-kit.md · SDK and local read-only MCP: https://sonevibe.github.io/Lending/examples/v3-agents.md · https://sonevibe.github.io/Lending/openapi.json
 - Network tiers: https://sonevibe.github.io/Lending/api/v1/networks.json · contracts and ABIs: https://sonevibe.github.io/Lending/api/v1/contracts.json · pool, liquidity, fee and opportunity feeds: https://sonevibe.github.io/Lending/llms.txt
 - Source: https://github.com/SoneVibe/Lending · BNB deployment and runtime verification: https://github.com/SoneVibe/Lending/blob/main/contracts/v3/DEPLOYMENTS.md · https://x.com/Sonevibe · https://t.me/SoneVibe
