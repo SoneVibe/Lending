@@ -44,7 +44,9 @@ function fixture(overrides = {}) {
         case selector('factory()'): return one('address', state.wrongBinding === to ? pool : factory);
         case selector('owner()'): return one('address', manifest.factoryOwner);
         case selector('WETH9()'): return one('address', WETH9);
-        case selector('getPool(address,address,uint24)'): return one('address', state.pool);
+        case selector('getPool(address,address,uint24)'):
+          if (state.history && Number('0x' + data.slice(-64)) !== state.fee) return one('address', ethers.ZeroAddress);
+          return one('address', state.pool);
         case selector('feeAmountTickSpacing(uint24)'): return one('int24', state.spacing);
         case selector('token0()'): return one('address', state.token0 ?? DAI);
         case selector('token1()'): return one('address', state.token1 ?? USDT);
@@ -171,7 +173,8 @@ test('rank exact medians of block winners, preserving ties and counting excluded
   ] };
   const blocks = [100, 101, 102].map(block => ({ block, venues: structuredClone([own, peer, third]) }));
   const first = summarize(blocks, 0);
-  assert.equal(first.verdict, 'Incomplete · not ranked');
+  assert.equal(first.verdict, 'Quote unavailable · not ranked');
+  assert.equal(first.results[2].status, 'Quote unavailable');
   assert.equal(first.venueCount, 2);
   assert.equal(first.excluded, 1);
   assert.equal(first.results[2].observations[0].details[0].failure, 'Quote failed');
@@ -185,16 +188,46 @@ test('rank exact medians of block winners, preserving ties and counting excluded
   assert.equal(ranked.results[0].best.amountOut, '1000000000000000002');
   assert.equal(ranked.excluded, 1);
   blocks[1].venues[2].tiers.pop();
-  assert.equal(summarize(blocks, 0).verdict, 'Incomplete · not ranked');
+  assert.equal(summarize(blocks, 0).verdict, 'Quote unavailable · not ranked');
   assert.throws(() => summarize([blocks[0], blocks[0], blocks[2]], 0), /distinct/);
   assert.throws(() => summarize(blocks.slice(1), 0), /three/);
   const second = summarize(blocks, 1);
   assert.equal(second.verdict, 'Tie: Uniswap / PancakeSwap');
   assert.equal(second.excluded, 2);
   assert.equal(second.results[0].best.fee, 50);
+  assert.equal(second.results[0].status, null);
   assert.equal(second.results[1].delta, '1');
   blocks[1].venues.shift();
-  assert.equal(summarize(blocks, 1).verdict, 'Incomplete · not ranked');
+  assert.equal(summarize(blocks, 1).verdict, 'Incomplete comparison · not ranked');
+});
+
+test('only uncovered blocks explain a missing median; mixed and missing samples stay ambiguous', () => {
+  const blocks = [100, 101, 102].map(block => ({ block, venues: ['SoneVibe', 'Uniswap', 'PancakeSwap'].map(name =>
+    ({ name, tiers: [{ fee: 500, quotes: [{ amountOut: '42' }] }] })) }));
+  const own = blocks.map(b => b.venues[0].tiers);
+  own[0].push({ fee: 10, error: 'Pool check failed' });
+  own[1][0].quotes = [{ error: 'Partial fill' }];
+  own[1].push({ fee: 50, status: 'no pool' });
+  const partial = summarize(blocks, 0);
+  assert.equal(partial.results[0].status, 'Insufficient liquidity');
+  assert.equal(partial.verdict, 'Insufficient liquidity · not ranked');
+  assert.equal(partial.excluded, 2);
+
+  own[1][1] = { fee: 50, quotes: [{ error: 'Quote failed' }] };
+  const mixed = summarize(blocks, 0);
+  assert.equal(mixed.results[0].status, 'Incomplete comparison');
+  assert.deepEqual(mixed.results[0].observations[1].details.map(d => d.failure), ['Partial fill', 'Quote failed']);
+  assert.equal(mixed.excluded, 3);
+  own[1][1] = { fee: 50, status: 'active' };
+  assert.equal(summarize(blocks, 0).verdict, 'Incomplete comparison · not ranked');
+  own[1].pop();
+  own[2][0].quotes = [];
+  assert.equal(summarize(blocks, 0).verdict, 'Incomplete comparison · not ranked');
+  own[2][0].quotes = [{ amountOut: '42' }];
+  blocks[2].venues[1].error = 'Venue check failed';
+  const different = summarize(blocks, 0);
+  assert.deepEqual(different.results.map(r => r.status), ['Insufficient liquidity', 'Quote unavailable', null]);
+  assert.equal(different.verdict, 'Incomplete comparison · not ranked');
 });
 
 test('shallow depends on input size and direction relative to the active virtual reserve', () => {
@@ -230,8 +263,11 @@ test('a partial fill or revert affects only that size and direction; mismatched 
       [1n, 10n, 100n, 250n, 500n, 1000n].map(n => String(n * 10n ** 18n)));
   }
   assert.ok(rows.every(row => row.results.slice(1).every(r => r.observations.every(o => o.error) && !r.best)));
-  assert.ok(rows.every(row => row.verdict === 'Incomplete · not ranked'));
+  assert.equal(rows[0].verdict, 'Quote unavailable · not ranked');
   assert.equal(rows[0].results[0].best.amountOut, String(10n ** 18n));
+  const thousand = rows.filter(r => r.amountIn === String(1000n * 10n ** 18n));
+  assert.deepEqual(thousand.map(r => r.results[0].status), ['Insufficient liquidity', 'Quote unavailable']);
+  assert.deepEqual(thousand.map(r => r.verdict), ['Incomplete comparison · not ranked', 'Quote unavailable · not ranked']);
   const detail = row => row.results[0].observations[0].details.find(d => d.fee === 10);
   assert.equal(detail(rows[1]).failure, 'Partial fill');
   assert.equal(detail(rows[1]).shallow, true);
