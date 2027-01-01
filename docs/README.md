@@ -3,6 +3,7 @@
 This directory is the static GitHub Pages site. Serve it with `python3 -m http.server 8765` and open `http://127.0.0.1:8765/`. No frontend build or wallet is required to read market data.
 
 BNB Chain, Ethereum, Base, Soneium, Astar and Polkadot Hub have separate deployments. Start with [protocol context](context.md), the [Integration Kit](examples/integration-kit.md) and the [SDK and local MCP guide](examples/v3-agents.md). The unversioned pool feed describes Legacy V2, not V3.
+To ask a model to review the protocol, see [Ask any AI to review SoneVibe](examples/ask-an-ai.md).
 
 ---
 
