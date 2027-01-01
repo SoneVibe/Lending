@@ -1,7 +1,7 @@
 import { CHAINS } from "./js/v3/chains.js";
 import { poolTvl, TVL_METHOD } from "./js/v3/valuation.js";
 import {
-  active, eligible, fresh, keyOf, link, listedPools, metric, pairOf, scenarios, spot,
+  active, briefing, eligible, fresh, keyOf, link, listedPools, metric, pairOf, scenarios, spot,
   stablePair, totals, trend, validManifest, validSnapshot
 } from "./js/v3/markets.js";
 import { activitySummary } from "./js/v3/activity.js";
@@ -77,6 +77,11 @@ function setup() {
   };
   $("fromToken").onchange = $("toToken").onchange = schedule;
   $("scan").onclick = scan;
+  $("compare").onclick = compare;
+  $("briefLink").onclick = () => { $("briefing").open = true; };
+  if (location.hash === "#briefing") $("briefing").open = true;
+  $("briefing").ontoggle = renderBrief;
+  $("copyBrief").onclick = copyBrief;
   $("target").oninput = gap;
   $("radarPair").onchange = resetDepth;
   $("depthLink").onclick = () => {
@@ -116,6 +121,7 @@ async function load({key, chain}, tokenList, sources) {
   result.deployment = deployment;
   if (!validSnapshot(chain, deployment, snapshot)) return result;
   result.snapshot = snapshot;
+  result.published = snapshot;
   const listed = deployment.tokens || (await tokenList)?.tokens || [];
   result.pools = listedPools(chain, snapshot, listed).map(p => ({
     ...p, key, chain, id:keyOf(chain,p), pairId:pairOf(chain,p), snapshotTime:snapshot.updatedAt,
@@ -168,7 +174,81 @@ function chart(rows, name) {
   }).join("")}</div><small>${label}</small>`;
 }
 
+function renderBrief() {
+  $("metrics").textContent = briefing(networks.values());
+}
+
+async function copyBrief() {
+  $("manualCopy").hidden = true;
+  $("copyStatus").textContent = "Loading context…";
+  let text;
+  try {
+    const response = await fetch("context.md", {signal:AbortSignal.timeout(12000)});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const context = await response.text();
+    if (!context.startsWith("# SoneVibe DEX V3")) throw new Error("Unexpected context file");
+    renderBrief();
+    text = `${context.trim()}\n\n## Published V3 metrics (USD)\n\n${$("metrics").textContent}`;
+    await navigator.clipboard.writeText(text);
+    $("copyStatus").textContent = "Briefing copied.";
+  } catch (error) {
+    if (!text) {
+      $("copyStatus").textContent = `Context unavailable: ${error.message}`;
+      return;
+    }
+    $("copyStatus").textContent = "Clipboard unavailable. Copy the selected text below.";
+    $("manualCopy").value = text;
+    $("manualCopy").hidden = false;
+    $("manualCopy").select();
+  }
+}
+
+async function compare() {
+  $("compare").disabled = true;
+  $("comparison").replaceChildren();
+  $("comparisonStatus").textContent = "Checking factories and quoting three consecutive blocks…";
+  try {
+    const { measure, DAI } = await import("./api/v1/measure.js");
+    const { blocks, rows } = await measure(window.ethers);
+    const amount = raw => esc(window.ethers.formatUnits(raw, 18));
+    const symbol = address => address === DAI ? "DAI" : "USDT";
+    const failureLabel = reason => reason === "Partial fill" ? "Insufficient liquidity (partial fill)" : esc(reason);
+    $("comparisonStatus").textContent = `BNB blocks ${blocks[0].block}–${blocks[2].block} · ${new Date(blocks[2].timestamp * 1000).toUTCString()} · Median gross output`;
+    $("comparison").innerHTML = rows.map(({tokenIn, tokenOut, amountIn, results, verdict, excluded, venueCount}) => {
+      const output = symbol(tokenOut);
+      const lines = results.map(({name, best, observations, delta}) => {
+        const failures = new Set(observations.flatMap(o => o.error ? [esc(o.error)] :
+          o.details.filter(d => d.failure).map(d => `${tier(d.fee)}: ${failureLabel(d.failure)}`)));
+        const diff = delta == null ? "" : delta === "0" ? " · Tied with SoneVibe" :
+          ` · ${BigInt(delta) > 0n ? "+" : ""}${amount(delta)} vs SoneVibe`;
+        const value = best ? `${amount(best.amountOut)}<small>${tier(best.fee)} pool${best.shallow ? " · Shallow" : ""}${diff}</small>` : "No three-block median";
+        return [name, value + (failures.size ? `<small class="warn">${[...failures].join(" · ")}</small>` : "")];
+      });
+      const detail = blocks.map(({block}, i) => `<p>Block ${block}</p>` + results.map(v => {
+        const observation = v.observations[i];
+        if (observation.error) return `<div>${esc(v.name)} · ${esc(observation.error)}</div>`;
+        return observation.details.map(d => {
+          const label = `${esc(v.name)} ${tier(d.fee)}`;
+          const link = d.pool ? `<a href="https://bscscan.com/address/${esc(d.pool)}">${label} ↗</a>` : label;
+          const depth = d.liquidity == null ? "" : `<small>Active liquidity (raw): ${esc(d.liquidity)}</small>`;
+          return `<div>${link} · ${d.amountOut ? amount(d.amountOut) : failureLabel(d.status)}${d.shallow ? " · Shallow" : ""}${depth}</div>`;
+        }).join("");
+      }).join("")).join("");
+      return `<article class="panel inset"><div class="row between"><h3>${amount(amountIn)} ${symbol(tokenIn)} → ${output}</h3>
+        <span class="badge">${esc(verdict)}</span></div>
+        <small>${venueCount} of ${results.length} venues with medians · ${excluded} ${excluded === 1 ? "tier" : "tiers"} excluded (partial or failed)</small>${facts(lines)}
+        <details><summary>All tiers · ${output} received</summary>${detail}</details></article>`;
+    }).join("");
+  } catch (error) {
+    $("comparisonStatus").textContent = `Comparison unavailable. ${error.shortMessage || error.message}`;
+  } finally {
+    $("compare").disabled = false;
+  }
+}
+
 function renderActivity() {
+  renderBrief();
+  $("copyBrief").disabled = false;
   const data = totals(networks.values());
   $("coverage").textContent = `${data.count} of ${networks.size} networks in totals · Sources ↓`;
   const fields = [

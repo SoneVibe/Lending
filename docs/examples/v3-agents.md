@@ -1,5 +1,7 @@
 # SoneVibe DEX V3 — read-only integrations
 
+For **new pools not yet indexed**, custom fee tiers, pre-signing checks and unsigned router calldata, see the [Integration Kit](https://sonevibe.github.io/Lending/examples/integration-kit.md). Share [protocol context](https://sonevibe.github.io/Lending/context.md) or [copy the latest snapshot briefing](https://sonevibe.github.io/Lending/#briefing).
+
 No account, API key, wallet, signing or install required. From the browser console
 on the site, or in a module script:
 
