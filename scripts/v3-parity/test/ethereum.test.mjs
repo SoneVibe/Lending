@@ -175,8 +175,7 @@ test("live ethereum deployment is complete; pre-deploy still fails closed", () =
   const stats = JSON.parse(read(CHAINS.ethereum.stats));
   assert.equal(stats.chainId, 1);
   assert.equal(stats.factory.toLowerCase(), CONTRACTS.UniswapV3Factory.toLowerCase());
-  const landing = fs.readFileSync(path.join(docs, "landing.js"), "utf8");
-  assert.match(landing, /catalogReady && \(!source \|\| source\.status === "missing"\)/);
+  assert.match(read("js/v3/briefing.js"), /catalogReady && \(!source \|\| source\.status === "missing"\)/);
   assert.match(app, /if \(!row \|\| row\.status === "missing"\) throw new Error\("First index pending\."\);/);
 });
 

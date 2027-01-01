@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#070912">
+  <title>Ask any AI about SoneVibe | SoneVibe DEX V3</title>
+  <meta name="description" content="Copy a prompt and review SoneVibe DEX V3 with your AI using public protocol context and current network snapshots.">
+  <link rel="canonical" href="https://sonevibe.github.io/Lending/ask-an-ai.html">
+  <link rel="alternate" type="text/markdown" href="examples/ask-an-ai.md">
+  <link rel="icon" href="icons/vibe.svg">
+  <link rel="stylesheet" href="css/landing.css">
+  <link rel="stylesheet" href="css/ask-an-ai.css">
+  <script type="module" src="js/ask-an-ai.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row between">
+      <a class="brand row" href="index.html"><img src="icons/vibe.svg" width="36" height="36" alt="">SoneVibe</a>
+      <a class="btn" href="index.html">← Home</a>
+    </div>
+  </header>
+  <main>
+    <div class="hero">
+      <div class="wrap">
+        <div class="eyebrow">SoneVibe DEX V3 <span>/</span> AI toolkit</div>
+        <h1>Ask any AI about <em>SoneVibe</em></h1>
+        <p>Don't take our word for it. Ask your AI.</p>
+      </div>
+    </div>
+    <div class="wrap toolkit">
+      <section aria-labelledby="choose">
+        <h2 id="choose">Choose a prompt</h2>
+        <p>If your AI can browse, copy a prompt and <a href="#assistants">open your AI</a> to paste it. Otherwise, <a href="#context">copy the context first</a>.</p>
+        <div id="prompts">
+          <p id="loading" role="status">Open the <a href="examples/ask-an-ai.md">original prompts</a> if the cards don't load.</p>
+        </div>
+        <template id="card">
+          <article class="panel">
+            <details>
+              <summary></summary>
+              <p></p>
+            </details>
+            <button class="btn primary">Copy prompt</button>
+            <small role="status"></small>
+            <textarea rows="6" readonly hidden></textarea>
+          </article>
+        </template>
+      </section>
+      <aside>
+        <section class="panel inset" id="assistants">
+          <h2>Open your AI</h2>
+          <p>Each link opens a new tab. Nothing is sent automatically. You decide what to paste.</p>
+          <div class="providers">
+            <a class="btn" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT ↗</a>
+            <a class="btn" href="https://grok.com/" target="_blank" rel="noopener noreferrer">Grok ↗</a>
+            <a class="btn" href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Claude ↗</a>
+            <a class="btn" href="https://gemini.google.com/" target="_blank" rel="noopener noreferrer">Gemini ↗</a>
+          </div>
+        </section>
+        <section class="panel inset" id="context">
+          <h2>No web access?</h2>
+          <p>Paste the briefing into chat, then add your prompt. Snapshots expire after two hours. Missing or stale metrics are marked unavailable.</p>
+          <button class="btn full" id="copyBrief" disabled>Copy context + live metrics</button>
+          <small role="status" id="copyStatus"></small>
+          <textarea id="manualCopy" aria-label="Briefing for manual copy" rows="8" readonly hidden></textarea>
+          <p>Even with browsing, the <a href="index.html#measure">liquidity comparator</a> needs JavaScript and RPC access. If it can't run, use the published JSON or the <a href="index.html#briefing">Home briefing</a> instead.</p>
+        </section>
+        <div class="row between sources">
+          <a href="context.md">Protocol context ↗</a>
+          <a href="examples/ask-an-ai.md">Original prompts ↗</a>
+        </div>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
