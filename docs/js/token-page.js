@@ -11,8 +11,10 @@ import {
   copyValueForKey,
 } from "./token-config.js";
 import { poolTvl, TVL_METHOD } from "./v3/valuation.js";
+import { metric } from "./v3/markets.js";
 import { formatPrice, priceFloat, getSqrtRatioAtTick, MIN_SQRT_RATIO, MAX_SQRT_RATIO } from "./v3/math.js";
 import { quoteBuyThenSell, swapExactIn, usdtPerSone } from "./token-curve.js";
+import { quoteExactInputSingle } from "../api/v1/sdk.js";
 
 const ERC20_ABI = [
   "function name() view returns (string)",
@@ -34,6 +36,7 @@ const POOL_ABI = [
 ];
 
 const QUOTER_ABI = [
+  "function factory() view returns (address)",
   "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
   "function quoteExactOutputSingle((address tokenIn, address tokenOut, uint256 amount, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountIn, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
 ];
@@ -50,7 +53,6 @@ const BSC_RPC_URLS = [
 ];
 
 const STATS_URL = "data/v3-stats.json";
-const FACTORY = "0xe8f28c9702526a309ef7b74c3b9d7579861b5fe0";
 const READ_MS = 45000;
 const RPC_TIMEOUT_MS = 8000;
 const STATS_TIMEOUT_MS = 8000;
@@ -62,7 +64,6 @@ const QUOTE_ROWS = [
   { side: "Sell", tokenIn: "token", amount: "1000", unitIn: "SONEVIBE", unitOut: "USDT" },
   { side: "Sell", tokenIn: "token", amount: "10000", unitIn: "SONEVIBE", unitOut: "USDT" },
 ];
-let quoteSide = "buy";
 
 const $ = (id) => document.getElementById(id);
 
@@ -82,7 +83,7 @@ let curveTimer = 0;
 let curveQuoteId = 0;
 let lastCurve = null;
 let curveSide = "buy";
-let curveView = "full";
+let curveView = "quote";
 let launchPosition = null;
 
 function formatAmount(value, digits) {
@@ -108,9 +109,10 @@ function amountToSlider(amount) {
 }
 
 function parseTypedAmount(value) {
-  const typed = String(value || "").replaceAll(",", "").trim();
-  if (!typed) return NaN;
-  return Number(typed);
+  const typed = String(value ?? "").trim();
+  // A comma followed by three digits could be a grouping separator.
+  if (!/^\d+(?:[.,]\d{1,6})?$/.test(typed) || /,\d{3}$/.test(typed)) return NaN;
+  return Number(typed.replace(",", "."));
 }
 
 function curveBuyCap() {
@@ -124,8 +126,10 @@ let cachedOwnerFailed = false;
 let verifiedOnce = false;
 let buysBlocked = false;
 let verifiedBuys = false;
-let actionLinksEnabled = false;
 let marketUnavailable = false;
+let snapshotExpiry = 0;
+let fallbackExpiry = 0;
+let quoteExpiry = 0;
 let marketEpoch = 0;
 let lastAppliedBlock = 0;
 let detailPending = 0;
@@ -236,9 +240,12 @@ function formatOwnAmount(amount) {
 }
 
 function statsFresh(snapshot, now) {
-  if (!snapshot || !Number.isFinite(snapshot.updatedAt)) return false;
-  const at = snapshot.updatedAt * 1000;
-  return now - at <= 7200000 && at <= now + 600000;
+  if (!snapshot || !Number.isSafeInteger(snapshot.updatedAt)) return false;
+  return snapshot.updatedAt * 1000 <= now && now < snapshotExpiresAt(snapshot);
+}
+
+function snapshotExpiresAt(snapshot) {
+  return snapshot.updatedAt * 1000 + 7200000;
 }
 
 function selectText(el) {
@@ -390,27 +397,6 @@ function renderChart() {
   links.hidden = links.childNodes.length === 0;
 }
 
-function setBuyLinksEnabled(enabled) {
-  const links = document.querySelectorAll("[data-buy-link]");
-  for (let i = 0; i < links.length; i++) {
-    const link = links[i];
-    if (enabled) {
-      link.hidden = false;
-      link.removeAttribute("aria-disabled");
-      link.href = v3BuyUrl(cfg);
-    } else {
-      link.hidden = true;
-      link.setAttribute("aria-disabled", "true");
-      link.removeAttribute("href");
-    }
-  }
-  const pending = $("buyPending");
-  if (pending) pending.hidden = enabled || buysBlocked;
-  actionLinksEnabled = enabled && !buysBlocked;
-  syncToUsdtLink();
-  syncCurveCta();
-}
-
 function syncToUsdtLink() {
   const link = $("toUsdtLink");
   if (!link) return;
@@ -423,44 +409,46 @@ function syncToUsdtLink() {
   }
 }
 
-function curveAmountParam(amount) {
-  const micro = BigInt(Math.round(amount * 1e6));
-  const frac = (micro % 1000000n).toString().padStart(6, "0").replace(/0+$/, "");
-  return (micro / 1000000n).toString() + (frac ? "." + frac : "");
-}
-
 function curveCtaReady() {
   return Boolean(
     verifiedBuys
-    && actionLinksEnabled
     && !buysBlocked
     && !marketUnavailable
     && isTokenLive(cfg)
-    && lastCurve
+    && lastCurve?.confirmed
+    && lastCurve.block === lastLive?.block
+    && Date.now() < lastLive.expiresAt
+    && lastCurve.side === curveSide
+    && lastCurve.amount === curveAmount()
     && lastCurve.received > 0
   );
 }
 
 function syncCurveCta() {
-  const link = $("curveCta");
-  if (!link) return;
-  if (!curveCtaReady()) {
-    link.hidden = true;
-    link.removeAttribute("href");
-    link.setAttribute("aria-disabled", "true");
-    return;
+  const ready = curveCtaReady();
+  setShareCardEnabled(ready);
+  for (const link of document.querySelectorAll("[data-swap-link]")) {
+    link.hidden = !ready;
+    if (!ready) {
+      link.removeAttribute("href");
+      link.setAttribute("aria-disabled", "true");
+      continue;
+    }
+    const sell = lastCurve.side === "sell";
+    link.removeAttribute("aria-disabled");
+    link.textContent = (sell ? "Sell " : "Buy with ") + lastCurve.amount + (sell ? " SONEVIBE" : " USDT") + " →";
+    link.href = (sell ? v3SellUrl(cfg) : v3BuyUrl(cfg)) + "&amount=" + lastCurve.amount;
   }
-  const amount = curveAmountParam(lastCurve.amount);
-  const unit = lastCurve.side === "sell" ? "SONEVIBE" : "USDT";
-  link.hidden = false;
-  link.removeAttribute("aria-disabled");
-  link.textContent = "Continue with " + formatAmount(lastCurve.amount, 2) + " " + unit;
-  link.href = (lastCurve.side === "sell" ? v3SellUrl(cfg) : v3BuyUrl(cfg)) + "&amount=" + amount;
+  syncSticky();
+}
+
+function syncSticky() {
+  setHidden("stickyBuy", window.scrollY < 420 || !curveCtaReady());
 }
 
 function guardCurveCta(event) {
   if (!curveCtaReady()) event.preventDefault();
-  else syncCurveCta();
+  syncCurveCta();
 }
 
 function outsideTokens() {
@@ -475,17 +463,15 @@ function setShareCardEnabled(enabled) {
 }
 
 function setActionState(live) {
-  setBuyLinksEnabled(live && !buysBlocked);
+  syncToUsdtLink();
+  syncCurveCta();
   const newLinks = document.querySelectorAll("[data-new-link]");
   for (let i = 0; i < newLinks.length; i++) newLinks[i].href = v3NewPositionUrl(cfg);
-  const buyPending = $("buyPending");
   const scanLive = $("scanLive");
   const scanPending = $("scanPending");
   const copyBtn = $("btnCopy");
   const walletBtn = $("btnWallet");
-  const sellLink = $("sellLink");
 
-  if (buyPending) buyPending.hidden = live || buysBlocked;
   if (scanLive) {
     scanLive.hidden = !live;
     if (live) {
@@ -496,7 +482,6 @@ function setActionState(live) {
   if (scanPending) scanPending.hidden = live;
   if (copyBtn) copyBtn.disabled = !live;
   if (walletBtn) walletBtn.disabled = !live;
-  if (sellLink && live) sellLink.href = v3SellUrl(cfg);
 }
 
 function renderIdentity() {
@@ -579,6 +564,27 @@ async function withRpc(run) {
   throw lastError || new Error("RPC read failed");
 }
 
+async function readMarketBlock(provider) {
+  const block = await provider.getBlock("latest");
+  const now = Date.now();
+  if (!block || !Number.isSafeInteger(block.number) || !Number.isSafeInteger(block.timestamp) ||
+      block.timestamp * 1000 + READ_MS * 2 <= now || block.timestamp * 1000 > now + 15000 ||
+      block.number < lastAppliedBlock) throw new Error("Missing or stale block");
+  return block;
+}
+
+async function checkMarket(quoter, blockTag) {
+  const factory = new window.ethers.Contract(cfg.factoryAddress, [
+    "function getPool(address,address,uint24) view returns (address)",
+  ], quoter.runner);
+  const [address, pool] = await Promise.all([
+    quoter.factory({ blockTag }),
+    factory.getPool(cfg.quoteAddress, cfg.tokenAddress, cfg.fee, { blockTag }),
+  ]);
+  if (address.toLowerCase() !== cfg.factoryAddress.toLowerCase() ||
+      pool.toLowerCase() !== cfg.poolAddress.toLowerCase()) throw new Error("Unexpected market");
+}
+
 async function readStats() {
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timerId = window.setTimeout(() => {
@@ -588,15 +594,76 @@ async function readStats() {
     const res = await fetch(STATS_URL, { cache: "no-cache", signal: controller ? controller.signal : undefined });
     if (!res.ok) return null;
     const json = await res.json();
-    if (!json || json.schemaVersion !== 1 || Number(json.chainId) !== 56) return null;
-    if (String(json.factory || "").toLowerCase() !== FACTORY) return null;
-    if (!Array.isArray(json.pools)) return null;
+    if (!json || json.schemaVersion !== 1 || json.chainId !== cfg.chainId) return null;
+    if (String(json.factory || "").toLowerCase() !== cfg.factoryAddress.toLowerCase()) return null;
+    if (!Array.isArray(json.pools) || !json.pools.length || json.totals?.pools !== json.pools.length ||
+        json.window?.seconds !== 86400 || !Number.isSafeInteger(json.window.toBlock) || json.window.toBlock <= 0 ||
+        json.window.toTimestamp !== json.updatedAt || !Number.isSafeInteger(json.updatedAt) ||
+        json.updatedAt <= 0 || json.updatedAt >= 1e11) return null;
+    const seen = new Set();
+    for (const p of json.pools) {
+      if (!isValidAddress(p?.address) || seen.has(p.address.toLowerCase()) ||
+          !isValidAddress(p.token0?.address) || !isValidAddress(p.token1?.address) ||
+          p.token0.address.toLowerCase() === p.token1.address.toLowerCase() ||
+          !Number.isInteger(p.fee) || p.fee <= 0 || p.fee >= 1000000) return null;
+      seen.add(p.address.toLowerCase());
+    }
     return json;
   } catch (error) {
     return null;
   } finally {
     window.clearTimeout(timerId);
   }
+}
+
+function usd(value, digits = 2) {
+  if (!metric(value)) return "—";
+  if (value > 0 && value < 10 ** -digits) return "<$" + (10 ** -digits).toFixed(digits);
+  return "$" + value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: digits });
+}
+
+function renderActivity(snapshot) {
+  window.clearTimeout(snapshotExpiry);
+  setHidden("poolActivity", true);
+  setHidden("bnbSummary", true);
+  const body = $("poolRows");
+  body.replaceChildren();
+  const fresh = statsFresh(snapshot, Date.now());
+  const when = snapshot
+    ? new Date(snapshot.updatedAt * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC · block " + snapshot.window.toBlock
+    : "";
+  if (!fresh || !when) {
+    setText("snapshotStatus", when ? "Expired or future snapshot · " + when : "BNB snapshot unavailable.");
+    return;
+  }
+  const pools = snapshot.pools.slice();
+  const volume = p => metric(p.volume24h?.usd) ? p.volume24h.usd : null;
+  pools.sort((a, b) => (volume(b) ?? -1) - (volume(a) ?? -1));
+  const totals = snapshot.totals;
+  setText("bnbVolume", usd(totals?.volume24hUsd));
+  setText("bnbTvl", pools.every(p => p.tvlMethod === TVL_METHOD && metric(p.tvlUsd))
+    ? usd(totals?.tvlUsd) : "—");
+  setText("bnbFees", usd(totals?.lpFees24hUsd, 4));
+  for (const pool of pools) {
+    const row = body.insertRow();
+    const link = document.createElement("a");
+    link.href = cfg.explorerBase + "/address/" + pool.address;
+    link.textContent = (pool.token0.symbol || pool.token0.address) + "/" + (pool.token1.symbol || pool.token1.address) + " · " + pool.fee / 10000 + "%";
+    row.insertCell().appendChild(link);
+    const vol = volume(pool);
+    const tvl = pool.tvlMethod === TVL_METHOD ? pool.tvlUsd : null;
+    row.insertCell().textContent = usd(vol);
+    row.insertCell().textContent = usd(tvl) + (pool.tvlComplete === false && Number.isFinite(tvl) ? "*" : "");
+    row.insertCell().textContent = usd(pool.fees24h?.lpUsd, 4);
+    const turnover = vol !== null && metric(tvl) && tvl > 0 && pool.tvlComplete === true ? vol / tvl : null;
+    row.insertCell().textContent = metric(turnover) ? (turnover > 0 && turnover < 0.01 ? "<0.01" : formatAmount(turnover, 2)) + "×" : "—";
+  }
+  setText("snapshotStatus", when + " · * Partial valuation · — Unavailable");
+  setText("summaryTime", when);
+  setHidden("bnbSummary", false);
+  setHidden("showPools", pools.length <= 4);
+  setHidden("poolActivity", false);
+  snapshotExpiry = window.setTimeout(() => renderActivity(snapshot), snapshotExpiresAt(snapshot) - Date.now());
 }
 
 function findStatsPool(snapshot) {
@@ -662,7 +729,6 @@ function renderQuotes(rows) {
   const body = $("quoteBody");
   if (!body) return;
   body.replaceChildren();
-  body.setAttribute("data-side", quoteSide);
   if (!rows.length) {
     const pending = document.createElement("p");
     pending.className = "tk-pending";
@@ -695,9 +761,11 @@ function clearMarketDetail() {
 }
 
 function setMarketUnavailable(message, keepPrice) {
+  window.clearTimeout(fallbackExpiry);
   marketUnavailable = true;
   marketEpoch += 1;
   if (!keepPrice) {
+    setText("priceNote", "Price is variable, not guaranteed.");
     setText("livePrice", "Unavailable");
     setText("marketPrice", "Unavailable");
     setText("stickyPrice", "Unavailable");
@@ -712,6 +780,8 @@ function setMarketUnavailable(message, keepPrice) {
   setText("ownTokenLabel", "Unavailable");
   setText("sellUsdtLive", "USDT in pool: unavailable.");
   setText("heroQuote", "Quote unavailable");
+  renderQuotes([]);
+  setText("quoteStatus", "Live depth unavailable.");
   setHidden("supplySplit", true);
   setHidden("supplyFallback", false);
   clearMarketDetail();
@@ -1069,8 +1139,12 @@ async function readLiveCycle() {
     return;
   }
   cycleBusy = true;
+  const snapshot = readStats().then(data => {
+    renderActivity(data);
+    return data;
+  });
   try {
-    await runLiveCycle();
+    await runLiveCycle(snapshot);
   } finally {
     cycleBusy = false;
     if (cycleQueued) {
@@ -1162,13 +1236,14 @@ function paintCore(live) {
   setText("ownTokenLabel", formatOwnAmount(soneAmount) + " SONEVIBE in pool · our own token, not in TVL");
 }
 
-async function runLiveCycle() {
+async function runLiveCycle(snapshotRead) {
   const id = ++cycleId;
+  clearCurve("Refreshing pool state.");
+  curveTicks = [];
 
   try {
     const live = await withRpc(async (provider) => {
-      const block = await provider.getBlock("latest");
-      if (!block || !Number.isFinite(block.number)) throw new Error("No block");
+      const block = await readMarketBlock(provider);
       const tag = { blockTag: block.number };
       const token = new window.ethers.Contract(checksumAddress(cfg.tokenAddress), ERC20_ABI, provider);
       const quote = new window.ethers.Contract(checksumAddress(cfg.quoteAddress), ERC20_ABI, provider);
@@ -1177,7 +1252,7 @@ async function runLiveCycle() {
       const npm = new window.ethers.Contract(checksumAddress(cfg.positionManagerAddress), NPM_ABI, provider);
 
       if (!poolTokensChecked) {
-        const poolMeta = await Promise.all([pool.token0(tag), pool.token1(tag), pool.fee(tag)]);
+        const poolMeta = await Promise.all([pool.token0(tag), pool.token1(tag), pool.fee(tag), checkMarket(quoter, block.number)]);
         if (String(poolMeta[0]).toLowerCase() !== cfg.quoteAddress.toLowerCase()) throw new Error("Unexpected token0");
         if (String(poolMeta[1]).toLowerCase() !== cfg.tokenAddress.toLowerCase()) throw new Error("Unexpected token1");
         if (Number(poolMeta[2]) !== Number(cfg.fee)) throw new Error("Unexpected fee");
@@ -1213,6 +1288,7 @@ async function runLiveCycle() {
 
       const core = {
         block: block.number,
+        expiresAt: block.timestamp * 1000 + READ_MS * 2,
         tick: Number(slot0.tick != null ? slot0.tick : slot0[1]),
         sqrtPriceX96: BigInt(slot0.sqrtPriceX96 != null ? slot0.sqrtPriceX96 : slot0[0]),
         feeProtocol: slot0.feeProtocol != null ? slot0.feeProtocol : slot0[5],
@@ -1223,8 +1299,6 @@ async function runLiveCycle() {
         owner: owner,
         provider: provider,
       };
-      if (id === cycleId) paintCore(core);
-
       const settled = await Promise.allSettled(QUOTE_ROWS.map((spec) => quoteOne(quoter, spec, supply, tag)));
       const quotes = [];
       for (let i = 0; i < QUOTE_ROWS.length; i++) {
@@ -1258,6 +1332,11 @@ async function runLiveCycle() {
 
     if (id !== cycleId) return;
 
+    window.clearTimeout(fallbackExpiry);
+    window.clearTimeout(quoteExpiry);
+    quoteExpiry = window.setTimeout(() => {
+      if (lastLive === live) setMarketUnavailable("Pool state expired. Refresh to quote again.");
+    }, live.expiresAt - Date.now());
     paintCore(live);
     const curveEpoch = marketEpoch;
     const curveLoad = loadCurveState(live.provider, live.block, live).catch(() => {
@@ -1269,7 +1348,7 @@ async function runLiveCycle() {
     else if (live.sellCapReachedLimit) setText("marketSellCap", formatSellUsdt(live.sellCap) + " USDT");
     else setText("marketSellCap", "At least " + formatSellUsdt(live.sellCap) + " USDT");
     const sellLabel = $("marketSellCap")?.textContent || "Unavailable";
-    setText("curveSellers", "Available for sellers: " + sellLabel + ". You can only sell back against the USDT currently in the pool.");
+    setText("curveSellers", "Available for sellers: " + sellLabel + ". Full-supply simulation, not a quote for your size.");
 
     const feeText = formatProtocolFee(live.feeProtocol);
     if (feeText === "Protocol fee: unavailable.") {
@@ -1277,7 +1356,7 @@ async function runLiveCycle() {
       setText("launchFeeProtocol", feeText);
     } else {
       setText("feeProtocolNote", feeText + " Read at block " + live.block + ". The factory owner can change this setting.");
-      setText("launchFeeProtocol", feeText);
+      setText("launchFeeProtocol", feeText + " Read at block " + live.block + ".");
     }
 
     if (live.supply === expectedSupply() && live.poolSone + live.deadSone <= live.supply) {
@@ -1357,15 +1436,7 @@ async function runLiveCycle() {
       });
     }
     renderQuotes(rendered);
-    setText("quoteStatus", "");
-    const heroBuy = live.quotes.find((item) => item.spec.side === "Buy" && item.spec.amount === "1");
-    if (heroBuy && !heroBuy.failed && heroBuy.amountOut > 0n && !quoteRejected(heroBuy.amountOut, heroBuy.sqrtAfter)) {
-      setText("heroQuote", "1 USDT = " + formatBuySone(heroBuy.amountOut) + " SONEVIBE");
-    } else if (heroBuy && !heroBuy.failed) {
-      setText("heroQuote", "Insufficient liquidity");
-    } else {
-      setText("heroQuote", "Quote unavailable");
-    }
+    setText("quoteStatus", "QuoterV2 · block " + live.block + ". Full fills only. Cost includes the 1% fee, not gas. Simulations do not check wallet balances.");
     lastLive = live;
     marketUnavailable = false;
     window.dispatchEvent(new Event("sonevibe:market-updated"));
@@ -1383,17 +1454,13 @@ async function runLiveCycle() {
         ownerOk,
       );
     }
-    if (!verifiedOnce) {
-      verifiedOnce = true;
-      verifyOnChain(live.provider, live.block);
-    } else if (!detailLoaded) {
-      curveLoad.finally(() => releaseProvider(live.provider));
-    }
+    await Promise.all([curveLoad, verifiedOnce ? null : verifyOnChain(live.provider, live.block)]);
+    if (!detailLoaded) releaseProvider(live.provider);
   } catch (error) {
     if (id !== cycleId) return;
     setMarketUnavailable("Live data is unavailable right now. Try again or check the contract on BscScan.");
     if (!verifiedOnce) verifyOnChain();
-    const snapshot = await readStats();
+    const snapshot = await snapshotRead;
     if (id !== cycleId) return;
     const statsPool = findStatsPool(snapshot);
     const fresh = statsFresh(snapshot, Date.now());
@@ -1401,7 +1468,10 @@ async function runLiveCycle() {
       try {
         const sqrt = BigInt(statsPool.sqrtPriceX96);
         const priceText = formatPrice(sqrt, 18, 18, true) + " USDT";
-        const when = snapshot.updatedAtIso || "the stats file";
+        const when = new Date(snapshot.updatedAt * 1000).toISOString();
+        fallbackExpiry = window.setTimeout(() => {
+          if (marketUnavailable) setMarketUnavailable("Snapshot expired. Refresh for live data.");
+        }, snapshotExpiresAt(snapshot) - Date.now());
         setText("livePrice", formatPrice(sqrt, 18, 18, true) + " USDT per SONEVIBE");
         setText("marketPrice", priceText);
         setText("stickyPrice", priceText + " · snapshot");
@@ -1422,18 +1492,11 @@ async function runLiveCycle() {
         void priceError;
       }
     }
-    renderQuotes([]);
-    const body = $("quoteBody");
-    if (body) {
-      const pending = document.createElement("p");
-      pending.className = "tk-pending";
-      pending.textContent = "Quotes unavailable.";
-      body.replaceChildren(pending);
-    }
   }
 }
 
 function applyVerifyResult(result) {
+  verifiedOnce = true;
   setText("verifyName", result.name);
   setText("verifySymbol", result.symbol);
   setText("verifyDecimals", String(result.decimals));
@@ -1444,15 +1507,15 @@ function applyVerifyResult(result) {
   if (supplyOk && metaOk && result.codeOk) {
     buysBlocked = false;
     verifiedBuys = true;
-    setBuyLinksEnabled(true);
     $("verifyReads")?.classList.add("is-ok");
     markStatus("verifyStatus", "On-chain values match the published SONEVIBE specification.", true);
   } else {
     buysBlocked = true;
     verifiedBuys = false;
-    setBuyLinksEnabled(false);
     markStatus("verifyStatus", "On-chain values do not match the published SONEVIBE specification. Do not trade this address.", false);
   }
+  syncToUsdtLink();
+  syncCurveCta();
 }
 
 async function verifyOnChain(provider, blockNumber) {
@@ -1536,57 +1599,21 @@ function bindPaths() {
   });
 }
 
-function bindQuoteTabs() {
-  const tabs = [
-    ["tabBuyQuotes", "quoteBody"],
-    ["tabSellQuotes", "quoteBody"],
-  ];
-  const select = (index, focusTab) => {
-    quoteSide = index === 0 ? "buy" : "sell";
-    $("quoteBody")?.setAttribute("data-side", quoteSide);
-    tabs.forEach(([tabId], current) => {
-      const tab = $(tabId);
-      if (!tab) return;
-      const selected = current === index;
-      tab.setAttribute("aria-selected", selected ? "true" : "false");
-      tab.tabIndex = selected ? 0 : -1;
-    });
-    if (focusTab) $(tabs[index][0])?.focus();
-  };
-  tabs.forEach(([tabId], index) => {
-    const tab = $(tabId);
-    if (!tab) return;
-    tab.tabIndex = index === 0 ? 0 : -1;
-    tab.addEventListener("click", () => select(index, false));
-    tab.addEventListener("keydown", (event) => {
-      let next = index;
-      if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % tabs.length;
-      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + tabs.length) % tabs.length;
-      else if (event.key === "Home") next = 0;
-      else if (event.key === "End") next = tabs.length - 1;
-      else return;
-      event.preventDefault();
-      select(next, true);
-    });
-  });
-}
-
 function bind() {
   bindPaths();
+  $("showPools").addEventListener("click", event => {
+    const expanded = $("poolRows").classList.toggle("is-expanded");
+    event.currentTarget.setAttribute("aria-expanded", String(expanded));
+    event.currentTarget.textContent = expanded ? "Show top four" : "Show all pools";
+  });
   $("btnCopy")?.addEventListener("click", copyAddress);
   $("btnCopyHero")?.addEventListener("click", copyAddress);
   $("btnWallet")?.addEventListener("click", addToWallet);
   $("btnShare")?.addEventListener("click", sharePage);
   $("btnShareBottom")?.addEventListener("click", sharePage);
   $("btnRefreshMarket")?.addEventListener("click", () => readLiveCycle());
-  const sticky = $("stickyBuy");
-  const syncSticky = () => {
-    if (!sticky) return;
-    sticky.hidden = window.scrollY < 420;
-  };
   window.addEventListener("scroll", syncSticky, { passive: true });
   syncSticky();
-  bindQuoteTabs();
   $("btnRangeNear")?.addEventListener("click", () => {
     rangeMode = "near";
     $("btnRangeNear")?.setAttribute("aria-pressed", "true");
@@ -1599,7 +1626,7 @@ function bind() {
     $("btnRangeFull")?.setAttribute("aria-pressed", "true");
     if (lastLive) requestMarketDetail(lastLive.provider, lastLive.block, lastLive);
   });
-  const detail = $("marketDetail");
+  const detail = $("rangeChart");
   if (detail && "IntersectionObserver" in window) {
     const observer = new IntersectionObserver((entries) => {
       if (detailLoaded) return;
@@ -1610,7 +1637,7 @@ function bind() {
       }
     }, { rootMargin: "200px" });
     observer.observe(detail);
-  } else {
+  } else if (detail) {
     detailLoaded = true;
   }
   $("btnCopyMeta")?.addEventListener("click", async () => {
@@ -1647,13 +1674,9 @@ function bind() {
     copyConfigured(key, statusId, "Copied.", button.parentElement && button.parentElement.querySelector("code"));
   });
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) readLiveCycle();
+    if (document.hidden) clearCurve("Refresh to quote again.");
+    else readLiveCycle();
   });
-}
-
-function wordHex(value) {
-  const hex = typeof value === "string" ? value.slice(2) : BigInt(value).toString(16);
-  return hex.padStart(64, "0");
 }
 
 function agentPromptText() {
@@ -1664,18 +1687,22 @@ function agentPromptText() {
     "2. Fetch " + base + "data/sonevibe-token-list-entry.json and confirm the address and chainId match.",
     "3. Read the runtime bytecode with eth_getCode and confirm its keccak256 is " + cfg.runtimeKeccak256 + ". A match checks the deployed code and is not an audit.",
     "4. Call Factory.getPool(" + cfg.tokenAddress + ", " + cfg.quoteAddress + ", " + cfg.fee + ") on " + cfg.factoryAddress + " and confirm it returns " + cfg.poolAddress + ".",
-    "5. Get a read-only buy quote for 1 USDT (" + cfg.quoteAddress + ") with eth_call to QuoterV2 " + cfg.quoterV2Address + " using quoteExactInputSingle, fee " + cfg.fee + ", sqrtPriceLimitX96 0. Both tokens use 18 decimals.",
+    "5. Get a read-only buy quote for 1 USDT (" + cfg.quoteAddress + ") with eth_call to QuoterV2 " + cfg.quoterV2Address + " using quoteExactInputSingle, fee " + cfg.fee + ", sqrtPriceLimitX96 0. Both tokens use 18 decimals. Reject zero output or a partial fill at either global price limit.",
     "Report each check, the RPC block number and the quote. If any check fails, stop and say which one. Do not sign or send transactions.",
   ].join("\n");
 }
 
-function quoteCallData(usdt) {
-  return "0xc6a5026a" + wordHex(cfg.quoteAddress) + wordHex(cfg.tokenAddress) + wordHex(BigInt(usdt) * 10n ** 18n) + wordHex(cfg.fee) + wordHex(0);
+function botParams(usdt) {
+  return { chainId: cfg.chainId, pool: cfg.poolAddress, tokenIn: cfg.quoteAddress, amountIn: String(BigInt(usdt) * 10n ** 18n) };
 }
 
-function botCurl(usdt) {
-  const body = { jsonrpc: "2.0", id: 1, method: "eth_call", params: [{ to: cfg.quoterV2Address, data: quoteCallData(usdt) }, "latest"] };
-  return "curl -sS https://bsc-dataseed.binance.org -H 'content-type: application/json' --data '" + JSON.stringify(body) + "'";
+function botExample(usdt) {
+  return [
+    'const { quoteExactInputSingle } = await import("./api/v1/sdk.js");',
+    "const q = await quoteExactInputSingle(" + JSON.stringify(botParams(usdt), null, 2) + ");",
+    'if (q.fee !== ' + cfg.fee + ' || q.tokenOut !== "' + cfg.tokenAddress.toLowerCase() + '") throw new Error("Unexpected pool");',
+    'console.log(q.block, q.amountOut, "raw SONEVIBE");',
+  ].join("\n");
 }
 
 function setCheckRow(list, label, value) {
@@ -1689,36 +1716,13 @@ function setCheckRow(list, label, value) {
   list.appendChild(item);
 }
 
-async function rpcCall(method, params) {
-  const order = rpcOrder();
-  let lastError = null;
-  for (let i = 0; i < order.length; i++) {
-    try {
-      const response = await fetch(BSC_RPC_URLS[order[i]], {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: method, params: params }),
-        signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
-      });
-      if (!response.ok) throw new Error("RPC HTTP " + response.status);
-      const json = await response.json();
-      if (json.error) throw new Error(json.error.message || "RPC error");
-      preferredRpc = order[i];
-      return json.result;
-    } catch (error) {
-      lastError = error;
-    }
-  }
-  throw lastError || new Error("RPC read failed");
-}
-
 function bindRound2() {
   const brief = $("agentBrief");
   if (brief) brief.textContent = agentPromptText();
   const snippet = $("botSnippet");
   let botAmount = 1;
   let botRevision = 0;
-  if (snippet) snippet.textContent = botCurl(botAmount);
+  if (snippet) snippet.textContent = botExample(botAmount);
   $("btnCopyPrompt")?.addEventListener("click", async () => {
     try {
       await writeClipboard(agentPromptText());
@@ -1730,7 +1734,7 @@ function bindRound2() {
   });
   $("btnCopyBot")?.addEventListener("click", async () => {
     try {
-      await writeClipboard(botCurl(botAmount));
+      await writeClipboard(botExample(botAmount));
       setText("pulseCopyStatus", "Copied.");
     } catch (error) {
       setText("pulseCopyStatus", "Copy failed. Select the value and copy it manually.");
@@ -1742,7 +1746,7 @@ function bindRound2() {
       botAmount = Number(button.getAttribute("data-quote-usdt"));
       botRevision += 1;
       document.querySelectorAll("[data-quote-usdt]").forEach((other) => other.setAttribute("aria-pressed", other === button ? "true" : "false"));
-      if (snippet) snippet.textContent = botCurl(botAmount);
+      if (snippet) snippet.textContent = botExample(botAmount);
       setText("botQuoteOut", "");
     });
   });
@@ -1753,24 +1757,19 @@ function bindRound2() {
     const requestedAmount = botAmount;
     const requestedRevision = botRevision;
     try {
-      const chainHex = await rpcCall("eth_chainId", []);
-      if (BigInt(chainHex) !== 56n) throw new Error("Wrong chain");
-      const out = await rpcCall("eth_call", [{ to: cfg.quoterV2Address, data: quoteCallData(requestedAmount) }, "latest"]);
+      const quote = await quoteExactInputSingle(botParams(requestedAmount));
       if (requestedRevision !== botRevision) {
         setText("botQuoteOut", "");
         return;
       }
-      if (!/^0x[0-9a-fA-F]{256}$/.test(out || "")) throw new Error("Unexpected quote response");
-      const amountOut = BigInt("0x" + out.slice(2, 66));
-      const sqrtAfter = BigInt("0x" + out.slice(66, 130));
-      if (quoteRejected(amountOut, sqrtAfter)) throw new Error("No full quote for this amount");
-      setText("botQuoteOut", requestedAmount + " USDT returns about " + formatBuySone(amountOut) + " SONEVIBE");
+      if (quote.fee !== cfg.fee || quote.tokenOut !== cfg.tokenAddress.toLowerCase()) throw new Error("Unexpected pool");
+      setText("botQuoteOut", "Full fill at block " + Number(quote.block) + ": " + requestedAmount + " USDT → " + formatBuySone(BigInt(quote.amountOut)) + " SONEVIBE. Requote before signing.");
     } catch (error) {
       if (requestedRevision !== botRevision) {
         setText("botQuoteOut", "");
         return;
       }
-      setText("botQuoteOut", "Live check unavailable right now. Try again in a moment.");
+      setText("botQuoteOut", "No confirmed full fill: " + error.message);
     } finally {
       if (button) button.disabled = false;
     }
@@ -1782,24 +1781,26 @@ function bindRound2() {
     if (button) button.disabled = true;
     list.replaceChildren();
     try {
-      const chainHex = await rpcCall("eth_chainId", []);
-      const block = await rpcCall("eth_blockNumber", []);
-      const code = await rpcCall("eth_getCode", [cfg.tokenAddress, block]);
-      const poolData = "0x1698ee82" + wordHex(cfg.tokenAddress) + wordHex(cfg.quoteAddress) + wordHex(cfg.fee);
-      const poolHex = await rpcCall("eth_call", [{ to: cfg.factoryAddress, data: poolData }, block]);
-      const quoteHex = await rpcCall("eth_call", [{ to: cfg.quoterV2Address, data: quoteCallData(1) }, block]);
-      const pool = "0x" + String(poolHex).slice(-40);
-      const codeOk = Boolean(code) && code !== "0x" && window.ethers.keccak256(code) === cfg.runtimeKeccak256;
-      const amountOut = BigInt("0x" + String(quoteHex).slice(2, 66));
-      const sqrtAfter = BigInt("0x" + String(quoteHex).slice(66, 130));
-      setCheckRow(list, "Network", BigInt(chainHex) === 56n ? "BNB Chain 56" : "Unexpected chain");
-      setCheckRow(list, "Runtime code", codeOk ? "matches" : "does not match");
-      setCheckRow(list, "Pool from Factory", pool.toLowerCase() === cfg.poolAddress.toLowerCase() ? "matches" : "does not match");
+      const { block, amountOut, sqrtAfter } = await withRpc(async provider => {
+        const { number } = await readMarketBlock(provider);
+        const quoter = new window.ethers.Contract(cfg.quoterV2Address, QUOTER_ABI, provider);
+        const [code, quote] = await Promise.all([
+          provider.getCode(cfg.tokenAddress, number),
+          quoteOne(quoter, QUOTE_ROWS[0], expectedSupply(), { blockTag: number }),
+          checkMarket(quoter, number),
+        ]);
+        releaseProvider(provider);
+        if (window.ethers.keccak256(code) !== cfg.runtimeKeccak256) throw new Error("Unexpected runtime code");
+        return { block: number, amountOut: quote.amountOut, sqrtAfter: quote.sqrtAfter };
+      });
+      setCheckRow(list, "Network", "BNB Chain 56");
+      setCheckRow(list, "Runtime code", "matches");
+      setCheckRow(list, "Factory and pool", "match");
       setCheckRow(list, "1 USDT quote", quoteRejected(amountOut, sqrtAfter) ? "No full quote" : formatBuySone(amountOut) + " SONEVIBE");
-      setCheckRow(list, "Read", "Read live at block " + Number(BigInt(block)) + ". This page made no transaction.");
+      setCheckRow(list, "Read", "Read live at block " + block + ". This page made no transaction.");
     } catch (error) {
       list.replaceChildren();
-      setCheckRow(list, "Live check", "Live check unavailable right now. Try again in a moment.");
+      setCheckRow(list, "Live check", "Could not verify the market. " + (error.shortMessage || error.message));
     } finally {
       if (button) button.disabled = false;
     }
@@ -1818,13 +1819,16 @@ function bindRound2() {
       setText("simNote", "Simulation unavailable. Fees are variable, not guaranteed.");
       return;
     }
-    const amount = parseTypedAmount($("simAmount")?.value || "10000");
+    const amount = parseTypedAmount($("simAmount")?.value);
+    document.querySelectorAll("[data-sim-amount]").forEach(button => {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.simAmount) === amount));
+    });
     if (!Number.isFinite(amount) || amount < 1 || amount > 1000000) {
       setText("bidRange", "");
       setText("bidFilled", "");
       setText("bidFall", "");
       setText("bidAmount", "");
-      setText("simNote", "Choose an amount from 1 to 1,000,000 USDT. Fees are variable, not guaranteed.");
+      setText("simNote", "Choose an amount from 1 to 1,000,000 USDT. Use a decimal point, up to six decimals and no grouping. Fees are variable, not guaranteed.");
       return;
     }
     const spacing = Number(cfg.tickSpacing);
@@ -1844,7 +1848,7 @@ function bindRound2() {
     setText("bidRange", "$" + priceFromSqrt(getSqrtRatioAtTick(hi)).toFixed(6) + " to $" + priceFromSqrt(getSqrtRatioAtTick(lo)).toFixed(6));
     setText("bidFilled", formatAmount(sone, 2) + " SONEVIBE");
     setText("bidFall", formatAmount(bottom, 2) + " USDT");
-    setText("bidAmount", formatAmount(amount, 2) + " USDT");
+    setText("bidAmount", formatAmount(amount, 6) + " USDT");
     const total = Number(window.ethers.formatUnits(lastLive.supply, 18));
     const outside = outsideTokens();
     let note = "Simulation only, block " + lastLive.block
@@ -1859,17 +1863,12 @@ function bindRound2() {
     simTimer = window.setTimeout(renderSim, 120);
   };
   $("simAmount")?.addEventListener("input", scheduleSim);
-  $("simAmount")?.addEventListener("change", () => {
-    const amount = parseTypedAmount($("simAmount")?.value);
-    if (Number.isFinite(amount) && amount >= 1) $("simAmount").value = formatAmount(amount, 2);
-    renderSim();
-  });
+  $("simAmount")?.addEventListener("change", renderSim);
   document.querySelectorAll("[data-sim-amount]").forEach((button) => {
     button.addEventListener("click", () => {
       const input = $("simAmount");
       const raw = button.getAttribute("data-sim-amount");
-      if (input) input.value = formatAmount(Number(raw), 0);
-      document.querySelectorAll("[data-sim-amount]").forEach((other) => other.setAttribute("aria-pressed", other === button ? "true" : "false"));
+      if (input) input.value = raw;
       renderSim();
     });
   });
@@ -1894,6 +1893,7 @@ function clearCurve(message) {
   curveQuoteId += 1;
   window.clearTimeout(curveTimer);
   lastCurve = null;
+  setText("heroQuote", message);
   setText("curveReceive", "");
   setText("curveAverage", "");
   setText("curveAfter", "");
@@ -2144,17 +2144,17 @@ function renderCurveLocal() {
     clearCurve("Live data is unavailable right now.");
     return;
   }
-  if (!lastLive || !curveTicks.length || lastLive.sqrtPriceX96 === 0n) {
+  if (!lastLive || curveBlock !== lastLive.block || !curveTicks.length || lastLive.sqrtPriceX96 === 0n || Date.now() >= lastLive.expiresAt) {
     clearCurve("Curve unavailable until the pool state is read.");
     return;
   }
   const amount = curveAmount();
   const maxAmount = curveSide === "sell" ? 1000000 : curveBuyCap();
   if (!Number.isFinite(amount) || amount < 1 || amount > maxAmount) {
-    clearCurve(curveSide === "sell" ? "Choose an amount from 1 to 1,000,000 SONEVIBE." : "Choose an amount from 1 to 100,000 USDT.");
+    clearCurve("Enter 1 to " + (curveSide === "sell" ? "1000000 SONEVIBE" : "100000 USDT") + ". Use a decimal point, up to six decimals and no grouping.");
     return;
   }
-  const amountIn = BigInt(Math.round(amount * 1e6)) * 10n ** 12n;
+  const amountIn = window.ethers.parseUnits(String(amount), 18);
   try {
     const state = {
       sqrtPriceX96: lastLive.sqrtPriceX96,
@@ -2203,12 +2203,12 @@ function renderCurveLocal() {
       if (amount > outside) hint += " Hypothetical sale: this amount is above the SONEVIBE currently outside the launch pool.";
     }
     setCurveHint(hint);
-    setText("curveStatus", "Block " + curveBlock + ".");
+    setText("curveStatus", "Local estimate · Checking with QuoterV2 at block " + curveBlock + ".");
+    setText("heroQuote", "Waiting for QuoterV2 confirmation.");
     drawCurve(current, after, amount);
-    lastCurve = { amount, received, after, sellBack, block: curveBlock, side: curveSide };
-    setShareCardEnabled(true);
+    lastCurve = { amount, amountIn, received, after, sellBack, block: curveBlock, side: curveSide, confirmed: false };
     syncCurveCta();
-    $("curveAmount")?.setAttribute("aria-valuenow", String(amount));
+    $("curveAmount")?.setAttribute("aria-valuetext", amount + (curveSide === "sell" ? " SONEVIBE" : " USDT"));
   } catch (error) {
     clearCurve("This amount cannot fill inside the current pool range.");
   }
@@ -2220,17 +2220,17 @@ async function confirmCurveQuote() {
   const quoteBlock = local.block || curveBlock;
   const id = ++curveQuoteId;
   try {
-    const provider = makeProvider(BSC_RPC_URLS[preferredRpc] || BSC_RPC_URLS[0]);
-    const quoter = new window.ethers.Contract(checksumAddress(cfg.quoterV2Address), QUOTER_ABI, provider);
-    const amountIn = BigInt(Math.round(local.amount * 1e6)) * 10n ** 12n;
     const tokenIn = local.side === "sell" ? cfg.tokenAddress : cfg.quoteAddress;
     const tokenOut = local.side === "sell" ? cfg.quoteAddress : cfg.tokenAddress;
-    const quote = await quoter.quoteExactInputSingle.staticCall(
-      [tokenIn, tokenOut, amountIn, cfg.fee, 0],
-      { blockTag: quoteBlock },
-    );
-    releaseProvider(provider);
-    if (id !== curveQuoteId || lastCurve !== local || marketUnavailable) return;
+    const quote = await withRpc(async provider => {
+      const quoter = new window.ethers.Contract(checksumAddress(cfg.quoterV2Address), QUOTER_ABI, provider);
+      const result = await quoter.quoteExactInputSingle.staticCall(
+        [tokenIn, tokenOut, local.amountIn, cfg.fee, 0], { blockTag: quoteBlock },
+      );
+      releaseProvider(provider);
+      return result;
+    });
+    if (id !== curveQuoteId || lastCurve !== local || marketUnavailable || lastLive.block !== quoteBlock || Date.now() >= lastLive.expiresAt) return;
     const amountOut = BigInt(quote.amountOut != null ? quote.amountOut : quote[0]);
     const sqrtAfter = BigInt(quote.sqrtPriceX96After != null ? quote.sqrtPriceX96After : quote[1]);
     if (quoteRejected(amountOut, sqrtAfter)) {
@@ -2239,19 +2239,21 @@ async function confirmCurveQuote() {
     }
     const confirmed = Number(amountOut) / 1e18;
     const confirmedAfter = usdtPerSone(sqrtAfter, curveToken0 || cfg.quoteAddress, cfg.quoteAddress);
-    const sameBlock = quoteBlock && lastLive.block === quoteBlock && local.block === quoteBlock;
-    if (sameBlock && (
-      Math.abs(confirmed - local.received) > Math.max(1e-12, Math.abs(confirmed) * 1e-6)
-      || Math.abs(confirmedAfter - local.after) > Math.abs(confirmedAfter) * 1e-6
-    )) {
+    if (Math.abs(confirmed - local.received) > Math.max(1e-12, Math.abs(confirmed) * 1e-6)
+      || Math.abs(confirmedAfter - local.after) > Math.abs(confirmedAfter) * 1e-6) {
       clearCurve("Local quote and QuoterV2 differ. Try again after the next update.");
       return;
     }
     setText("curveReceive", local.side === "sell" ? formatSmall(confirmed, 4) + " USDT" : formatAmount(confirmed, 2) + " SONEVIBE");
-    setText("curveStatus", "Block " + quoteBlock + ". QuoterV2 confirmed.");
+    local.confirmed = true;
+    local.received = confirmed;
+    setText("curveStatus", "QuoterV2 confirmed a full fill at block " + quoteBlock + ". Review a fresh quote in Swap.");
+    setText("heroQuote", local.amount + (local.side === "sell" ? " SONEVIBE" : " USDT") + " → " + $("curveReceive").textContent + " · block " + quoteBlock);
+    syncCurveCta();
   } catch (error) {
     if (id !== curveQuoteId || lastCurve !== local) return;
     setText("curveStatus", "Local curve result. QuoterV2 confirmation unavailable.");
+    setText("heroQuote", "No confirmed quote. Refresh the market and retry.");
   }
 }
 
@@ -2259,10 +2261,11 @@ function scheduleCurve() {
   curveQuoteId += 1;
   window.clearTimeout(curveTimer);
   renderCurveLocal();
-  curveTimer = window.setTimeout(confirmCurveQuote, 400);
+  if (lastCurve) curveTimer = window.setTimeout(confirmCurveQuote, 400);
 }
 
 async function downloadShareCard() {
+  const selected = lastCurve;
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
   canvas.height = 630;
@@ -2274,6 +2277,7 @@ async function downloadShareCard() {
     // Draw with the fallback face if the page fonts are unavailable.
   }
   const paint = (logo) => {
+    if (lastCurve !== selected || !curveCtaReady()) return;
     ctx.fillStyle = "#070b14";
     ctx.fillRect(0, 0, 1200, 630);
     if (logo) ctx.drawImage(logo, 64, 40, 64, 64);
@@ -2283,7 +2287,7 @@ async function downloadShareCard() {
     ctx.fillStyle = "#ffffff";
     ctx.font = '700 36px "Space Grotesk", sans-serif';
     const headline = lastCurve
-      ? formatAmount(lastCurve.amount, 2) + (lastCurve.side === "sell" ? " SONEVIBE" : " USDT") + " to "
+      ? formatAmount(lastCurve.amount, 6) + (lastCurve.side === "sell" ? " SONEVIBE" : " USDT") + " to "
         + (lastCurve.side === "sell" ? formatSmall(lastCurve.received, 4) + " USDT" : formatAmount(lastCurve.received, 2) + " SONEVIBE")
       : "Live quote unavailable";
     ctx.fillText(headline, 64, 150);
@@ -2414,19 +2418,22 @@ function sellPresets() {
       break;
     }
   }
-  if (fillable.length >= 3) return fillable.slice(-3);
+  if (fillable.length >= 3) return fillable.slice(0, 3);
   if (fillable.length) return fillable;
   return fallback;
 }
 
 function paintCurvePresets() {
-  const amounts = curveSide === "sell" ? sellPresets() : [10, 100, 1000];
+  const amounts = curveSide === "sell" ? sellPresets() : [1, 5, 10];
   const buttons = Array.from(document.querySelectorAll("[data-curve-amount]"));
   buttons.forEach((button, index) => {
-    const amount = amounts[index] || amounts[amounts.length - 1];
+    const amount = amounts[index];
+    button.hidden = !amount;
+    if (!amount) return;
     button.setAttribute("data-curve-amount", String(amount));
     button.textContent = formatAmount(amount, 0);
   });
+  return amounts;
 }
 
 function bindCurve() {
@@ -2437,7 +2444,7 @@ function bindCurve() {
       return;
     }
     if ($("curveAmount")) $("curveAmount").value = String(amountToSlider(amount));
-    if (rewrite && $("curveAmountInput")) $("curveAmountInput").value = formatAmount(amount, 2);
+    if (rewrite && $("curveAmountInput")) $("curveAmountInput").value = String(amount);
     document.querySelectorAll("[data-curve-amount]").forEach((button) => {
       button.setAttribute("aria-pressed", button.getAttribute("data-curve-amount") === String(amount) ? "true" : "false");
     });
@@ -2445,20 +2452,18 @@ function bindCurve() {
   };
   $("curveAmount")?.addEventListener("input", () => sync(sliderToAmount($("curveAmount").value), true));
   $("curveAmountInput")?.addEventListener("input", () => sync($("curveAmountInput").value, false));
-  $("curveAmountInput")?.addEventListener("change", () => sync($("curveAmountInput").value, false));
   document.querySelectorAll("[data-curve-amount]").forEach((button) => {
     button.addEventListener("click", () => sync(button.getAttribute("data-curve-amount"), true));
   });
   const setSide = (side) => {
+    if (side === curveSide) return;
     curveSide = side;
     $("curveBuy")?.setAttribute("aria-pressed", side === "buy" ? "true" : "false");
     $("curveSell")?.setAttribute("aria-pressed", side === "sell" ? "true" : "false");
     setText("curveUnit", side === "sell" ? "SONEVIBE" : "USDT");
     if ($("curveSellBackRow")) $("curveSellBackRow").hidden = side === "sell";
     if ($("curveSellNote")) $("curveSellNote").hidden = side === "sell";
-    paintCurvePresets();
-    const presets = side === "sell" ? sellPresets() : [10, 100, 1000];
-    sync(side === "sell" ? presets[0] : 10, true);
+    sync(paintCurvePresets()[0], true);
   };
   $("curveBuy")?.addEventListener("click", () => setSide("buy"));
   $("curveSell")?.addEventListener("click", () => setSide("sell"));
@@ -2471,19 +2476,19 @@ function bindCurve() {
   $("curveFull")?.addEventListener("click", () => setView("full"));
   $("curveQuote")?.addEventListener("click", () => setView("quote"));
   window.addEventListener("resize", () => {
-    if (lastCurve) renderCurveLocal();
+    if (lastCurve) drawCurve(usdtPerSone(lastLive.sqrtPriceX96, curveToken0, cfg.quoteAddress), lastCurve.after, lastCurve.amount);
   });
   $("btnShareCard")?.addEventListener("click", () => {
-    if (!lastCurve) return;
+    if (!curveCtaReady()) return;
     downloadShareCard();
   });
-  $("curveCta")?.addEventListener("click", guardCurveCta);
-  $("curveCta")?.addEventListener("auxclick", guardCurveCta);
-  $("toSellCurve")?.addEventListener("click", (event) => {
-    event.preventDefault();
-    $("curveSell")?.click();
-    $("curve")?.scrollIntoView({ block: "start" });
-  });
+  for (const link of document.querySelectorAll("[data-swap-link]")) {
+    link.addEventListener("click", guardCurveCta);
+    link.addEventListener("auxclick", guardCurveCta);
+  }
+  for (const link of [$("toSellCurve"), $("sellLink")]) {
+    link?.addEventListener("click", () => setSide("sell"));
+  }
 }
 
 function applyTokenHash() {
@@ -2503,6 +2508,8 @@ function applyTokenHash() {
     earn: "pathEarn",
     trade: "pathTrade",
     "how-to-buy": "pathTrade",
+    buyLive: "pathTrade",
+    buyPending: "pathTrade",
     marketDetail: "pathEarn",
   }[hash];
   if (tab) {
@@ -2510,8 +2517,8 @@ function applyTokenHash() {
     $("start")?.scrollIntoView({ block: "start" });
     return;
   }
-  if (hash === "faq-team") {
-    const item = $("faq-team");
+  if ($(hash)?.matches("details.tk-faq")) {
+    const item = $(hash);
     if (item) {
       item.open = true;
       item.scrollIntoView({ block: "start" });
@@ -2531,6 +2538,10 @@ function start() {
   bindCurve();
   applyTokenHash();
   window.addEventListener("hashchange", applyTokenHash);
+  document.addEventListener("click", event => {
+    const link = event.target.closest('a[href^="#"]');
+    if (link && link.hash === location.hash) applyTokenHash();
+  });
   renderIdentity();
   if (isTokenLive(cfg)) {
     readLiveCycle();

@@ -36,11 +36,11 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
     "id=\"launch-liquidity\"",
     "Launch liquidity position #19",
     "docsSearch",
-    "A market machines already use",
+    "BNB Chain activity before the token launch",
     "The Economic Infrastructure of the Autonomous Internet.",
     "Live today.",
     "id=\"faq\"",
-    "Explore the infrastructure of the machine economy.",
+    "SONEVIBE market guide",
     "SONEVIBE's value is excluded from TVL",
     "id=\"narrative\"",
     "id=\"vision\"",
@@ -69,7 +69,7 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
   assert.equal(html.toLowerCase().includes("never withdrawable"), false);
   assert.equal(html.includes("sdk.js"), false);
   assert.equal(html.includes("The factory owner can later enable a protocol fee on this pool."), false);
-  assert.equal(html.includes("$1B TVL"), false);
+  assert.equal(html.includes("$1B"), false);
   assert.equal(html.includes("tk-alert"), true);
   assert.equal(/rgba\(255,\s*85,\s*85/.test(css), false);
   const blockLink = '<a href="https://bscscan.com/block/142117631" target="_blank" rel="noopener noreferrer">BNB Chain block 142117631</a>';
@@ -79,6 +79,16 @@ test("token docs keep the required guides, addresses, and safety copy", () => {
 
 test("token docs markdown follows the HTML section order", () => {
   const markdown = fs.readFileSync(path.join(docs, "token-docs.md"), "utf8");
+  const receipts = text => text.match(/https:\/\/bscscan\.com\/tx\/0x[a-f0-9]{64}/g);
+  const launch = receipts(html.split('id="tokenomics"')[1].split("</section>")[0]);
+  assert.equal(new Set(launch).size, 4);
+  assert.deepEqual(receipts(markdown), launch);
+  for (const guide of [html, markdown]) {
+    assert.doesNotMatch(guide, /\$1B|0% token tax/);
+    for (const proof of ["142061738", "142061945", "142041319", "not measure AI or token adoption", "tvlComplete", "fees24h.lpUsd"]) {
+      assert.ok(guide.includes(proof), proof);
+    }
+  }
   const requiredMarkdown = [
     "0x74d9431C9cD7a1872FCEf824348a8475F6E0Ef99",
     "0x8fEB23344eB8e82fB8aA5119eA2fAc1c30dEc1E8",
