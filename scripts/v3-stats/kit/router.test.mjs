@@ -27,12 +27,17 @@ function fixture(overrides = {}) {
       if (method === 'eth_chainId') return ethers.toQuantity(state.chainId);
       if (method === 'eth_getBlockByNumber') {
         const latest = params[0] === 'latest';
+        if (state.history) {
+          const height = latest || state.repeat ? state.head : Number(params[0]);
+          return { number: ethers.toQuantity(height), timestamp: ethers.toQuantity(state.timestamp),
+            hash: ethers.id(String(height)), parentHash: state.parentHash ?? ethers.id(String(height - 1)) };
+        }
         return { number: latest ? ethers.toQuantity(state.head) : params[0],
           timestamp: ethers.toQuantity(state.timestamp), hash: latest ? hash : state.changedHash ?? hash };
       }
       if (method === 'eth_getLogs') return state.logs;
       assert.equal(method, 'eth_call');
-      assert.equal(params[1], ethers.toQuantity(state.head));
+      if (!state.history) assert.equal(params[1], ethers.toQuantity(state.head));
       const { to, data } = params[0];
       const one = (type, value) => coder.encode([type], [value]);
       switch (data.slice(0, 10)) {
@@ -42,7 +47,8 @@ function fixture(overrides = {}) {
         case selector('getPool(address,address,uint24)'): return one('address', state.pool);
         case selector('feeAmountTickSpacing(uint24)'): return one('int24', state.spacing);
         case selector('token0()'): return one('address', state.token0 ?? DAI);
-        case selector('token1()'): return one('address', USDT);
+        case selector('token1()'): return one('address', state.token1 ?? USDT);
+        case selector('symbol()'): return one('string', 'USDT');
         case selector('fee()'): return one('uint24', state.fee);
         case selector('tickSpacing()'): return one('int24', state.poolSpacing ?? 2);
         case selector('decimals()'): return one('uint8', 18);
@@ -73,6 +79,8 @@ test('new unindexed tier: discovery, quote and exact unsigned calls use one pinn
   state.liquidity = 100;
   const result = await dex.prepare(input);
   assert.equal(result.pool, pool);
+  assert.equal(result.token0Verified, true);
+  assert.equal(result.token1Verified, true);
   assert.equal(result.block, state.head);
   assert.equal(result.tickSpacing, 2);
   assert.equal(result.amountOut, '999');
@@ -84,6 +92,28 @@ test('new unindexed tier: discovery, quote and exact unsigned calls use one pinn
   assert.deepEqual([...args], [USDT, DAI, 37n, WETH9, BigInt(state.timestamp + 1200), 1000n, 994n, 0n]);
   state.out = 1500;
   assert.equal((await dex.prepare({ ...input, slippageBps: 100 })).amountOutMinimum, '1485');
+});
+
+test('a permissionless USDT look-alike stays usable but unverified in pool order, including logs', async () => {
+  const fake = ethers.getAddress(USDT.toLowerCase().slice(0, -1) + '6');
+  const word = n => ethers.zeroPadValue(ethers.toBeHex(n), 32);
+  const created = { address: factory, blockNumber: '0x65', blockHash: hash, logIndex: '0x1',
+    topics: [ethers.id('PoolCreated(address,address,uint24,int24,address)'), word(DAI), word(fake), word(37)],
+    data: coder.encode(['int24', 'address'], [2, pool]) };
+  const { connect, state } = fixture({ token1: fake, logs: [created],
+    sample: () => coder.encode(['uint256','uint160','uint32','uint256'], [999, 1n << 96n, 1, 75000]) });
+  const dex = await connect();
+  const edge = { ...input, tokenIn: fake, tokenOut: DAI.toLowerCase() };
+  const { events } = await dex.scan({ fromBlock: 100 });
+  for (const result of [events[0], await dex.discover(edge), await dex.quote(edge), await dex.prepare(edge)]) {
+    assert.equal(result.pool, pool);
+    assert.equal(result.token0Verified, true);
+    assert.equal(result.token1, fake);
+    assert.equal(result.token1Verified, false);
+  }
+  state.token1 = read('token-list.json').tokens.find(t => t.chainId === 42161 && t.symbol === 'WETH').address;
+  const otherChain = await dex.discover({ ...edge, tokenIn: state.token1 });
+  assert.equal(otherChain.token1Verified, false);
 });
 
 test('preparation fails closed on identity, stale, incomplete and invalid inputs', async () => {
@@ -127,7 +157,7 @@ test('bounded discovery orders, deduplicates and verifies new tiers and pools; r
   await assert.rejects(dex.scan({ cursor }), /rewind/);
 });
 
-test('rank only observed full fills, preserve exact ties and count excluded tiers per size', () => {
+test('rank exact medians of block winners, preserving ties and counting excluded venue tiers once', () => {
   const own = { name: 'SoneVibe', tiers: [
     { fee: 10, quotes: [{ amountOut: '1000000000000000002' }, { error: 'Partial fill', amountOut: '9999999999999999999' }] },
     { fee: 50, quotes: [{ amountOut: '1000000000000000000' }, { amountOut: '1000000000000000000' }] },
@@ -139,39 +169,72 @@ test('rank only observed full fills, preserve exact ties and count excluded tier
   const third = { name: 'PancakeSwap', tiers: [
     { fee: 10000, quotes: [{ error: 'Quote failed' }, { amountOut: '1000000000000000001' }] }
   ] };
-  const first = summarize([own, peer, third], 0);
-  assert.equal(first.verdict, 'Highest: SoneVibe');
+  const blocks = [100, 101, 102].map(block => ({ block, venues: structuredClone([own, peer, third]) }));
+  const first = summarize(blocks, 0);
+  assert.equal(first.verdict, 'Incomplete · not ranked');
   assert.equal(first.venueCount, 2);
   assert.equal(first.excluded, 1);
-  assert.equal(first.results[2].details[0].failure, 'Quote failed');
-  const second = summarize([own, peer, third], 1);
+  assert.equal(first.results[2].observations[0].details[0].failure, 'Quote failed');
+  for (const { venues } of blocks) venues[2].tiers.push({ fee: 100, quotes: [{ amountOut: '999999999999999999' }] });
+  blocks[0].venues[0].tiers[0].quotes[0].amountOut = '999999999999999999';
+  blocks[2].venues[0].tiers[0].quotes[0].amountOut = '1000000000000000000';
+  blocks[2].venues[0].tiers[1].quotes[0].amountOut = '1000000000000000003';
+  const ranked = summarize(blocks, 0);
+  assert.equal(ranked.verdict, 'Highest: SoneVibe');
+  assert.equal(ranked.results[0].best.block, 101);
+  assert.equal(ranked.results[0].best.amountOut, '1000000000000000002');
+  assert.equal(ranked.excluded, 1);
+  blocks[1].venues[2].tiers.pop();
+  assert.equal(summarize(blocks, 0).verdict, 'Incomplete · not ranked');
+  assert.throws(() => summarize([blocks[0], blocks[0], blocks[2]], 0), /distinct/);
+  assert.throws(() => summarize(blocks.slice(1), 0), /three/);
+  const second = summarize(blocks, 1);
   assert.equal(second.verdict, 'Tie: Uniswap / PancakeSwap');
-  assert.equal(second.excluded, 1);
+  assert.equal(second.excluded, 2);
   assert.equal(second.results[0].best.fee, 50);
   assert.equal(second.results[1].delta, '1');
-  assert.equal(summarize([own, peer], 1).verdict, 'Highest: Uniswap');
-  const alone = summarize([own, { name: 'Uniswap', tiers: [{ fee: 500, error: 'Pool check failed' }] }, third], 0);
-  assert.equal(alone.excluded, 2);
-  assert.equal(alone.venueCount, 1);
-  assert.equal(alone.verdict, 'Not enough venues to rank');
-  assert.equal(summarize([{ name: 'SoneVibe', tiers: [] }, peer, third], 1).verdict, 'Tie: Uniswap / PancakeSwap');
+  blocks[1].venues.shift();
+  assert.equal(summarize(blocks, 1).verdict, 'Incomplete · not ranked');
+});
+
+test('shallow depends on input size and direction relative to the active virtual reserve', () => {
+  const tier = { fee: 10, token0: DAI, liquidity: '4000', sqrtPriceX96: String(2n << 96n),
+    quotes: [[DAI, '9'], [DAI, '10'], [USDT, '10'], [USDT, '40']].map(([tokenIn, amountIn]) =>
+      ({ tokenIn, amountIn, amountOut: '9' })) };
+  const blocks = [1, 2, 3].map(block => ({ block, venues: [{ name: 'SoneVibe', tiers: [tier] }] }));
+  const results = tier.quotes.map((_, i) => summarize(blocks, i).results[0].best);
+  assert.deepEqual(results.map(d => d.shallow), [false, true, false, true]);
+  assert.equal(results[0].liquidity, '4000');
+});
+
+test('refuse repeated or disconnected comparison blocks', async () => {
+  for (const options of [{ repeat: true }, { parentHash: ethers.id('fork') }]) {
+    const { library } = fixture({ history: true, pool: ethers.ZeroAddress, ...options });
+    await assert.rejects(measure(library), /Invalid block|Comparison blocks changed/);
+  }
 });
 
 test('a partial fill or revert affects only that size and direction; mismatched venues stay excluded', async () => {
-  const { library } = fixture({ fee: 10, spacing: 1, poolSpacing: 1, sample: ([token, , amount]) => {
+  const { library, calls } = fixture({ history: true, fee: 10, spacing: 1, poolSpacing: 1, sample: ([token, , amount]) => {
     if (token === USDT) throw new Error('Simulation reverted');
     const after = amount > 10n ** 18n ? 4295128740n : 1n << 96n;
     return coder.encode(['uint256','uint160','uint32','uint256'], [amount, after, 1, 75000]);
   } });
-  const { rows } = await measure(library);
+  const { rows, blocks } = await measure(library);
+  assert.deepEqual(blocks.map(b => b.block), [1198, 1199, 1200]);
+  const quotes = calls.filter(([method, tx]) => method === 'eth_call' && tx.data.startsWith('0xc6a5026a'));
+  for (const { block } of blocks) assert.equal(quotes.filter(([, , tag]) => Number(tag) === block).length, 12);
   assert.equal(rows.length, 12);
   for (const tokenIn of [DAI, USDT]) {
     assert.deepEqual(rows.filter(r => r.tokenIn === tokenIn).map(r => r.amountIn),
       [1n, 10n, 100n, 250n, 500n, 1000n].map(n => String(n * 10n ** 18n)));
   }
-  assert.ok(rows.every(row => row.results.slice(1).every(r => r.error && !r.best)));
-  assert.ok(rows.every(row => row.verdict === 'Not enough venues to rank'));
+  assert.ok(rows.every(row => row.results.slice(1).every(r => r.observations.every(o => o.error) && !r.best)));
+  assert.ok(rows.every(row => row.verdict === 'Incomplete · not ranked'));
   assert.equal(rows[0].results[0].best.amountOut, String(10n ** 18n));
-  assert.equal(rows[1].results[0].details.find(d => d.fee === 10).failure, 'Partial fill');
-  assert.equal(rows[6].results[0].details.find(d => d.fee === 10).failure, 'Quote failed');
+  const detail = row => row.results[0].observations[0].details.find(d => d.fee === 10);
+  assert.equal(detail(rows[1]).failure, 'Partial fill');
+  assert.equal(detail(rows[1]).shallow, true);
+  assert.equal(detail(rows[6]).failure, 'Quote failed');
+  assert.equal(detail(rows[6]).shallow, false);
 });

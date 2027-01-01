@@ -206,30 +206,37 @@ async function copyBrief() {
 async function compare() {
   $("compare").disabled = true;
   $("comparison").replaceChildren();
-  $("comparisonStatus").textContent = "Checking factories and quoting every tier at one block…";
+  $("comparisonStatus").textContent = "Checking factories and quoting three consecutive blocks…";
   try {
     const { measure, DAI } = await import("./api/v1/measure.js");
-    const { block, timestamp, rows } = await measure(window.ethers);
+    const { blocks, rows } = await measure(window.ethers);
     const amount = raw => esc(window.ethers.formatUnits(raw, 18));
     const symbol = address => address === DAI ? "DAI" : "USDT";
-    $("comparisonStatus").textContent = `BNB block ${block} · ${new Date(timestamp * 1000).toUTCString()} · Gross output by venue`;
+    const failureLabel = reason => reason === "Partial fill" ? "Insufficient liquidity (partial fill)" : esc(reason);
+    $("comparisonStatus").textContent = `BNB blocks ${blocks[0].block}–${blocks[2].block} · ${new Date(blocks[2].timestamp * 1000).toUTCString()} · Median gross output`;
     $("comparison").innerHTML = rows.map(({tokenIn, tokenOut, amountIn, results, verdict, excluded, venueCount}) => {
       const output = symbol(tokenOut);
-      const lines = results.map(({name, best, error, details, delta}) => {
-        const failures = details.filter(d => d.failure).map(d => `${tier(d.fee)}: ${esc(d.failure)}`);
+      const lines = results.map(({name, best, observations, delta}) => {
+        const failures = new Set(observations.flatMap(o => o.error ? [esc(o.error)] :
+          o.details.filter(d => d.failure).map(d => `${tier(d.fee)}: ${failureLabel(d.failure)}`)));
         const diff = delta == null ? "" : delta === "0" ? " · Tied with SoneVibe" :
           ` · ${BigInt(delta) > 0n ? "+" : ""}${amount(delta)} vs SoneVibe`;
-        const value = best ? `${amount(best.amountOut)}<small>${tier(best.fee)} pool${diff}</small>` : esc(error || "No full quote");
-        return [name, value + (failures.length ? `<small class="warn">${failures.join(" · ")}</small>` : "")];
+        const value = best ? `${amount(best.amountOut)}<small>${tier(best.fee)} pool${best.shallow ? " · Shallow" : ""}${diff}</small>` : "No three-block median";
+        return [name, value + (failures.size ? `<small class="warn">${[...failures].join(" · ")}</small>` : "")];
       });
-      const detail = results.flatMap(v => v.details.map(d => {
-        const label = `${esc(v.name)} ${tier(d.fee)}`;
-        const link = d.pool ? `<a href="https://bscscan.com/address/${esc(d.pool)}">${label} ↗</a>` : label;
-        return `<div>${link} · ${d.amountOut ? amount(d.amountOut) : esc(d.status)}</div>`;
-      })).join("");
+      const detail = blocks.map(({block}, i) => `<p>Block ${block}</p>` + results.map(v => {
+        const observation = v.observations[i];
+        if (observation.error) return `<div>${esc(v.name)} · ${esc(observation.error)}</div>`;
+        return observation.details.map(d => {
+          const label = `${esc(v.name)} ${tier(d.fee)}`;
+          const link = d.pool ? `<a href="https://bscscan.com/address/${esc(d.pool)}">${label} ↗</a>` : label;
+          const depth = d.liquidity == null ? "" : `<small>Active liquidity (raw): ${esc(d.liquidity)}</small>`;
+          return `<div>${link} · ${d.amountOut ? amount(d.amountOut) : failureLabel(d.status)}${d.shallow ? " · Shallow" : ""}${depth}</div>`;
+        }).join("");
+      }).join("")).join("");
       return `<article class="panel inset"><div class="row between"><h3>${amount(amountIn)} ${symbol(tokenIn)} → ${output}</h3>
         <span class="badge">${esc(verdict)}</span></div>
-        <small>${venueCount} of ${results.length} venues with full quotes · ${excluded} ${excluded === 1 ? "tier" : "tiers"} excluded</small>${facts(lines)}
+        <small>${venueCount} of ${results.length} venues with medians · ${excluded} ${excluded === 1 ? "tier" : "tiers"} excluded (partial or failed)</small>${facts(lines)}
         <details><summary>All tiers · ${output} received</summary>${detail}</details></article>`;
     }).join("");
   } catch (error) {

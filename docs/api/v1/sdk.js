@@ -20,6 +20,12 @@ async function loadJson(name) {
   return request(url);
 }
 
+export async function getListedTokenAddresses(chainId) {
+  const { tokens } = await loadJson('../../token-list');
+  if (!Array.isArray(tokens)) throw new Error('Invalid token list');
+  return new Set(tokens.filter(t => t.chainId === chainId).map(t => address(t.address)));
+}
+
 export function isFresh(source, now = Math.floor(Date.now() / 1000)) {
   return Number.isSafeInteger(source.updatedAt) && Number.isSafeInteger(source.expiresAt)
     && source.updatedAt <= now && now < source.expiresAt;

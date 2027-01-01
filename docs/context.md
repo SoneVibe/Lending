@@ -22,7 +22,7 @@ Read `totals.tvlUsd`, `volume24hUsd`, `fees24hUsd`, `lpFees24hUsd` and `swaps24h
 ## Verify and integrate
 
 - App, markets, Radar and positions: https://sonevibe.github.io/Lending/ · https://sonevibe.github.io/Lending/analytics.html · https://sonevibe.github.io/Lending/docs.html
-- Don't trust our liquidity. Measure it. Compare direct BNB DAI/USDT quotes at https://sonevibe.github.io/Lending/#measure. Gross after pool fees, gas excluded.
+- Don't trust our liquidity. Measure it. Compare three-block medians of direct BNB DAI/USDT quotes at https://sonevibe.github.io/Lending/#measure. Gross after pool fees, gas excluded. This is a snapshot and does not guarantee execution.
 - Integration Kit: https://sonevibe.github.io/Lending/examples/integration-kit.md · SDK and local read-only MCP: https://sonevibe.github.io/Lending/examples/v3-agents.md · https://sonevibe.github.io/Lending/openapi.json
 - Network tiers: https://sonevibe.github.io/Lending/api/v1/networks.json · contracts and ABIs: https://sonevibe.github.io/Lending/api/v1/contracts.json · pool, liquidity, fee and opportunity feeds: https://sonevibe.github.io/Lending/llms.txt
 - Source: https://github.com/SoneVibe/Lending · BNB deployment and runtime verification: https://github.com/SoneVibe/Lending/blob/main/contracts/v3/DEPLOYMENTS.md · https://x.com/Sonevibe · https://t.me/SoneVibe

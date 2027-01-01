@@ -6,7 +6,7 @@
 
 SoneVibe is a decentralized exchange. The home page is **SoneVibe DEX V3**: concentrated liquidity on BNB Chain, Ethereum, Base, Soneium, Astar and Polkadot Hub. Legacy V2 remains available and is labeled as V2.
 
-**[Don't trust our liquidity. Measure it.](https://sonevibe.github.io/Lending/#measure)** Compare direct V3 quotes for BNB DAI/USDT at one block. [Integration Kit](docs/examples/integration-kit.md) · [Shareable AI context](https://sonevibe.github.io/Lending/context.md) · [Copy current metrics and fee split](https://sonevibe.github.io/Lending/#briefing)
+**[Don't trust our liquidity. Measure it.](https://sonevibe.github.io/Lending/#measure)** Compare three-block medians of direct V3 quotes for BNB DAI/USDT. [Integration Kit](docs/examples/integration-kit.md) · [Shareable AI context](https://sonevibe.github.io/Lending/context.md) · [Copy current metrics and fee split](https://sonevibe.github.io/Lending/#briefing)
 
 - **SoneVibe DEX V3**: concentrated-liquidity swaps and positions (Uniswap V3-style core). Enabled fee tiers are listed per network in the deployment files.
 - **Legacy V2**: a constant-product DEX with a flat 0.25% swap fee on BNB Chain. It is not the default home experience.

@@ -1,5 +1,5 @@
 // Read-only V3 adapter. Pass ethers v6 (no signer); the indexed SDK remains independent.
-import { getFeed } from './sdk.js';
+import { getFeed, getListedTokenAddresses } from './sdk.js';
 
 const abi = [
   'function factory() view returns (address)',
@@ -37,9 +37,17 @@ function validFee(fee) {
 
 export async function createRouter(ethers, { chainId, rpcUrl }) {
   check(Number.isSafeInteger(chainId) && chainId > 0, 'Invalid chainId');
-  const [{ contracts: [deployment] }, { networks: [network] }] = await Promise.all([
-    getFeed('contracts', chainId), getFeed('networks', chainId)
+  const [{ contracts: [deployment] }, { networks: [network] }, listed] = await Promise.all([
+    getFeed('contracts', chainId), getFeed('networks', chainId),
+    getListedTokenAddresses(chainId).catch(() => null)
   ]);
+  function tokenFlags(token0, token1) {
+    return {
+      token0Verified: listed?.has(token0.toLowerCase()) ?? false,
+      token1Verified: listed?.has(token1.toLowerCase()) ?? false,
+      ...(!listed && { tokenListError: 'Token list unavailable; neither address verified' })
+    };
+  }
   const address = value => {
     check(typeof value === 'string' && /^0x[0-9a-f]{40}$/i.test(value) && BigInt(value) !== 0n, 'Invalid address');
     return ethers.getAddress(value);
@@ -60,11 +68,12 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
     check(Number(await rpc('eth_chainId')) === chainId, 'Wrong RPC chain');
   }
 
-  async function atHead(run) {
+  async function atBlock(run, target = 'latest') {
     await checkChain();
-    const head = await blockAt('latest');
+    const head = await blockAt(target);
     const tag = head?.number, block = Number(tag), timestamp = Number(head?.timestamp);
-    check(Number.isSafeInteger(block) && block > 0 && ethers.isHexString(head.hash, 32), 'Invalid block');
+    check(Number.isSafeInteger(block) && block > 0 && ethers.isHexString(head.hash, 32) &&
+      (target === 'latest' || target === tag), 'Invalid block');
     recent(timestamp);
     async function call(to, name, ...args) {
       const data = iface.encodeFunctionData(name, args);
@@ -72,7 +81,7 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
       const decoded = iface.decodeFunctionResult(name, result);
       return decoded.length === 1 ? decoded[0] : decoded;
     }
-    const result = await run(call, { timestamp, block });
+    const result = await run(call, { timestamp, block, parentHash: head.parentHash });
     const [confirmed] = await Promise.all([blockAt(tag), checkChain()]);
     check(confirmed?.hash === head.hash && confirmed.number === tag, 'Block changed; retry');
     recent(timestamp);
@@ -98,7 +107,8 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
       call(venue.factory, 'feeAmountTickSpacing', fee), call(venue.factory, 'getPool', a, b, fee)
     ]);
     const tickSpacing = Number(spacing);
-    if (pool === ethers.ZeroAddress) return { fee, tickSpacing, status: spacing ? 'no pool' : 'disabled' };
+    const pair = { token0: a, token1: b, ...tokenFlags(a, b) };
+    if (pool === ethers.ZeroAddress) return { ...pair, fee, tickSpacing, status: spacing ? 'no pool' : 'disabled' };
     const [bound, first, second, tier, step, [price, tick], liquidity, decimals0, decimals1] = await Promise.all([
       call(pool, 'factory'), call(pool, 'token0'), call(pool, 'token1'), call(pool, 'fee'),
       call(pool, 'tickSpacing'), call(pool, 'slot0'), call(pool, 'liquidity'),
@@ -108,7 +118,7 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
     check(bound === venue.factory && first === a && second === b && tier === BigInt(fee) &&
       spacing > 0n && spacing === step && (!known || known.tickSpacing === tickSpacing), 'Pool identity or spacing mismatch');
     return {
-      pool, fee, tickSpacing, token0: a, token1: b, decimals0: Number(decimals0), decimals1: Number(decimals1),
+      pool, fee, tickSpacing, ...pair, decimals0: Number(decimals0), decimals1: Number(decimals1),
       tick: Number(tick), sqrtPriceX96: String(price), liquidity: String(liquidity),
       status: !price ? 'uninitialized' : liquidity ? 'active' : 'no active liquidity'
     };
@@ -127,7 +137,7 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
 
   const own = { name: 'SoneVibe', factory, quoter, fees: network.feeTiers.map(t => t.fee) };
   function lookup({ tokenIn, tokenOut, fee, amountIn, recipient, slippageBps = 50 }, mode) {
-    return atHead(async (call, { timestamp }) => {
+    return atBlock(async (call, { timestamp }) => {
       const swap = mode === 'prepare';
       const [, state] = await Promise.all([
         verify(call, own, swap), inspect(call, own, tokenIn, tokenOut, fee)
@@ -152,7 +162,7 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
 
   // One bounded page per poll. Persist its anchor with the derived index, not just a height.
   async function scan({ fromBlock, cursor }) {
-    return atHead(async (call, { block: head }) => {
+    return atBlock(async (call, { block: head }) => {
       check(await call(factory, 'owner') === address(deployment.factoryOwner), 'Wrong factory owner');
       if (cursor) {
         check(cursor.chainId === chainId && cursor.factory === factory && Number.isSafeInteger(cursor.block) &&
@@ -188,7 +198,7 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
           const { token0, token1, pool } = args;
           check(BigInt(token0) < BigInt(token1) && address(pool) === await call(factory, 'getPool', token0, token1, fee),
             'Wrong event pool');
-          Object.assign(event, { token0, token1, pool });
+          Object.assign(event, { token0, token1, pool, ...tokenFlags(token0, token1) });
         }
         events.push(event);
       }
@@ -203,7 +213,7 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
     const { tokenIn: a, tokenOut: b } = samples[0];
     check(samples.every(s => (s.tokenIn === a && s.tokenOut === b) || (s.tokenIn === b && s.tokenOut === a)),
       'Expected one token pair');
-    return atHead(async call => {
+    async function sampleBlock(call, { parentHash }) {
       const venues = [];
       for (const venue of [own, ...peers]) {
         try {
@@ -234,8 +244,21 @@ export async function createRouter(ethers, { chainId, rpcUrl }) {
         }
         venues.push({ name: venue.name, tiers });
       }
-      return { venues };
-    });
+      return { venues, parentHash };
+    }
+
+    // Only the read-only comparison samples history. Never substitute latest for a missing parent.
+    const latest = await atBlock(sampleBlock);
+    const blocks = [latest];
+    for (let offset = 1; offset <= 2; offset++) {
+      const previous = await atBlock(sampleBlock, ethers.toQuantity(latest.block - offset));
+      check(previous.blockHash === blocks[0].parentHash && !blocks.some(b => b.blockHash === previous.blockHash),
+        'Comparison blocks changed; retry');
+      blocks.unshift(previous);
+    }
+    check((await blockAt(ethers.toQuantity(latest.block)))?.hash === latest.blockHash, 'Comparison reorg; retry');
+    recent(blocks[0].timestamp);
+    return blocks;
   }
 
   return { discover: input => lookup(input, 'discover'), quote: input => lookup(input, 'quote'),

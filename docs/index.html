@@ -174,12 +174,13 @@
       <section id="measure">
         <div class="eyebrow">BNB Chain · Direct V3 pools</div>
         <h2>Don't trust our liquidity. <em>Measure it.</em></h2>
-        <p>Compare 1, 10, 100, 250, 500 and 1,000 DAI or USDT in both directions on SoneVibe, Uniswap and PancakeSwap. One block, no wallet. Outputs include pool fees but exclude gas, multi-hop and split routes.</p>
+        <p>Compare 1, 10, 100, 250, 500 and 1,000 DAI or USDT in both directions on SoneVibe, Uniswap and PancakeSwap. Three consecutive blocks, no wallet. Outputs include pool fees but exclude gas, multi-hop and split routes.</p>
         <div class="actions">
           <button class="btn primary" id="compare">Compare live quotes</button>
           <a href="examples/integration-kit.md">Method &amp; source addresses ↗</a>
         </div>
-        <p class="note">Rankings compare the highest full output observed at each venue, not guaranteed prices. Failed checks, failed quotes and partial fills are excluded per size. At least two venues must return full quotes.</p>
+        <p class="note">We take each venue's highest full output per block and compare the three-block medians. All three venues must fill on all three blocks. A tier is counted once per venue if it failed or partially filled on any block.</p>
+        <p class="note">Shallow means a partial fill or an input at least 0.5% of the active virtual input reserve. This is a snapshot and does not guarantee execution.</p>
         <p id="comparisonStatus" role="status"></p>
         <div class="cards" id="comparison"></div>
       </section>
