@@ -1,26 +1,31 @@
 {
-  "checksum": "377401813ec0f994575011bc6a5951404a78ba8dd7bc1722f2400febaf45c3ab",
+  "checksum": "79cf40f7a1944567559cff8961a0398c51ec6c62e26fec6591be849d0dbccc5c",
   "body": {
     "version": 4,
     "chainId": 1868,
     "factory": "0x4F93440A790c7356715A99Bfe6482e4c22CDf1bc",
     "deployBlock": 31935876,
-    "cursor": 32823842,
+    "cursor": 32825227,
     "anchor": {
-      "number": 32823778,
-      "hash": "0xb2282c59d40cd96fd4024abced8d9d0a0e722ad49379eb302b6e0901e85ba981"
+      "number": 32825163,
+      "hash": "0x3b3225166ba62a232773001948b751658d69e9e76c8eb96a19893b43cdb6bce6"
     },
     "counts": {
       "pools": 3,
-      "swaps": 34
+      "swaps": 32
     },
     "aggregates": {
-      "aggregatedThroughBlock": 32516441,
-      "volume1e18": "0",
-      "fees1e18": "0",
-      "swaps": 0,
-      "unpricedSwaps": 0,
-      "unpricedFeesByToken": {}
+      "aggregatedThroughBlock": 32517826,
+      "volume1e18": "3696000000000000",
+      "fees1e18": "184800000000",
+      "swaps": 2,
+      "unpricedSwaps": 1,
+      "unpricedFeesByToken": {
+        "0x2CAE934a1e84F693fbb78CA5ED3B0A6893259441": {
+          "amount": "50000000000000",
+          "decimals": 18
+        }
+      }
     },
     "feeTiers": [
       {
@@ -71,26 +76,6 @@
       }
     ],
     "swaps": [
-      {
-        "block": 32517792,
-        "pool": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
-        "tx": "0x24301e489bb8d25ec997c87b420ed6233f9e06aa769e255ca9c88b52dcece5ef",
-        "logIndex": 2,
-        "amount0": "1000000000000000000",
-        "amount1": "-2370783377469",
-        "stable0": "0",
-        "stable1": "0"
-      },
-      {
-        "block": 32517792,
-        "pool": "0xF60Ed729426885C5Ef39EFF0C085da3F6332A032",
-        "tx": "0x24301e489bb8d25ec997c87b420ed6233f9e06aa769e255ca9c88b52dcece5ef",
-        "logIndex": 5,
-        "amount0": "2370783377469",
-        "amount1": "-3696",
-        "stable0": "0",
-        "stable1": "3696"
-      },
       {
         "block": 32517862,
         "pool": "0x433B10Aa9686eaaeE4a0D6e738bBd01D9C54a7b3",
