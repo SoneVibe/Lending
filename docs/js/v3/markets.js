@@ -22,6 +22,33 @@ export const keyOf = (chain, p) => `${chain.chainId}:${p.address.toLowerCase()}`
 export const exposureOf = (chainId, address) => exposures.get(`${chainId}:${String(address || "").toLowerCase()}`) || null;
 export const pairOf = (chain, p) => `${chain.chainId}:${[p.token0, p.token1].map(t => t.address.toLowerCase()).sort().join(":")}`;
 
+// Use published totals before Home revalues older pool balances. Recheck age on copy.
+export function briefing(networks, now = Math.floor(Date.now() / 1000)) {
+  const time = seconds => new Date(seconds * 1000).toISOString();
+  const money = n => metric(n) ? `$${n}` : "unavailable";
+  const lines = [`Checked ${time(now)} · TVL at block; volume and estimated fees over 24h`];
+  for (const {chain, deployment, published: s} of networks) {
+    const name = `${chain.name} (${chain.chainId})`;
+    if (!validSnapshot(chain, deployment, s, now * 1000) || s.window?.seconds !== 86400 ||
+        s.window.toTimestamp !== s.updatedAt || !Number.isSafeInteger(s.window.toBlock) ||
+        s.window.toBlock <= 0 || s.window.toBlock !== s.discovery?.scannedToBlock) {
+      lines.push(`${name} · snapshot unavailable`);
+      continue;
+    }
+    const expires = s.updatedAt + 7200;
+    const status = now < s.updatedAt ? "future" : now >= expires ? "stale" : "fresh";
+    const source = `${name} · block ${s.window.toBlock} · ${time(s.updatedAt)} · ${status} · expiry ${time(expires)}`;
+    if (status !== "fresh" || !s.pools.length) {
+      lines.push(`${source} · ${s.pools.length ? "metrics unavailable" : "no indexed pools"}`);
+      continue;
+    }
+    const {tvlUsd, volume24hUsd, fees24hUsd: total, lpFees24hUsd: lp} = s.totals;
+    const protocol = metric(total) && metric(lp) && lp <= total ? Number((total - lp).toFixed(4)) : null;
+    lines.push(`${source}\nTVL ${money(tvlUsd)} · volume ${money(volume24hUsd)} · fees ${money(total)} · LP ${money(lp)} · protocol ${money(protocol)}`);
+  }
+  return lines.join("\n\n");
+}
+
 export function validManifest(chain, d) {
   return d?.chainId === chain.chainId && d.status !== "pre-deploy" && d.stats === chain.stats &&
     roles.every(key => address(d.contracts?.[key])) && same(d.contracts.WETH9, chain.wrapped.address);

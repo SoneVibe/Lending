@@ -1,7 +1,7 @@
 import { CHAINS } from "./js/v3/chains.js";
 import { poolTvl, TVL_METHOD } from "./js/v3/valuation.js";
 import {
-  active, eligible, fresh, keyOf, link, listedPools, metric, pairOf, scenarios, spot,
+  active, briefing, eligible, fresh, keyOf, link, listedPools, metric, pairOf, scenarios, spot,
   stablePair, totals, trend, validManifest, validSnapshot
 } from "./js/v3/markets.js";
 import { activitySummary } from "./js/v3/activity.js";
@@ -77,6 +77,11 @@ function setup() {
   };
   $("fromToken").onchange = $("toToken").onchange = schedule;
   $("scan").onclick = scan;
+  $("compare").onclick = compare;
+  $("briefLink").onclick = () => { $("briefing").open = true; };
+  if (location.hash === "#briefing") $("briefing").open = true;
+  $("briefing").ontoggle = renderBrief;
+  $("copyBrief").onclick = copyBrief;
   $("target").oninput = gap;
   $("radarPair").onchange = resetDepth;
   $("depthLink").onclick = () => {
@@ -116,6 +121,7 @@ async function load({key, chain}, tokenList, sources) {
   result.deployment = deployment;
   if (!validSnapshot(chain, deployment, snapshot)) return result;
   result.snapshot = snapshot;
+  result.published = snapshot;
   const listed = deployment.tokens || (await tokenList)?.tokens || [];
   result.pools = listedPools(chain, snapshot, listed).map(p => ({
     ...p, key, chain, id:keyOf(chain,p), pairId:pairOf(chain,p), snapshotTime:snapshot.updatedAt,
@@ -168,7 +174,73 @@ function chart(rows, name) {
   }).join("")}</div><small>${label}</small>`;
 }
 
+function renderBrief() {
+  $("metrics").textContent = briefing(networks.values());
+}
+
+async function copyBrief() {
+  $("manualCopy").hidden = true;
+  $("copyStatus").textContent = "Loading context…";
+  let text;
+  try {
+    const response = await fetch("context.md", {signal:AbortSignal.timeout(12000)});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const context = await response.text();
+    if (!context.startsWith("# SoneVibe DEX V3")) throw new Error("Unexpected context file");
+    renderBrief();
+    text = `${context.trim()}\n\n## Published V3 metrics (USD)\n\n${$("metrics").textContent}`;
+    await navigator.clipboard.writeText(text);
+    $("copyStatus").textContent = "Briefing copied.";
+  } catch (error) {
+    if (!text) {
+      $("copyStatus").textContent = `Context unavailable: ${error.message}`;
+      return;
+    }
+    $("copyStatus").textContent = "Clipboard unavailable. Copy the selected text below.";
+    $("manualCopy").value = text;
+    $("manualCopy").hidden = false;
+    $("manualCopy").select();
+  }
+}
+
+async function compare() {
+  $("compare").disabled = true;
+  $("comparison").replaceChildren();
+  $("comparisonStatus").textContent = "Checking factories and quoting every tier at one block…";
+  try {
+    const { measure, DAI } = await import("./api/v1/measure.js");
+    const { block, timestamp, rows } = await measure(window.ethers);
+    const amount = raw => esc(window.ethers.formatUnits(raw, 18));
+    const symbol = address => address === DAI ? "DAI" : "USDT";
+    $("comparisonStatus").textContent = `BNB block ${block} · ${new Date(timestamp * 1000).toUTCString()} · Gross output by venue`;
+    $("comparison").innerHTML = rows.map(({tokenIn, tokenOut, amountIn, results, verdict}) => {
+      const output = symbol(tokenOut);
+      const lines = results.map(({name, best, error, details, delta}) => {
+        const failures = details.filter(d => d.failure).map(d => `${tier(d.fee)}: ${esc(d.failure)}`);
+        const diff = delta == null ? "" : delta === "0" ? " · Tied with SoneVibe" :
+          ` · ${BigInt(delta) > 0n ? "+" : ""}${amount(delta)} vs SoneVibe`;
+        const value = best ? `${amount(best.amountOut)}<small>${tier(best.fee)} pool${diff}</small>` : esc(error || "No full quote");
+        return [name, value + (failures.length ? `<small class="warn">${failures.join(" · ")}</small>` : "")];
+      });
+      const detail = results.flatMap(v => v.details.map(d => {
+        const label = `${esc(v.name)} ${tier(d.fee)}`;
+        const link = d.pool ? `<a href="https://bscscan.com/address/${esc(d.pool)}">${label} ↗</a>` : label;
+        return `<div>${link} · ${d.amountOut ? amount(d.amountOut) : esc(d.status)}</div>`;
+      })).join("");
+      return `<article class="panel inset"><div class="row between"><h3>${amount(amountIn)} ${symbol(tokenIn)} → ${output}</h3>
+        <span class="badge">${esc(verdict)}</span></div>${facts(lines)}
+        <details><summary>All tiers · ${output} received</summary>${detail}</details></article>`;
+    }).join("");
+  } catch (error) {
+    $("comparisonStatus").textContent = `Comparison unavailable. ${error.shortMessage || error.message}`;
+  } finally {
+    $("compare").disabled = false;
+  }
+}
+
 function renderActivity() {
+  renderBrief();
+  $("copyBrief").disabled = false;
   const data = totals(networks.values());
   $("coverage").textContent = `${data.count} of ${networks.size} networks in totals · Sources ↓`;
   const fields = [

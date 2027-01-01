@@ -4,7 +4,9 @@
 [![v3-stats](https://github.com/SoneVibe/Lending/actions/workflows/v3-stats.yml/badge.svg)](https://github.com/SoneVibe/Lending/actions/workflows/v3-stats.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](LICENSE)
 
-SoneVibe is a decentralized exchange. The home page is **SoneVibe DEX V3**: concentrated liquidity on BNB Chain, Base, Soneium, Astar and Polkadot Hub. Legacy V2 remains available and is labeled as V2.
+SoneVibe is a decentralized exchange. The home page is **SoneVibe DEX V3**: concentrated liquidity on BNB Chain, Ethereum, Base, Soneium, Astar and Polkadot Hub. Legacy V2 remains available and is labeled as V2.
+
+**[Don't trust our liquidity. Measure it.](https://sonevibe.github.io/Lending/#measure)** Compare direct V3 quotes for BNB DAI/USDT at one block. [Integration Kit](docs/examples/integration-kit.md) · [Shareable AI context](https://sonevibe.github.io/Lending/context.md) · [Copy current metrics and fee split](https://sonevibe.github.io/Lending/#briefing)
 
 - **SoneVibe DEX V3**: concentrated-liquidity swaps and positions (Uniswap V3-style core). Enabled fee tiers are listed per network in the deployment files.
 - **Legacy V2**: a constant-product DEX with a flat 0.25% swap fee on BNB Chain. It is not the default home experience.
@@ -24,7 +26,7 @@ SoneVibe is a decentralized exchange. The home page is **SoneVibe DEX V3**: conc
 - **Wallets:** MetaMask, Trust Wallet, other EIP-6963 browser wallets, and WalletConnect. Mobile browsers get "Open in app" deep links.
 - **Safety:** exact-amount approvals only, minimum-received checks with editable slippage (default 0.5%), a 20-minute deadline, a chain check before every transaction, and contract bytecode verification on page load.
 
-APR and fees are variable, not guaranteed. All numbers come from BNB Chain or from the stats file built from on-chain events.
+APR and fees are variable, not guaranteed. Network snapshots are built from on-chain events.
 
 ## Contracts (BNB Chain)
 
@@ -64,11 +66,11 @@ docs/                 Static site served by GitHub Pages (no build step)
   llms.txt, agents.json, pools.json   Machine-readable indexes for agents
   deployments/bsc.json, abi/v3/       V3 addresses and ABIs
 scripts/v3-stats/     Node indexer (PoolCreated + Swap logs -> v3-stats.json) and deployment check
-.github/workflows/    forge-test (contracts) and v3-stats (indexer, every ~15 min)
+.github/workflows/    forge-test (contracts), network stats indexers and agent feeds
 contracts/, test/     Solidity sources and Foundry tests
 ```
 
-The frontend talks only to BNB Chain RPCs and to the same-origin stats file. There is no backend, no tracking and no analytics.
+The Integration Kit reads public feeds and network RPCs directly. It needs no hosted API server, wallet or tracking.
 
 ## Local development
 

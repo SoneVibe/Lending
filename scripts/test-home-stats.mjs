@@ -7,11 +7,28 @@ const read = file => readFileSync(new URL("../docs/" + file, import.meta.url), "
 const json = file => JSON.parse(read(file));
 const moduleFrom = file => import("data:text/javascript;base64," + Buffer.from(read("js/v3/" + file)).toString("base64"));
 const {CHAINS} = await moduleFrom("chains.js");
-const {validManifest, validSnapshot, totals, listedPools, stablePair, spot, trend, link, scenarios, eligible, pairOf} = await moduleFrom("markets.js");
+const {validManifest, validSnapshot, briefing, totals, listedPools, stablePair, spot, trend, link, scenarios, eligible, pairOf} = await moduleFrom("markets.js");
 const chain = CHAINS.bnb, deployment = json(chain.manifest), s = json(chain.stats);
 const now = s.updatedAt * 1000;
 const tokens = json("token-list.json").tokens;
 const networks = (...snapshots) => snapshots.map(snapshot => ({snapshot}));
+
+test("briefing reports the snapshot block and fee split without turning absent values into zero", () => {
+  const published = structuredClone(s);
+  Object.assign(published.totals, {fees24hUsd: 0.5204, lpFees24hUsd: 0.5169, tvlUsd: null, volume24hUsd: 0});
+  const report = (time = s.updatedAt) => briefing([{chain, deployment, published}], time);
+  assert.ok(report().includes(`block ${s.window.toBlock}`));
+  assert.match(report(), /TVL unavailable · volume \$0 · fees \$0.5204 · LP \$0.5169 · protocol \$0.0035/);
+  published.totals.lpFees24hUsd = null;
+  assert.match(report(), /LP unavailable · protocol unavailable/);
+  assert.doesNotMatch(report(s.updatedAt + 7200), /\$/);
+  assert.doesNotMatch(report(s.updatedAt - 1), /\$/);
+  published.pools = [];
+  published.totals.pools = 0;
+  assert.match(report(), /no indexed pools/);
+  published.factory = chain.wrapped.address;
+  assert.match(report(), /snapshot unavailable/);
+});
 
 test("V3 snapshots are validated against the matching deployment and token list", () => {
   for (const c of Object.values(CHAINS)) {

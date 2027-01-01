@@ -128,7 +128,12 @@ dd { font-weight: 600; text-align: right; }
 #build p, #earn p { font-size: .8rem; }
 
 #activity .row { margin-bottom: 13px; }
-#coverage, #proof, #positions { font-size: .85rem; }
+#coverage, #proof, #briefing, #positions { font-size: .85rem; }
+#metrics, #manualCopy { width: 100%; margin-top: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+#comparison .facts { font-size: .87rem; }
+#comparison .facts dt { flex-shrink: 0; }
+#comparison details { font-size: .8rem; overflow-wrap: anywhere; }
+#comparison summary { padding-bottom: 0; }
 #totals { display: grid; grid-template-columns: repeat(6,1fr); padding-block: 23px; background: linear-gradient(105deg,#12192a,#101320); }
 #totals div { padding-inline: clamp(10px,1.6vw,24px); border-left: 1px solid var(--line); }
 #totals div:first-child { border: 0; }

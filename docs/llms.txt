@@ -1,6 +1,10 @@
 # SoneVibe DEX V3
 
 Concentrated liquidity on BNB Chain, Ethereum, Base, Soneium, Astar and Polkadot Hub.
+Protocol context and current metrics: https://sonevibe.github.io/Lending/context.md
+Integration Kit (factory logs, custom tiers, unsigned calldata): https://sonevibe.github.io/Lending/examples/integration-kit.md
+Direct BNB quotes: https://sonevibe.github.io/Lending/#measure
+BNB DAI/USDT: fee 10 = 0.001%, fee 50 = 0.005%, both tick spacing 1. Discover new pools on-chain before indexing.
 Start with https://sonevibe.github.io/Lending/agents.json (v3Api and v3Deployments).
 OpenAPI 3.1 spec: https://sonevibe.github.io/Lending/openapi.json
 A2A Agent Card: https://sonevibe.github.io/Lending/.well-known/agent.json
