@@ -174,12 +174,12 @@
       <section id="measure">
         <div class="eyebrow">BNB Chain · Direct V3 pools</div>
         <h2>Don't trust our liquidity. <em>Measure it.</em></h2>
-        <p>Compare 1, 10 and 100 DAI or USDT in both directions on SoneVibe, Uniswap and PancakeSwap. One block, no wallet. Outputs include pool fees but exclude gas, multi-hop and split routes.</p>
+        <p>Compare 1, 10, 100, 250, 500 and 1,000 DAI or USDT in both directions on SoneVibe, Uniswap and PancakeSwap. One block, no wallet. Outputs include pool fees but exclude gas, multi-hop and split routes.</p>
         <div class="actions">
           <button class="btn primary" id="compare">Compare live quotes</button>
           <a href="examples/integration-kit.md">Method &amp; source addresses ↗</a>
         </div>
-        <p class="note">Each venue shows its highest full output among sampled tiers, not a best-price guarantee. A failed or partial quote, or a missing venue, prevents ranking.</p>
+        <p class="note">Rankings compare the highest full output observed at each venue, not guaranteed prices. Failed checks, failed quotes and partial fills are excluded per size. At least two venues must return full quotes.</p>
         <p id="comparisonStatus" role="status"></p>
         <div class="cards" id="comparison"></div>
       </section>

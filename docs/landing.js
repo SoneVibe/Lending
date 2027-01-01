@@ -213,7 +213,7 @@ async function compare() {
     const amount = raw => esc(window.ethers.formatUnits(raw, 18));
     const symbol = address => address === DAI ? "DAI" : "USDT";
     $("comparisonStatus").textContent = `BNB block ${block} · ${new Date(timestamp * 1000).toUTCString()} · Gross output by venue`;
-    $("comparison").innerHTML = rows.map(({tokenIn, tokenOut, amountIn, results, verdict}) => {
+    $("comparison").innerHTML = rows.map(({tokenIn, tokenOut, amountIn, results, verdict, excluded, venueCount}) => {
       const output = symbol(tokenOut);
       const lines = results.map(({name, best, error, details, delta}) => {
         const failures = details.filter(d => d.failure).map(d => `${tier(d.fee)}: ${esc(d.failure)}`);
@@ -228,7 +228,8 @@ async function compare() {
         return `<div>${link} · ${d.amountOut ? amount(d.amountOut) : esc(d.status)}</div>`;
       })).join("");
       return `<article class="panel inset"><div class="row between"><h3>${amount(amountIn)} ${symbol(tokenIn)} → ${output}</h3>
-        <span class="badge">${esc(verdict)}</span></div>${facts(lines)}
+        <span class="badge">${esc(verdict)}</span></div>
+        <small>${venueCount} of ${results.length} venues with full quotes · ${excluded} ${excluded === 1 ? "tier" : "tiers"} excluded</small>${facts(lines)}
         <details><summary>All tiers · ${output} received</summary>${detail}</details></article>`;
     }).join("");
   } catch (error) {

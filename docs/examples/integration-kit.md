@@ -57,16 +57,19 @@ The kit does not validate your balance, allowance, token transfer behavior or ev
 
 ## Discover before the next snapshot
 
-For a known pair, call `discover` immediately with any candidate fee, even one not in a feed. For unknown pairs, start at a trusted snapshot's `sources[].block` (or the factory deployment block for a full backfill). Use an RPC supporting `eth_getLogs`; some free nodes disable logs or restrict archive access. Example replay of BNB's fee-10 creation:
+For a known pair, call `discover` immediately with any candidate fee, even one not in a feed. For unknown pairs, start at a trusted snapshot's `sources[].block` (or the factory deployment block for a full backfill).
+
+**For BNB `scan`, set `V3_RPC_URL` to an HTTPS RPC that supports `eth_getLogs` for the requested range.** The default BNB dataseed RPC rejects log queries with `limit exceeded`. Some providers also restrict historical data. Direct `discover` and `quote` do not require logs. Example replay of BNB's fee-10 creation:
 
 ```sh
 V3_RPC_URL=https://bsc.mytokenpocket.vip node scripts/v3-stats/kit/route.mjs scan '{"chainId":56,"fromBlock":140573409}'
 ```
 
 ```js
-let page = await dex.scan({ fromBlock }); // use createRouter(ethers, {chainId, rpcUrl}) with log support
+const scanner = await createRouter(ethers, { chainId: 56, rpcUrl: process.env.V3_RPC_URL }); // Node
+let page = await scanner.scan({ fromBlock });
 // Process page.events, then persist the page.cursor together with your index.
-page = await dex.scan({ cursor: page.cursor });
+page = await scanner.scan({ cursor: page.cursor });
 ```
 
 Each page covers at most 500 blocks. Continue until `cursor.block === page.block`, then poll with that cursor (e.g. every 30s). Do not advance on errors. Deduplicate by chain, factory and event `id` (block hash + log index). Keep recent checkpoints: on a reorg discard orphaned events and resume from the last matching checkpoint, or rebuild from a confirmed anchor. Wait for chain-appropriate finality before relying on a new edge.
@@ -75,9 +78,11 @@ Each page covers at most 500 blocks. Continue until `cursor.block === page.block
 
 ## Don't trust our liquidity. Measure it.
 
-[Run the BNB comparison](https://sonevibe.github.io/Lending/#measure) or call `measure(ethers)` from [measure.js](https://sonevibe.github.io/Lending/api/v1/measure.js). It samples 1, 10 and 100 tokens in both directions at the same block, using SoneVibe's published tiers and the following fixed peer samples:
+[Run the BNB comparison](https://sonevibe.github.io/Lending/#measure) or call `measure(ethers)` from [measure.js](https://sonevibe.github.io/Lending/api/v1/measure.js). It samples 1, 10, 100, 250, 500 and 1,000 tokens in both directions at the same block, using SoneVibe's published tiers and the following fixed peer samples:
 
 - [Uniswap V3](https://developers.uniswap.org/docs/protocols/v3/deployments/v3-bnb-deployments): 100/500/3000/10000. Factory `0xdB1d10011AD0Ff90774D0C6Bb92e5C5c8b4461F7`, QuoterV2 `0x78D78E420Da98ad378D7799bE8f4AF69033EB077`.
 - [PancakeSwap V3](https://developer.pancake.xyz/contracts/v3/addresses): 100/500/2500/10000. Factory `0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865`, QuoterV2 `0xB048Bbc1Ee6b733FFfCFb9e9CeF7375518e25997`.
 
-Outputs include pool fees, **not gas**. For each venue see the highest full output and expand every sampled tier, including absent pools, failures and partial fills. A positive difference means the peer returned more than SoneVibe among the full quotes observed, in units of the output token. No ranking on incomplete coverage. Exact raw units determine ties. This is not a survey of every tier, multi-hop path, split or execution cost, and never selects an app route.
+Outputs include pool fees, **not gas**. For each size and direction, compare the highest full output per venue using exact raw units. Equal leaders tie. A row needs full quotes from at least two venues to rank. A positive difference means the peer returned more than SoneVibe among the full quotes observed, in units of the output token.
+
+Each row counts failed pool checks, failed or missing quotes and partial fills as excluded tiers. Expand the row to see why. Absent or uninitialized pools were not quoted and do not count as failed attempts. A failed venue check is shown separately. This is not a survey of every tier, multi-hop path, split or execution cost, and never selects an app route.

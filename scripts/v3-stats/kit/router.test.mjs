@@ -127,19 +127,34 @@ test('bounded discovery orders, deduplicates and verifies new tiers and pools; r
   await assert.rejects(dex.scan({ cursor }), /rewind/);
 });
 
-test('direct sample compares raw integers, reports ties and losses, and never promotes incomplete coverage', () => {
-  const venue = amountOut => ({ tiers: [{ fee: 10, quotes: [{ amountOut }] }] });
-  const a = venue('1000000000000000001'), b = venue('1000000000000000000');
-  assert.equal(summarize([a, b, b], 0).verdict, 'SoneVibe higher');
-  assert.equal(summarize([b, a, b], 0).verdict, 'SoneVibe lower');
-  assert.equal(summarize([b, a, b], 0).results[1].delta, '1');
-  assert.equal(summarize([a, a, b], 0).verdict, 'Tied highest');
-  for (const error of ['Partial fill', 'Quote failed']) {
-    const peer = venue('1');
-    peer.tiers.push({ fee: 50, quotes: [{ error }] });
-    assert.match(summarize([a, peer, b], 0).verdict, /Incomplete/);
-  }
-  assert.match(summarize([a, b, { tiers: [] }], 0).verdict, /Incomplete/);
+test('rank only observed full fills, preserve exact ties and count excluded tiers per size', () => {
+  const own = { name: 'SoneVibe', tiers: [
+    { fee: 10, quotes: [{ amountOut: '1000000000000000002' }, { error: 'Partial fill', amountOut: '9999999999999999999' }] },
+    { fee: 50, quotes: [{ amountOut: '1000000000000000000' }, { amountOut: '1000000000000000000' }] },
+    { fee: 500, status: 'no pool' }
+  ] };
+  const peer = { name: 'Uniswap', tiers: [
+    { fee: 100, quotes: [{ amountOut: '1000000000000000001' }, { amountOut: '1000000000000000001' }] }
+  ] };
+  const third = { name: 'PancakeSwap', tiers: [
+    { fee: 10000, quotes: [{ error: 'Quote failed' }, { amountOut: '1000000000000000001' }] }
+  ] };
+  const first = summarize([own, peer, third], 0);
+  assert.equal(first.verdict, 'Highest: SoneVibe');
+  assert.equal(first.venueCount, 2);
+  assert.equal(first.excluded, 1);
+  assert.equal(first.results[2].details[0].failure, 'Quote failed');
+  const second = summarize([own, peer, third], 1);
+  assert.equal(second.verdict, 'Tie: Uniswap / PancakeSwap');
+  assert.equal(second.excluded, 1);
+  assert.equal(second.results[0].best.fee, 50);
+  assert.equal(second.results[1].delta, '1');
+  assert.equal(summarize([own, peer], 1).verdict, 'Highest: Uniswap');
+  const alone = summarize([own, { name: 'Uniswap', tiers: [{ fee: 500, error: 'Pool check failed' }] }, third], 0);
+  assert.equal(alone.excluded, 2);
+  assert.equal(alone.venueCount, 1);
+  assert.equal(alone.verdict, 'Not enough venues to rank');
+  assert.equal(summarize([{ name: 'SoneVibe', tiers: [] }, peer, third], 1).verdict, 'Tie: Uniswap / PancakeSwap');
 });
 
 test('a partial fill or revert affects only that size and direction; mismatched venues stay excluded', async () => {
@@ -149,13 +164,14 @@ test('a partial fill or revert affects only that size and direction; mismatched 
     return coder.encode(['uint256','uint160','uint32','uint256'], [amount, after, 1, 75000]);
   } });
   const { rows } = await measure(library);
-  assert.equal(rows.length, 6);
+  assert.equal(rows.length, 12);
   for (const tokenIn of [DAI, USDT]) {
     assert.deepEqual(rows.filter(r => r.tokenIn === tokenIn).map(r => r.amountIn),
-      [1n, 10n, 100n].map(n => String(n * 10n ** 18n)));
+      [1n, 10n, 100n, 250n, 500n, 1000n].map(n => String(n * 10n ** 18n)));
   }
   assert.ok(rows.every(row => row.results.slice(1).every(r => r.error && !r.best)));
+  assert.ok(rows.every(row => row.verdict === 'Not enough venues to rank'));
   assert.equal(rows[0].results[0].best.amountOut, String(10n ** 18n));
   assert.equal(rows[1].results[0].details.find(d => d.fee === 10).failure, 'Partial fill');
-  assert.equal(rows[3].results[0].details.find(d => d.fee === 10).failure, 'Quote failed');
+  assert.equal(rows[6].results[0].details.find(d => d.fee === 10).failure, 'Quote failed');
 });
